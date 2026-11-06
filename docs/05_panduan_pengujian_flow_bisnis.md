@@ -1,20 +1,25 @@
 # Panduan Pengujian Alur Bisnis Menyeluruh (End-to-End Testing Guide)
 ## Sistem Informasi Manajemen Gudang & Akuntansi Distributor Es Krim (FROST/FLOW)
-### Berdasarkan Dokumen Faktur PO PT. Indo Van Houten & Price List Alaska
+### Berdasarkan Dokumen Faktur PO PT. Indo Van Houten & Price List Ice Kream Korudo
 
 ---
 
 ## 📌 1. Pendahuluan & Skenario Kasus Uji
 
 Panduan ini disusun untuk memandu pengujian fungsional sistem secara runtut dari hulu ke hilir (*End-to-End Business Flow*). Skenario pengetesan menggunakan data operasional nyata dari:
-1. **Faktur Pengadaan / PO No. `DIS10114` (Ref: `2610/K011` / `D033 DIS KORUDO`)**:
-   - **Penerbit (Prinsipal):** PT. INDO VAN HOUTEN (Jakarta) - Merk Miami Ice Cream
+1. **Modal Kerja & Kas Awal Usaha (Pinjaman Perorangan)**:
+   - **Nominal Kas Masuk:** **Rp 121.000.000,00**
+   - **Sumber Pendanaan:** Pinjaman Perorangan / Pihak Ketiga (*Personal Third-Party Loan*) tanpa bunga / komitmen jangka 12 bulan.
+   - **Tujuan Penggunaan:** Likuiditas kas operasional awal untuk pembayaran faktur pengadaan pertama (PO-DIS10114 senilai Rp 40.790.214,00) serta cadangan biaya operasional listrik cold storage dan armada logistik.
+   - **Pencatatan Akuntansi:** `Debit 1102 Bank BCA / 1101 Kas` sebesar Rp 121.000.000 dan `Kredit 2103 Utang Pinjaman Pihak Ketiga (Perorangan)` sebesar Rp 121.000.000.
+2. **Faktur Pengadaan / PO No. `DIS10114` (Ref: `2610/K011` / `D033 DIS KORUDO`)**:
+   - **Penerbit (Prinsipal):** PT. INDO VAN HOUTEN (Jakarta) - Merk Ice Kream Korudo
    - **Pembeli (Distributor):** PESAT JAYA SENTOSA (Sukabumi)
    - **Total Pasokan:** 560 Dus (19 varian item es krim)
    - **Subtotal DPP:** Rp 36.747.940,00 | **PPN 11%:** Rp 4.042.274,00 | **Total:** Rp 40.790.214,00
-   - **Term Pembayaran:** Tunai / COD 0 Hari
-2. **Katalog Daftar Harga Resmi PT. ALASKA FOOD INDUSTRY**:
-   - Skema Multi-UOM (Satuan Dasar `PCS`, Satuan Kemasan `DUS` isi 24, 40, 50, atau 60 Pcs).
+   - **Term Pembayaran:** Tunai / COD 0 Hari (Dibiayai dari Kas Awal Pinjaman Perorangan)
+3. **Katalog Resmi Price List Ice Kream Korudo**:
+   - 27 varian es krim lengkap dengan skema Multi-UOM (Satuan Dasar `PCS`/`TUB`, Satuan Kemasan `DUS` isi 24, 40, 50, 60, 100, atau 1).
    - Struktur harga bertingkat: Harga Beli Distributor (HPP), Harga Agen/Grosir, dan Harga General Trade (Warung/Eceran).
 
 ---
@@ -31,23 +36,41 @@ Buka aplikasi pada peramban web: **`http://localhost:3000/login`**
 
 ---
 
-## 🗺️ 3. Peta 9 Langkah Pengujian Alur Bisnis (Testing Step-by-Step)
+## 🗺️ 3. Peta 10 Langkah Pengujian Alur Bisnis (Testing Step-by-Step)
 
 ```
-[Tahap 1: Master Data & Harga] ──► [Tahap 2: Purchase Order PO-DIS10114]
-                 │                                    │
-                 ▼                                    ▼
-[Tahap 4: Hutang AP & Voucher Kas] ◄── [Tahap 3: QC Suhu Truk Inbound ≤ -18°C]
+[Tahap 0: Kas Awal & Pinjaman Rp 121 Jt] ──► [Tahap 1: Master Data & Harga]
+                                                              │
+                                                              ▼
+[Tahap 3: QC Suhu Truk Inbound ≤ -18°C] ◄── [Tahap 2: Purchase Order PO-DIS10114]
                  │
                  ▼
-[Tahap 5: Sales Order & Diskon] ──► [Tahap 6: Picking List FEFO (-25°C)]
-                 │                                    │
-                 ▼                                    ▼
-[Tahap 8: Retur & Berita Acara BAP] ◄── [Tahap 7: Pelepasan Truk & Surat Jalan DO]
+[Tahap 4: Pelunasan Hutang AP via Kas] ──► [Tahap 5: Sales Order & Diskon]
+                                                              │
+                                                              ▼
+[Tahap 7: Pelepasan Truk & Surat Jalan] ◄── [Tahap 6: Picking List FEFO (-25°C)]
                  │
                  ▼
-[Tahap 9: Laporan Keuangan & Audit Jurnal Otomatis]
+[Tahap 8: Retur & Berita Acara BAP] ──► [Tahap 9: Laporan Finansial & Audit Jurnal]
 ```
+
+---
+
+### 🧪 TAHAP 0: Verifikasi Kas Awal & Fasilitas Pinjaman Perorangan (Rp 121.000.000)
+* **Tujuan:** Memvalidasi pengakuan saldo kas awal modal kerja sebesar Rp 121.000.000 yang bersumber dari pinjaman perorangan sebelum transaksi pengadaan dimulai.
+* **Langkah-Langkah:**
+  1. Buka menu **`HUTANG & PEMBIAYAAN` $\rightarrow$ `Pinjaman & Pembiayaan (Loans)`** (`/accounting/loans`).
+  2. Periksa data fasilitas pinjaman:
+     - **Kode Fasilitas:** `LOAN-INDIV-2026-001`
+     - **Nama Fasilitas:** `Pinjaman Modal Kerja Awal (Perorangan)`
+     - **Kreditor:** `Investor / Pihak Perorangan` (Tipe: `PINJAMAN_PIHAK_KETIGA`)
+     - **Pokok Pinjaman:** `Rp 121.000.000` (Bunga 0%, Tenor 12 Bulan)
+     - **Akun Kewajiban:** `2103 Utang Pinjaman Pihak Ketiga / Perorangan`
+  3. Buka menu **`LAPORAN KEUANGAN` $\rightarrow$ `Laporan Neraca (Balance Sheet)`** (`/reports/balance-sheet`):
+     - Pastikan sisi Aset: **`Kas & Bank Operasional`** tercatat sebesar **`Rp 121.000.000`**.
+     - Pastikan sisi Kewajiban: **`Utang Pinjaman Pihak Ketiga / Perorangan`** tercatat sebesar **`Rp 121.000.000`**.
+     - Status persamaan akuntansi: **`SEIMBANG (BALANCED: Total Aset = Total Liabilitas)`**.
+* **Hasil yang Diharapkan:** Perusahaan memiliki kas likuid awal Rp 121.000.000 yang tercatat sah sebagai kewajiban pinjaman perorangan, siap digunakan untuk menebus PO es krim pertama.
 
 ---
 
@@ -121,7 +144,7 @@ Buka aplikasi pada peramban web: **`http://localhost:3000/login`**
      - Klik tombol ikon printer pada transaksi pembayaran yang baru dilakukan.
      - Dokumen **`Bukti Kas Keluar / Payment Voucher`** formal akan muncul.
      - Tekan **`Cetak Voucher (Ctrl+P)`** untuk memvalidasi pratinjau cetak bersih tanpa sidebar.
-* **Hasil yang Diharapkan:** Status faktur di tabel berubah menjadi **`LUNAS`**, sisa saldo hutang menjadi Rp 0, dan voucher kas keluar tercetak rapi.
+* **Hasil yang Diharapkan:** Status faktur di tabel berubah menjadi **`LUNAS`**, sisa saldo hutang menjadi Rp 0, voucher kas keluar tercetak rapi, dan saldo kas bank operasional berkurang dari saldo modal awal pinjaman Rp 121.000.000 menjadi sisa likuid **Rp 80.209.786**.
 
 ---
 
@@ -218,11 +241,12 @@ Buka aplikasi pada peramban web: **`http://localhost:3000/login`**
 
 | No | Modul / Layar | Kode Rute | Skenario Pengujian Kunci | Status Hasil |
 |:---:|:---|:---|:---|:---:|
+| 0 | Pinjaman & Kas Awal | `/accounting/loans` | Verifikasi kas awal Rp 121.000.000 dari pinjaman perorangan | [x] LULUS |
 | 1 | Master Produk | `/master-data/products` | Verifikasi 1 Base Unit PCS & konversi Dus 60 Pcs (Miami) | [x] LULUS |
 | 2 | Matriks Harga | `/master-data/prices` | Validasi harga HPP, Grosir, Eceran, dan margin profit % | [x] LULUS |
 | 3 | Purchase Order | `/inbound/po` | PO-DIS10114 PT. Indo Van Houten (560 Dus, Rp 40.790.214) | [x] LULUS |
 | 4 | QC Suhu Inbound | `/inbound/qc` | Blokir suhu hangat ($-15^\circ\text{C}$), loloskan suhu dingin ($-21.4^\circ\text{C}$) | [x] LULUS |
-| 5 | Hutang Usaha (AP) | `/accounting/payable` | Pelunasan tagihan supplier PT. IVH & cetak Payment Voucher | [x] LULUS |
+| 5 | Hutang Usaha (AP) | `/accounting/payable` | Pelunasan tagihan supplier Rp 40,79 jt via kas awal & cetak Voucher | [x] LULUS |
 | 6 | Sales Order & Diskon | `/sales-orders` | Diskon per baris item + diskon faktur & cetak Invoice resmi | [x] LULUS |
 | 7 | Picking List FEFO | `/picking` | Prioritas batch $\le 30$ hari & cetak lembar kerja cold room | [x] LULUS |
 | 8 | Pelepasan Pengiriman | `/delivery` | Verifikasi pre-cooling $\le -18^\circ\text{C}$ & cetak Surat Jalan (DO) | [x] LULUS |

@@ -34,7 +34,7 @@ export class TemperatureLog {
   @Column({ name: "recorded_by", nullable: true })
   recordedBy: number;
 
-  @Column({ name: "is_anomaly", default: false })
+  @Column({ name: "is_anomaly", default: false, insert: false, update: false })
   isAnomaly: boolean;
 
   @Column({ type: "text", nullable: true })

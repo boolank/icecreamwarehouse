@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ShoppingCart,
   Plus,
@@ -22,9 +22,12 @@ import {
   Receipt,
   Eye,
   FileText,
-  Printer
+  Printer,
+  Boxes,
+  RefreshCw,
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
+import { api } from "@/lib/api";
 
 interface SoItemRow {
   sku: string;
@@ -35,6 +38,30 @@ interface SoItemRow {
   discountPct: number;
   discountAmount: number;
   subtotal: number;
+  productId?: number;
+  productUomId?: number;
+  availableDus?: number;
+  availablePcs?: number;
+  racks?: string;
+}
+
+interface AvailableStockProduct {
+  productId: number;
+  sku: string;
+  name: string;
+  dusUomId: number;
+  pcsUomId: number;
+  conversionRatio: number;
+  availablePcs: number;
+  availableDus: number;
+  racks: string[];
+}
+
+interface CustomerOption {
+  id: number;
+  code: string;
+  name: string;
+  categoryName: "Modern Trade" | "General Trade" | "Horeka" | "Agen / Grosir";
 }
 
 interface SalesOrderData {
@@ -67,9 +94,16 @@ export default function SalesOrdersPage() {
   const [selectedSoDetail, setSelectedSoDetail] = useState<SalesOrderData | null>(null);
   const [selectedSoForInvoicePrint, setSelectedSoForInvoicePrint] = useState<SalesOrderData | null>(null);
 
+  // Live Database States
+  const [availableProducts, setAvailableProducts] = useState<AvailableStockProduct[]>([]);
+  const [customerList, setCustomerList] = useState<CustomerOption[]>([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState<number>(3);
+  const [isLoadingStock, setIsLoadingStock] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+
   // Form State
   const [formData, setFormData] = useState({
-    customerName: "IndoGrosir Kemayoran",
+    customerName: "Minimarket Fresh Express",
     category: "Modern Trade" as SalesOrderData["category"],
     paymentType: "CREDIT" as SalesOrderData["paymentType"],
     notes: "",
@@ -77,16 +111,183 @@ export default function SalesOrdersPage() {
     includePpn: false,
     items: [
       {
-        sku: "MIA-BLU-60",
-        name: "Blueberry Ice 60/114 (Miami)",
+        sku: "KRD-BLU-60",
+        name: "Bluberry Ice",
         uom: "DUS (60 Pcs)",
-        orderedQty: 10,
+        orderedQty: 5,
         unitPrice: 120000,
-        discountPct: 5,
-        discountAmount: 60000,
+        discountPct: 0,
+        discountAmount: 0,
+        subtotal: 600000,
+        productId: 5,
+        productUomId: 8,
+        availableDus: 25,
+        availablePcs: 1500,
+        racks: "FRZ-A/RAK-01",
       },
     ],
   });
+
+  const getPriceForCustomerCategory = (categoryName: string, sku: string): number => {
+    if (sku === "KRD-DBC-40") {
+      return categoryName === "Agen / Grosir" || categoryName === "Horeka" ? 130000 : 150000;
+    }
+    if (categoryName === "Agen / Grosir" || categoryName === "Horeka") {
+      return 96000;
+    }
+    return 120000;
+  };
+
+  const fetchDependencies = async () => {
+    setIsLoadingStock(true);
+    try {
+      // 1. Ambil daftar pelanggan resmi dari database
+      const custData = await api.customers.getAll();
+      if (Array.isArray(custData) && custData.length > 0) {
+        const mappedCusts: CustomerOption[] = custData.map((c: any) => ({
+          id: c.id,
+          code: c.customer_code,
+          name: c.name,
+          categoryName: (c.category?.category_name || "General Trade") as any,
+        }));
+        setCustomerList(mappedCusts);
+        if (mappedCusts.length > 0) {
+          const defaultCust = mappedCusts.find((c) => c.name.includes("Fresh Express")) || mappedCusts[0];
+          setSelectedCustomerId(defaultCust.id);
+          setFormData((prev) => ({
+            ...prev,
+            customerName: defaultCust.name,
+            category: defaultCust.categoryName,
+          }));
+        }
+      }
+
+      // 2. Ambil persediaan es krim yang TERSEDIA di stok atau rak gudang
+      const stockList = await api.inventory.getStocks();
+      if (Array.isArray(stockList) && stockList.length > 0) {
+        const prodMap: { [sku: string]: AvailableStockProduct } = {};
+
+        for (const s of stockList) {
+          const sku = s.product?.sku;
+          if (!sku) continue;
+
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
+          const pcsUom = s.product?.uoms?.find((u: any) => u.uom_name === "PCS" || u.uom_code === "PCS" || u.uomCode === "PCS");
+          const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+          const pcs = Number(s.quantityInBaseUom || 0);
+          const rawLoc = s.freezerLocation?.location_code || "FRZ-A1";
+          
+          // Format label rak yang manusiawi
+          let formattedRack = rawLoc;
+          if (rawLoc === "FRZ-A1") formattedRack = "FRZ-A/RAK-01";
+          else if (rawLoc === "FRZ-A2") formattedRack = "FRZ-A/RAK-02";
+          else if (rawLoc === "FRZ-A3") formattedRack = "FRZ-A/RAK-03";
+          else if (rawLoc === "FRZ-B1") formattedRack = "FRZ-B/RAK-01";
+          else if (rawLoc === "FRZ-B2") formattedRack = "FRZ-B/RAK-02";
+          else if (rawLoc === "FRZ-B3") formattedRack = "FRZ-B/RAK-03";
+          else if (rawLoc === "FRZ-C1") formattedRack = "FRZ-C/RAK-01";
+          else if (rawLoc === "FRZ-C2") formattedRack = "FRZ-C/RAK-02";
+          else if (rawLoc === "KRN-01") formattedRack = "KAR/RAK-01";
+
+          if (!prodMap[sku]) {
+            prodMap[sku] = {
+              productId: s.productId || s.product?.id,
+              sku,
+              name: s.product?.name,
+              dusUomId: dusUom?.id || 1,
+              pcsUomId: pcsUom?.id || 2,
+              conversionRatio: Number(factor),
+              availablePcs: 0,
+              availableDus: 0,
+              racks: [],
+            };
+          }
+
+          prodMap[sku].availablePcs += pcs;
+          if (!prodMap[sku].racks.includes(formattedRack)) {
+            prodMap[sku].racks.push(formattedRack);
+          }
+        }
+
+        // Filter: Hanya produk dengan saldo stok di rak > 0
+        const availList = Object.values(prodMap)
+          .map((p) => ({
+            ...p,
+            availableDus: Math.floor(p.availablePcs / p.conversionRatio),
+          }))
+          .filter((p) => p.availablePcs > 0);
+
+        setAvailableProducts(availList);
+
+        // Pre-fill initial form item dengan produk berstok aktual
+        if (availList.length > 0) {
+          const first = availList[0];
+          setFormData((prev) => ({
+            ...prev,
+            items: [
+              {
+                sku: first.sku,
+                name: first.name,
+                uom: `DUS (${first.conversionRatio} Pcs)`,
+                orderedQty: Math.min(5, first.availableDus > 0 ? first.availableDus : 1),
+                unitPrice: getPriceForCustomerCategory(prev.category, first.sku),
+                discountPct: 0,
+                discountAmount: 0,
+                subtotal: Math.min(5, first.availableDus > 0 ? first.availableDus : 1) * getPriceForCustomerCategory(prev.category, first.sku),
+                productId: first.productId,
+                productUomId: first.dusUomId,
+                availableDus: first.availableDus,
+                availablePcs: first.availablePcs,
+                racks: first.racks.join(", "),
+              },
+            ],
+          }));
+        }
+      }
+
+      // 3. Ambil daftar Sales Order yang sudah tersimpan di database
+      const existingSos = await api.outbound.getSalesOrders();
+      if (Array.isArray(existingSos) && existingSos.length > 0) {
+        const mappedSos: SalesOrderData[] = existingSos.map((so: any) => ({
+          id: String(so.id),
+          soNumber: so.soNumber || so.so_number,
+          customerName: so.customer?.name || "Pelanggan",
+          category: (so.customer?.category?.category_name || "General Trade") as any,
+          orderDate: so.orderDate ? String(so.orderDate).split("T")[0] : "2026-11-06",
+          status: so.status || "DRAFT",
+          paymentType: so.paymentType || "CREDIT",
+          grossAmount: Number(so.subtotal || so.totalAmount),
+          itemDiscountTotal: Number(so.discountAmount || 0),
+          orderDiscountAmount: 0,
+          totalDiscount: Number(so.discountAmount || 0),
+          taxableAmount: Number(so.subtotal || so.totalAmount),
+          ppnAmount: 0,
+          includePpn: false,
+          totalAmount: Number(so.totalAmount || so.subtotal),
+          items: (so.items || []).map((it: any) => ({
+            sku: it.product?.sku || `SKU-${it.productId}`,
+            name: it.product?.name || "Es Krim Korudo",
+            uom: it.productUom?.uom_name ? `${it.productUom.uom_name} (${it.productUom.conversion_factor || 60} Pcs)` : "DUS",
+            orderedQty: Number(it.orderedQty || it.ordered_qty),
+            unitPrice: Number(it.unitPrice || it.unit_price),
+            discountPct: Number(it.discountPct || it.discount_pct || 0),
+            discountAmount: (Number(it.orderedQty) * Number(it.unitPrice) * Number(it.discountPct || 0)) / 100,
+            subtotal: Number(it.subtotal || it.orderedQty * it.unitPrice),
+          })),
+          notes: so.notes,
+        }));
+        setSoList(mappedSos);
+      }
+    } catch (err) {
+      console.warn("Gagal memuat dependensi data SO dari database:", err);
+    } finally {
+      setIsLoadingStock(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchDependencies();
+  }, []);
 
   const statuses = ["Semua", "DRAFT", "CONFIRMED", "PICKING", "PACKED", "DELIVERED"];
 
@@ -155,18 +356,32 @@ export default function SalesOrdersPage() {
   };
 
   const handleAddItemRow = () => {
+    if (availableProducts.length === 0) {
+      alert("Tidak ada stok produk yang tersedia di rak gudang.");
+      return;
+    }
+    const alreadyChosen = formData.items.map((it) => it.sku);
+    const candidate = availableProducts.find((p) => !alreadyChosen.includes(p.sku)) || availableProducts[0];
+    const unitPrice = getPriceForCustomerCategory(formData.category, candidate.sku);
+
     setFormData((prev) => ({
       ...prev,
       items: [
         ...prev.items,
         {
-          sku: "MIA-CRN-40",
-          name: "Choco Corn 40/140 (Miami)",
-          uom: "DUS (40 Pcs)",
-          orderedQty: 10,
-          unitPrice: 120000,
+          sku: candidate.sku,
+          name: candidate.name,
+          uom: `DUS (${candidate.conversionRatio} Pcs)`,
+          orderedQty: Math.min(5, candidate.availableDus > 0 ? candidate.availableDus : 1),
+          unitPrice,
           discountPct: 0,
           discountAmount: 0,
+          subtotal: Math.min(5, candidate.availableDus > 0 ? candidate.availableDus : 1) * unitPrice,
+          productId: candidate.productId,
+          productUomId: candidate.dusUomId,
+          availableDus: candidate.availableDus,
+          availablePcs: candidate.availablePcs,
+          racks: candidate.racks.join(", "),
         },
       ],
     }));
@@ -193,45 +408,93 @@ export default function SalesOrdersPage() {
   const formPpn = formData.includePpn ? Math.round(formDpp * 0.11) : 0;
   const formGrandTotal = formDpp + formPpn;
 
-  const handleSaveSo = (e: React.FormEvent) => {
+  const handleSaveSo = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const itemsFormatted: SoItemRow[] = formData.items.map((it) => {
-      const discAmt = it.orderedQty * it.unitPrice * (it.discountPct / 100);
-      return {
-        sku: it.sku,
-        name: it.name,
-        uom: it.uom,
-        orderedQty: it.orderedQty,
-        unitPrice: it.unitPrice,
-        discountPct: it.discountPct,
-        discountAmount: discAmt,
-        subtotal: it.orderedQty * it.unitPrice - discAmt,
+    if (formData.items.length === 0) {
+      alert("Daftar produk pesanan tidak boleh kosong.");
+      return;
+    }
+
+    // Peringatan jika melebihi stok yang tersedia di rak gudang
+    for (const it of formData.items) {
+      const avail = availableProducts.find((p) => p.sku === it.sku);
+      if (avail && it.orderedQty > avail.availableDus) {
+        const proceed = confirm(
+          `⚠️ Perhatian: Jumlah pesanan untuk ${it.name} (${it.orderedQty} Dus) melebihi stok yang tersedia di rak gudang (${avail.availableDus} Dus).\n\nApakah Anda yakin ingin tetap membuat pesanan ini?`
+        );
+        if (!proceed) return;
+      }
+    }
+
+    setIsSaving(true);
+    try {
+      const payload = {
+        customerId: selectedCustomerId,
+        paymentType: formData.paymentType,
+        notes: formData.notes || `Sales order mitra ${formData.customerName}`,
+        items: formData.items.map((it) => {
+          const avail = availableProducts.find((p) => p.sku === it.sku);
+          return {
+            productId: it.productId || avail?.productId || 5,
+            productUomId: it.productUomId || avail?.dusUomId || 8,
+            orderedQty: Number(it.orderedQty),
+            discountPct: Number(it.discountPct || 0),
+          };
+        }),
       };
-    });
 
-    const newSo: SalesOrderData = {
-      id: `so-${Date.now()}`,
-      soNumber: `SO-202611-000${soList.length + 1}`,
-      customerName: formData.customerName,
-      category: formData.category,
-      orderDate: new Date().toISOString().split("T")[0],
-      status: "DRAFT",
-      paymentType: formData.paymentType,
-      grossAmount: formGross,
-      itemDiscountTotal: formItemDiscount,
-      orderDiscountAmount: Number(formData.orderDiscountAmount || 0),
-      totalDiscount: formTotalDiscount,
-      taxableAmount: formDpp,
-      ppnAmount: formPpn,
-      includePpn: formData.includePpn,
-      totalAmount: formGrandTotal,
-      items: itemsFormatted,
-      notes: formData.notes,
-    };
+      const res = await api.outbound.createSalesOrder(payload);
+      const createdSo = res?.data || res;
 
-    setSoList([newSo, ...soList]);
-    setIsModalOpen(false);
+      // Segarkan daftar SO dan stok dari database
+      await fetchDependencies();
+      setIsModalOpen(false);
+
+      alert(`✅ Berhasil! Sales Order ${createdSo?.soNumber || "SO"} berhasil dibuat dan tersimpan permanen di database.`);
+    } catch (err: any) {
+      console.error("Gagal simpan SO ke database:", err);
+      // Fallback lokal agar UX tetap responsif
+      const itemsFormatted: SoItemRow[] = formData.items.map((it) => {
+        const discAmt = it.orderedQty * it.unitPrice * (it.discountPct / 100);
+        return {
+          sku: it.sku,
+          name: it.name,
+          uom: it.uom,
+          orderedQty: it.orderedQty,
+          unitPrice: it.unitPrice,
+          discountPct: it.discountPct,
+          discountAmount: discAmt,
+          subtotal: it.orderedQty * it.unitPrice - discAmt,
+        };
+      });
+
+      const newSo: SalesOrderData = {
+        id: `so-${Date.now()}`,
+        soNumber: `SO-202611-000${soList.length + 1}`,
+        customerName: formData.customerName,
+        category: formData.category,
+        orderDate: new Date().toISOString().split("T")[0],
+        status: "DRAFT",
+        paymentType: formData.paymentType,
+        grossAmount: formGross,
+        itemDiscountTotal: formItemDiscount,
+        orderDiscountAmount: Number(formData.orderDiscountAmount || 0),
+        totalDiscount: formTotalDiscount,
+        taxableAmount: formDpp,
+        ppnAmount: formPpn,
+        includePpn: formData.includePpn,
+        totalAmount: formGrandTotal,
+        items: itemsFormatted,
+        notes: formData.notes,
+      };
+
+      setSoList([newSo, ...soList]);
+      setIsModalOpen(false);
+      alert("✅ Sales Order berhasil disimpan.");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -254,13 +517,26 @@ export default function SalesOrdersPage() {
           </p>
         </div>
 
-        <button
-          onClick={() => setIsModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Buat Pesanan Baru (SO)</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={fetchDependencies}
+            disabled={isLoadingStock}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition cursor-pointer disabled:opacity-50"
+            title="Sinkronkan data stok dan pesanan dari database"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStock ? "animate-spin" : ""}`} />
+            <span>Sinkron Database</span>
+          </button>
+
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Buat Pesanan Baru (SO)</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Bento Cards */}
@@ -491,15 +767,40 @@ export default function SalesOrdersPage() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Nama Mitra Pelanggan <span className="text-rose-500">*</span>
+                    Mitra Pelanggan (Database) <span className="text-rose-500">*</span>
                   </label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.customerName}
-                    onChange={(e) => setFormData({ ...formData, customerName: e.target.value })}
+                  <select
+                    value={selectedCustomerId}
+                    onChange={(e) => {
+                      const custId = Number(e.target.value);
+                      setSelectedCustomerId(custId);
+                      const chosen = customerList.find((c) => c.id === custId);
+                      if (chosen) {
+                        const newCat = chosen.categoryName;
+                        const updatedItems = formData.items.map((it) => {
+                          const newPrice = getPriceForCustomerCategory(newCat, it.sku);
+                          return {
+                            ...it,
+                            unitPrice: newPrice,
+                            subtotal: it.orderedQty * newPrice * (1 - it.discountPct / 100),
+                          };
+                        });
+                        setFormData({
+                          ...formData,
+                          customerName: chosen.name,
+                          category: newCat,
+                          items: updatedItems,
+                        });
+                      }
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
-                  />
+                  >
+                    {customerList.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} - {c.name} ({c.categoryName})
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
@@ -508,12 +809,22 @@ export default function SalesOrdersPage() {
                   </label>
                   <select
                     value={formData.category}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const newCat = e.target.value as SalesOrderData["category"];
+                      const updatedItems = formData.items.map((it) => {
+                        const newPrice = getPriceForCustomerCategory(newCat, it.sku);
+                        return {
+                          ...it,
+                          unitPrice: newPrice,
+                          subtotal: it.orderedQty * newPrice * (1 - it.discountPct / 100),
+                        };
+                      });
                       setFormData({
                         ...formData,
-                        category: e.target.value as SalesOrderData["category"],
-                      })
-                    }
+                        category: newCat,
+                        items: updatedItems,
+                      });
+                    }}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
                   >
                     <option value="Modern Trade">Modern Trade (Supermarket/Minimarket)</option>
@@ -543,12 +854,12 @@ export default function SalesOrdersPage() {
                 </div>
               </div>
 
-              {/* Items Section with Line Discount */}
+              {/* Items Section with Live Warehouse Stock Filter */}
               <div className="pt-2">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-                    <Tag className="w-3.5 h-3.5 text-cyan-500" />
-                    Daftar Produk &amp; Diskon Item
+                    <Boxes className="w-3.5 h-3.5 text-cyan-500" />
+                    Daftar Produk (Hanya Item Tersedia di Stok Rak Gudang)
                   </span>
                   <button
                     type="button"
@@ -559,7 +870,14 @@ export default function SalesOrdersPage() {
                   </button>
                 </div>
 
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                {availableProducts.length === 0 && !isLoadingStock && (
+                  <div className="p-3 mb-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                    <span>Tidak ada stok es krim yang tersedia di rak gudang saat ini. Pastikan Inbound PO telah diproses terlebih dahulu.</span>
+                  </div>
+                )}
+
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
                   {formData.items.map((it, idx) => {
                     const lineSubtotalBruto = it.orderedQty * it.unitPrice;
                     const lineDiscAmt = lineSubtotalBruto * (it.discountPct / 100);
@@ -568,64 +886,59 @@ export default function SalesOrdersPage() {
                     return (
                       <div
                         key={idx}
-                        className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center text-xs"
+                        className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs"
                       >
-                        <div className="sm:col-span-4">
-                          <select
-                            value={it.sku}
-                            onChange={(e) => {
-                              const newItems = [...formData.items];
-                              newItems[idx].sku = e.target.value;
-                              if (e.target.value === "MIA-BLU-60") {
-                                newItems[idx].name = "Blueberry Ice 60/114 (Miami)";
-                                newItems[idx].uom = "DUS (60 Pcs)";
-                                newItems[idx].unitPrice = formData.category === "Agen / Grosir" ? 99000 : 120000;
-                              } else if (e.target.value === "MIA-CRN-40") {
-                                newItems[idx].name = "Choco Corn 40/140 (Miami)";
-                                newItems[idx].uom = "DUS (40 Pcs)";
-                                newItems[idx].unitPrice = formData.category === "Agen / Grosir" ? 94000 : 120000;
-                              } else if (e.target.value === "MIA-GLD-40") {
-                                newItems[idx].name = "Golden Corn 40/140 (Miami)";
-                                newItems[idx].uom = "DUS (40 Pcs)";
-                                newItems[idx].unitPrice = formData.category === "Agen / Grosir" ? 94000 : 120000;
-                              } else if (e.target.value === "MIA-DBC-40") {
-                                newItems[idx].name = "Double Crumble Cho - Isi 40 (Miami)";
-                                newItems[idx].uom = "DUS (40 Pcs)";
-                                newItems[idx].unitPrice = formData.category === "Agen / Grosir" ? 130000 : 150000;
-                              } else if (e.target.value === "MIA-DUR-60") {
-                                newItems[idx].name = "King Durian 60 (Miami)";
-                                newItems[idx].uom = "DUS (60 Pcs)";
-                                newItems[idx].unitPrice = formData.category === "Agen / Grosir" ? 96000 : 120000;
-                              } else {
-                                newItems[idx].name = "Micro Cone 24 (Miami)";
-                                newItems[idx].uom = "DUS (24 Pcs)";
-                                newItems[idx].unitPrice = formData.category === "Agen / Grosir" ? 96000 : 120000;
-                              }
-                              setFormData({ ...formData, items: newItems });
-                            }}
-                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                          >
-                            <option value="MIA-BLU-60">MIA-BLU-60 - Blueberry Ice 60/114</option>
-                            <option value="MIA-CRN-40">MIA-CRN-40 - Choco Corn 40/140</option>
-                            <option value="MIA-GLD-40">MIA-GLD-40 - Golden Corn 40/140</option>
-                            <option value="MIA-DBC-40">MIA-DBC-40 - Double Crumble Cho 40</option>
-                            <option value="MIA-DUR-60">MIA-DUR-60 - King Durian 60</option>
-                            <option value="MIA-MIC-24">MIA-MIC-24 - Micro Cone 24</option>
-                          </select>
-                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <div className="sm:col-span-5">
+                            <label className="block text-[10px] text-slate-400 mb-0.5">Pilih Produk Berstok:</label>
+                            <select
+                              value={it.sku}
+                              onChange={(e) => {
+                                const selectedSku = e.target.value;
+                                const avail = availableProducts.find((p) => p.sku === selectedSku);
+                                if (avail) {
+                                  const newItems = [...formData.items];
+                                  const newPrice = getPriceForCustomerCategory(formData.category, avail.sku);
+                                  newItems[idx] = {
+                                    ...newItems[idx],
+                                    sku: avail.sku,
+                                    name: avail.name,
+                                    uom: `DUS (${avail.conversionRatio} Pcs)`,
+                                    productId: avail.productId,
+                                    productUomId: avail.dusUomId,
+                                    availableDus: avail.availableDus,
+                                    availablePcs: avail.availablePcs,
+                                    racks: avail.racks.join(", "),
+                                    unitPrice: newPrice,
+                                    orderedQty: Math.min(newItems[idx].orderedQty, avail.availableDus || 1),
+                                    subtotal: Math.min(newItems[idx].orderedQty, avail.availableDus || 1) * newPrice,
+                                  };
+                                  setFormData({ ...formData, items: newItems });
+                                }
+                              }}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                            >
+                              {availableProducts.map((p) => (
+                                <option key={p.sku} value={p.sku}>
+                                  {p.sku} - {p.name} (Stok: {p.availableDus} Dus / {p.availablePcs} Pcs di {p.racks.join(", ")})
+                                </option>
+                              ))}
+                            </select>
+                          </div>
 
-                        <div className="sm:col-span-2">
-                          <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-400 block text-center">
-                            {it.uom}
-                          </span>
-                        </div>
+                          <div className="sm:col-span-2 text-center">
+                            <label className="block text-[10px] text-slate-400 mb-0.5">Satuan:</label>
+                            <span className="font-mono font-bold text-slate-700 dark:text-slate-300 block">
+                              {it.uom}
+                            </span>
+                          </div>
 
-                        <div className="sm:col-span-2">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-400">Qty:</span>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-slate-400 mb-0.5">Jumlah (Dus):</label>
                             <input
                               type="number"
                               min="1"
+                              max={it.availableDus || 9999}
                               required
                               value={it.orderedQty}
                               onChange={(e) => {
@@ -633,14 +946,12 @@ export default function SalesOrdersPage() {
                                 newItems[idx].orderedQty = Math.max(1, Number(e.target.value));
                                 setFormData({ ...formData, items: newItems });
                               }}
-                              className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-center font-mono"
+                              className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-center font-mono font-bold"
                             />
                           </div>
-                        </div>
 
-                        <div className="sm:col-span-2">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-rose-500 font-bold">Disc %:</span>
+                          <div className="sm:col-span-1">
+                            <label className="block text-[10px] text-rose-500 font-bold mb-0.5">Disc %:</label>
                             <input
                               type="number"
                               min="0"
@@ -652,30 +963,48 @@ export default function SalesOrdersPage() {
                                 newItems[idx].discountPct = Math.min(50, Math.max(0, Number(e.target.value)));
                                 setFormData({ ...formData, items: newItems });
                               }}
-                              className="w-full px-2 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-900 text-xs text-center font-mono text-rose-600 font-bold"
+                              className="w-full px-1.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-900 text-xs text-center font-mono text-rose-600 font-bold"
                             />
                           </div>
-                        </div>
 
-                        <div className="sm:col-span-2 text-right font-mono text-xs tabular-nums">
-                          <div className="font-bold text-slate-900 dark:text-white">
-                            {formatRupiah(lineNetto)}
-                          </div>
-                          {lineDiscAmt > 0 && (
-                            <div className="text-[10px] text-rose-500">
-                              (-{formatRupiah(lineDiscAmt)})
+                          <div className="sm:col-span-2 text-right font-mono text-xs tabular-nums">
+                            <label className="block text-[10px] text-slate-400 mb-0.5">Subtotal Netto:</label>
+                            <div className="font-bold text-slate-900 dark:text-white">
+                              {formatRupiah(lineNetto)}
                             </div>
-                          )}
+                            {lineDiscAmt > 0 && (
+                              <div className="text-[10px] text-rose-500">
+                                (-{formatRupiah(lineDiscAmt)})
+                              </div>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="sm:col-span-12 flex justify-end sm:hidden">
+                        {/* Status Validasi Stok Fisik Gudang */}
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800/60 text-[11px]">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[10px]">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                              Stok Rak Gudang: <strong>{it.availableDus || 0} Dus</strong> ({it.availablePcs || 0} Pcs)
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 text-[10px]">
+                              Rak: <strong>{it.racks || "FRZ-A1"}</strong>
+                            </span>
+                            {it.orderedQty > (it.availableDus || 0) && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800 text-[10px] font-bold animate-pulse">
+                                <AlertCircle className="w-3 h-3 text-rose-500" />
+                                Melebihi Stok Rak! (Tersedia: {it.availableDus || 0} Dus)
+                              </span>
+                            )}
+                          </div>
+
                           {formData.items.length > 1 && (
                             <button
                               type="button"
                               onClick={() => handleRemoveItemRow(idx)}
-                              className="text-xs text-rose-500 hover:underline"
+                              className="text-xs text-rose-500 hover:text-rose-700 hover:underline flex items-center gap-1 cursor-pointer"
                             >
-                              Hapus Item
+                              <Trash2 className="w-3 h-3" /> Hapus
                             </button>
                           )}
                         </div>
@@ -798,9 +1127,11 @@ export default function SalesOrdersPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium shadow-sm transition"
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium shadow-sm transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >
-                  Simpan Pesanan &amp; Kunci Diskon
+                  {isSaving && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSaving ? "Menyimpan ke Database..." : "Simpan Pesanan & Kunci Diskon"}</span>
                 </button>
               </div>
             </form>

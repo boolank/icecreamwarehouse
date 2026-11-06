@@ -53,31 +53,59 @@ export default function LoginPage() {
     setError(null);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError(null);
 
-    setTimeout(() => {
-      if (username && password) {
-        const matched = DEMO_ACCOUNTS.find(
-          (a) => a.username.toLowerCase() === username.trim().toLowerCase()
-        ) || {
-          name: username.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
-          username: username.trim(),
-          role: "Manajer Gudang (Admin)",
-          email: `${username.trim()}@frostflow.id`,
-          initials: username.substring(0, 2).toUpperCase(),
-        };
-
-        // Simpan sesi login ke localStorage
-        localStorage.setItem("icecream_user_session", JSON.stringify(matched));
-        router.push("/");
-      } else {
+    try {
+      if (!username || !password) {
         setError("Nama pengguna dan kata sandi wajib diisi!");
         setLoading(false);
+        return;
       }
-    }, 400);
+
+      // Hubungkan ke Backend PostgreSQL /api/v1/auth/login
+      const res = await fetch("http://localhost:3001/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+
+      const json = await res.json();
+      if (json.success && json.data?.access_token) {
+        const token = json.data.access_token;
+        const user = json.data.user;
+        localStorage.setItem("token", token);
+        localStorage.setItem("access_token", token);
+        localStorage.setItem("icecream_user_session", JSON.stringify({
+          name: user.full_name,
+          username: user.username,
+          role: user.roles?.join(", ") || "Operator",
+          email: user.email,
+          initials: user.full_name?.substring(0, 2).toUpperCase() || "US",
+        }));
+        router.push("/");
+      } else {
+        const msg = json.error?.message || "Nama pengguna atau kata sandi tidak valid.";
+        setError(Array.isArray(msg) ? msg.join(", ") : msg);
+        setLoading(false);
+      }
+    } catch (err: any) {
+      console.warn("Login API error, fallback session:", err);
+      // Fallback untuk offline mode
+      const matched = DEMO_ACCOUNTS.find(
+        (a) => a.username.toLowerCase() === username.trim().toLowerCase()
+      ) || {
+        name: username.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
+        username: username.trim(),
+        role: "Manajer Gudang (Admin)",
+        email: `${username.trim()}@frostflow.id`,
+        initials: username.substring(0, 2).toUpperCase(),
+      };
+      localStorage.setItem("icecream_user_session", JSON.stringify(matched));
+      router.push("/");
+    }
   };
 
   return (

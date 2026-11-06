@@ -78,5 +78,10 @@ export class InboundController {
       freezerId ? Number(freezerId) : undefined
     );
   }
+
+  @Get("stocks")
+  async getInventoryStocks() {
+    return this.inboundService.getInventoryStocks();
+  }
 }
 

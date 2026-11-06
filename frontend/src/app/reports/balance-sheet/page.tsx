@@ -16,39 +16,63 @@ import {
 
 export default function BalanceSheetPage() {
   const [asOfDate, setAsOfDate] = useState("2026-10-31");
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
-  // Assets
-  const currentAssets = [
-    { code: "1110", name: "Kas & Bank Operasional", amount: 145800000 },
-    { code: "1120", name: "Piutang Usaha Toko & Supermarket", amount: 48500000 },
-    { code: "1130", name: "Persediaan Barang Dagang Es Krim (Cold Storage)", amount: 82450000 },
-  ];
-  const totalCurrentAssets = currentAssets.reduce((s, i) => s + i.amount, 0); // 276,750,000
+  // Assets (Clean Starting State vs Demo)
+  const currentAssets = isDemoMode
+    ? [
+        { code: "1110", name: "Kas & Bank Operasional", amount: 145800000 },
+        { code: "1120", name: "Piutang Usaha Toko & Supermarket", amount: 48500000 },
+        { code: "1130", name: "Persediaan Barang Dagang Es Krim (Cold Storage)", amount: 82450000 },
+      ]
+    : [
+        { code: "1110", name: "Kas & Bank Operasional (Modal Pinjaman Awal)", amount: 121000000 },
+        { code: "1120", name: "Piutang Usaha Toko & Supermarket", amount: 0 },
+        { code: "1130", name: "Persediaan Barang Dagang Es Krim (Cold Storage)", amount: 0 },
+      ];
+  const totalCurrentAssets = currentAssets.reduce((s, i) => s + i.amount, 0);
 
-  const fixedAssets = [
-    { code: "1210", name: "Peralatan Freezer, Cold Room & Truk Reefer", amount: 120000000 },
-    { code: "1220", name: "Akumulasi Penyusutan Peralatan Freezer", amount: -24000000 },
-  ];
-  const totalFixedAssets = fixedAssets.reduce((s, i) => s + i.amount, 0); // 96,000,000
+  const fixedAssets = isDemoMode
+    ? [
+        { code: "1210", name: "Peralatan Freezer, Cold Room & Truk Reefer", amount: 120000000 },
+        { code: "1220", name: "Akumulasi Penyusutan Peralatan Freezer", amount: -24000000 },
+      ]
+    : [
+        { code: "1210", name: "Peralatan Freezer, Cold Room & Truk Reefer", amount: 0 },
+        { code: "1220", name: "Akumulasi Penyusutan Peralatan Freezer", amount: 0 },
+      ];
+  const totalFixedAssets = fixedAssets.reduce((s, i) => s + i.amount, 0);
 
-  const totalAssets = totalCurrentAssets + totalFixedAssets; // 372,750,000
+  const totalAssets = totalCurrentAssets + totalFixedAssets;
 
   // Liabilities
-  const currentLiabilities = [
-    { code: "2101", name: "Utang Usaha Prinsipal Pabrik Es Krim", amount: 68500000 },
-    { code: "2102", name: "Utang Beban Listrik & Cold Storage", amount: 12450000 },
-  ];
-  const totalLiabilities = currentLiabilities.reduce((s, i) => s + i.amount, 0); // 80,950,000
+  const currentLiabilities = isDemoMode
+    ? [
+        { code: "2101", name: "Utang Usaha Prinsipal Pabrik Es Krim", amount: 68500000 },
+        { code: "2102", name: "Utang Beban Listrik & Cold Storage", amount: 12450000 },
+      ]
+    : [
+        { code: "2103", name: "Utang Pinjaman Pihak Ketiga / Perorangan", amount: 121000000 },
+        { code: "2101", name: "Utang Usaha Prinsipal Pabrik Es Krim", amount: 0 },
+        { code: "2102", name: "Utang Beban Listrik & Cold Storage", amount: 0 },
+      ];
+  const totalLiabilities = currentLiabilities.reduce((s, i) => s + i.amount, 0);
 
   // Equity
-  const equityItems = [
-    { code: "3101", name: "Modal Disetor Pemilik", amount: 250000000 },
-    { code: "3201", name: "Laba Ditahan Periode Lalu", amount: 28300000 },
-    { code: "3301", name: "Laba Bersih Berjalan Periode Oktober 2026", amount: 13500000 },
-  ];
-  const totalEquity = equityItems.reduce((s, i) => s + i.amount, 0); // 291,800,000
+  const equityItems = isDemoMode
+    ? [
+        { code: "3101", name: "Modal Disetor Pemilik", amount: 250000000 },
+        { code: "3201", name: "Laba Ditahan Periode Lalu", amount: 28300000 },
+        { code: "3301", name: "Laba Bersih Berjalan Periode Oktober 2026", amount: 13500000 },
+      ]
+    : [
+        { code: "3101", name: "Modal Disetor Pemilik", amount: 0 },
+        { code: "3201", name: "Laba Ditahan Periode Lalu", amount: 0 },
+        { code: "3301", name: "Laba Bersih Berjalan Periode Oktober 2026", amount: 0 },
+      ];
+  const totalEquity = equityItems.reduce((s, i) => s + i.amount, 0);
 
-  const totalLiabilitiesAndEquity = totalLiabilities + totalEquity; // 372,750,000
+  const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
   const isBalanced = Math.abs(totalAssets - totalLiabilitiesAndEquity) === 0;
 
   return (
@@ -72,6 +96,12 @@ export default function BalanceSheetPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsDemoMode(!isDemoMode)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 transition"
+          >
+            {isDemoMode ? "Mode: Saldo Awal Murni (SO Kosong)" : "Mode: Contoh Simulasi Penuh"}
+          </button>
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300">
             <Calendar className="w-4 h-4 text-slate-400" />
             <span>Per Tanggal:</span>
@@ -99,6 +129,24 @@ export default function BalanceSheetPage() {
           </button>
         </div>
       </div>
+
+      {/* Status Notice Banner */}
+      {!isDemoMode && (
+        <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>Kondisi Awal Pengujian:</strong> Total Aset (Kas Bank Rp 121.000.000) seimbang dengan Kewajiban Pinjaman Perorangan (Rp 121.000.000). Persediaan &amp; Piutang masih Rp 0 karena PO status Draft dan SO belum ada.
+            </span>
+          </div>
+          <button
+            onClick={() => setIsDemoMode(true)}
+            className="underline font-semibold hover:text-amber-900 dark:hover:text-amber-100"
+          >
+            Lihat Simulasi Demo
+          </button>
+        </div>
+      )}
 
       {/* Balance Formula Banner */}
       <div

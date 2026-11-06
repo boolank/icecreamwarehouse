@@ -61,7 +61,28 @@ interface LoanFacility {
   payments: LoanPaymentRecord[];
 }
 
+const REAL_LOAN_121M: LoanFacility = {
+  id: "loan-indiv-01",
+  loanCode: "LOAN-INDIV-2026-001",
+  facilityName: "Pinjaman Modal Kerja Awal (Perorangan)",
+  creditorName: "Investor / Pihak Perorangan",
+  loanType: "PINJAMAN_PIHAK_KETIGA",
+  principalAmount: 121000000,
+  interestRatePct: 0,
+  tenorMonths: 12,
+  disbursementDate: "2026-10-01",
+  maturityDate: "2027-10-01",
+  monthlyPrincipal: 10083333,
+  monthlyInterest: 0,
+  monthlyTotal: 10083333,
+  remainingPrincipal: 121000000,
+  liabilityAccount: "2103 Utang Pinjaman Pihak Ketiga / Perorangan",
+  status: "AKTIF",
+  payments: [],
+};
+
 const DEMO_LOANS: LoanFacility[] = [
+  REAL_LOAN_121M,
   {
     id: "loan-1",
     loanCode: "LOAN-BCA-2025-01",
@@ -97,7 +118,7 @@ const DEMO_LOANS: LoanFacility[] = [
 ];
 
 export default function ExternalLoansPage() {
-  const [loans, setLoans] = useState<LoanFacility[]>([]);
+  const [loans, setLoans] = useState<LoanFacility[]>([REAL_LOAN_121M]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("Semua");
   const [toastMsg, setToastMsg] = useState<string | null>(null);

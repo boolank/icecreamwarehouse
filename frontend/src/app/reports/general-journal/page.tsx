@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   FileText,
   Search,
@@ -12,6 +12,7 @@ import {
   Printer,
   ChevronDown,
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 interface JournalLineItem {
   id: number;
@@ -93,6 +94,41 @@ export default function GeneralJournalPage() {
   const [refFilter, setRefFilter] = useState("ALL");
   const [startDate, setStartDate] = useState("2026-10-01");
   const [endDate, setEndDate] = useState("2026-10-31");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    api.accounting
+      .getGeneralJournal()
+      .then((res) => {
+        if (active && res && res.entries) {
+          const mapped: JournalEntryRecord[] = res.entries.map((e: any) => ({
+            id: e.id,
+            entryNumber: e.entry_number || e.entryNumber,
+            entryDate: String(e.transaction_date || e.entryDate).substring(0, 10),
+            referenceType: e.reference_type || e.referenceType || "MANUAL",
+            referenceCode: e.reference_code || e.referenceCode || "-",
+            description: e.description,
+            lines: (e.lines || []).map((l: any, idx: number) => ({
+              id: Number(l.id || idx + 1),
+              accountCode: l.account?.account_code || l.accountCode || "",
+              accountName: l.account?.account_name || l.accountName || "",
+              description: l.description || "",
+              debit: Number(l.debitAmount ?? l.debit ?? 0),
+              credit: Number(l.creditAmount ?? l.credit ?? 0),
+            })),
+          }));
+          setEntries(mapped);
+        }
+      })
+      .catch(console.warn)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filtered = entries.filter((e) => {
     const matchesSearch =

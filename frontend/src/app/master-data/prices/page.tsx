@@ -18,8 +18,11 @@ import {
   Clock,
   User,
   ArrowRight,
+  Package,
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
+import Pagination from "@/components/ui/pagination";
+import { MASTER_PRODUCTS } from "@/lib/products-data";
 
 interface PriceRow {
   id: string;
@@ -55,118 +58,352 @@ interface PriceAuditLog {
 const INITIAL_PRICES: PriceRow[] = [
   {
     id: "pr-1",
-    sku: "MIA-BLU-60",
-    name: "Blueberry Ice 60/114 (Miami)",
+    sku: "KRD-MAN-60",
+    name: "Big Mango",
     uom: "DUS (60 Pcs)",
-    baseHpp: 64865,
-    mtPrice: 110000,
+    baseHpp: 66000,
+    agPrice: 96000,
     gtPrice: 120000,
-    hkPrice: 105000,
-    agPrice: 99000,
+    mtPrice: 100000,
+    hkPrice: 96000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-2",
-    sku: "MIA-BLU-60",
-    name: "Blueberry Ice 60/114 (Miami)",
-    uom: "PCS",
-    baseHpp: 1081,
-    mtPrice: 1850,
-    gtPrice: 2000,
-    hkPrice: 1750,
-    agPrice: 1650,
+    sku: "KRD-PNK-60",
+    name: "Hello Pinky",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 66000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 100000,
+    hkPrice: 96000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-3",
-    sku: "MIA-CRN-40",
-    name: "Choco Corn 40/140 (Miami)",
-    uom: "DUS (40 Pcs)",
-    baseHpp: 57658,
-    mtPrice: 110000,
+    sku: "KRD-MEL-60",
+    name: "Little Melon",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 66000,
+    agPrice: 96000,
     gtPrice: 120000,
-    hkPrice: 105000,
-    agPrice: 94000,
+    mtPrice: 100000,
+    hkPrice: 96000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-4",
-    sku: "MIA-GLD-40",
-    name: "Golden Corn 40/140 (Miami)",
-    uom: "DUS (40 Pcs)",
-    baseHpp: 57658,
-    mtPrice: 110000,
+    sku: "KRD-BLU-60",
+    name: "Bluberry Ice",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 72000,
+    agPrice: 99000,
     gtPrice: 120000,
-    hkPrice: 105000,
-    agPrice: 94000,
+    mtPrice: 105000,
+    hkPrice: 99000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-5",
-    sku: "MIA-DBC-40",
-    name: "Double Crumble Cho - Isi 40 (Miami)",
-    uom: "DUS (40 Pcs)",
-    baseHpp: 86487,
-    mtPrice: 140000,
-    gtPrice: 150000,
-    hkPrice: 135000,
-    agPrice: 130000,
+    sku: "KRD-RNF-50",
+    name: "Rainbow Frost",
+    uom: "DUS (50 Pcs)",
+    baseHpp: 55000,
+    agPrice: 80000,
+    gtPrice: 100000,
+    mtPrice: 85000,
+    hkPrice: 80000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-6",
-    sku: "MIA-DUR-60",
-    name: "King Durian / Big Mango 60 (Miami)",
-    uom: "DUS (60 Pcs)",
-    baseHpp: 59460,
-    mtPrice: 110000,
-    gtPrice: 120000,
-    hkPrice: 105000,
-    agPrice: 96000,
+    sku: "KRD-PAP-100",
+    name: "Paparilla",
+    uom: "DUS (100 Pcs)",
+    baseHpp: 50000,
+    agPrice: 75000,
+    gtPrice: 100000,
+    mtPrice: 80000,
+    hkPrice: 75000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-7",
-    sku: "MIA-MIC-24",
-    name: "Micro Cone 24 (Miami)",
-    uom: "DUS (24 Pcs)",
-    baseHpp: 64865,
-    mtPrice: 110000,
-    gtPrice: 120000,
-    hkPrice: 105000,
-    agPrice: 96000,
+    sku: "KRD-FRP-100",
+    name: "Froots Punch",
+    uom: "DUS (100 Pcs)",
+    baseHpp: 50000,
+    agPrice: 75000,
+    gtPrice: 100000,
+    mtPrice: 80000,
+    hkPrice: 75000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-8",
-    sku: "MIA-RNF-50",
-    name: "Rainbow Frost 50/114 (Miami)",
-    uom: "DUS (50 Pcs)",
-    baseHpp: 49550,
-    mtPrice: 90000,
-    gtPrice: 100000,
-    hkPrice: 85000,
-    agPrice: 80000,
+    sku: "KRD-CHM-60",
+    name: "Chocolate Milk",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 66000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 100000,
+    hkPrice: 96000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
   {
     id: "pr-9",
-    sku: "MIA-PAL-5L",
-    name: "Vanilla Ice Cream 5 Liter Pail (Miami/Alaska)",
-    uom: "EMBER/PAIL",
-    baseHpp: 70000,
+    sku: "KRD-CVN-60",
+    name: "Chocolate Vanilla",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 72000,
+    agPrice: 99000,
+    gtPrice: 120000,
     mtPrice: 105000,
-    gtPrice: 118500,
-    hkPrice: 95000,
+    hkPrice: 99000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-10",
+    sku: "KRD-CHF-60",
+    name: "Chocolate Fully",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 72000,
+    agPrice: 99000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 99000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-11",
+    sku: "KRD-MNG-60",
+    name: "Mung Mung",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 72000,
+    agPrice: 99000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 99000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-12",
+    sku: "KRD-MSY-60",
+    name: "Miss You",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 66000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 100000,
+    hkPrice: 96000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-13",
+    sku: "KRD-CHI-50",
+    name: "Chi Chi",
+    uom: "DUS (50 Pcs)",
+    baseHpp: 50000,
+    agPrice: 75000,
+    gtPrice: 100000,
+    mtPrice: 80000,
+    hkPrice: 75000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-14",
+    sku: "KRD-ROE-50",
+    name: "Roe Roe",
+    uom: "DUS (50 Pcs)",
+    baseHpp: 50000,
+    agPrice: 75000,
+    gtPrice: 100000,
+    mtPrice: 80000,
+    hkPrice: 75000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-15",
+    sku: "KRD-GLD-40",
+    name: "Golden Corn",
+    uom: "DUS (40 Pcs)",
+    baseHpp: 64000,
+    agPrice: 94000,
+    gtPrice: 120000,
+    mtPrice: 100000,
+    hkPrice: 94000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-16",
+    sku: "KRD-CRN-40",
+    name: "Choco Corn",
+    uom: "DUS (40 Pcs)",
+    baseHpp: 64000,
+    agPrice: 94000,
+    gtPrice: 120000,
+    mtPrice: 100000,
+    hkPrice: 94000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-17",
+    sku: "KRD-HEI-40",
+    name: "Hei Coco",
+    uom: "DUS (40 Pcs)",
+    baseHpp: 44000,
+    agPrice: 64000,
+    gtPrice: 80000,
+    mtPrice: 70000,
+    hkPrice: 64000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-18",
+    sku: "KRD-MIC-24",
+    name: "Microcone",
+    uom: "DUS (24 Pcs)",
+    baseHpp: 72000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 96000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-19",
+    sku: "KRD-SME-24",
+    name: "Soo Me",
+    uom: "DUS (24 Pcs)",
+    baseHpp: 72000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 96000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-20",
+    sku: "KRD-RCK-24",
+    name: "Rockie",
+    uom: "DUS (24 Pcs)",
+    baseHpp: 72000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 96000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-21",
+    sku: "KRD-CKS-24",
+    name: "Coklat Susu",
+    uom: "DUS (24 Pcs)",
+    baseHpp: 72000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 96000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-22",
+    sku: "KRD-HPC-24",
+    name: "Happy Coffee",
+    uom: "DUS (24 Pcs)",
+    baseHpp: 72000,
+    agPrice: 96000,
+    gtPrice: 120000,
+    mtPrice: 105000,
+    hkPrice: 96000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-23",
+    sku: "KRD-YUM-50",
+    name: "Yummy",
+    uom: "DUS (50 Pcs)",
+    baseHpp: 80000,
+    agPrice: 117500,
+    gtPrice: 150000,
+    mtPrice: 125000,
+    hkPrice: 117500,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-24",
+    sku: "KRD-TUB-COK-5L",
+    name: "Coklat 5 Liter",
+    uom: "EMBER/TUB",
+    baseHpp: 70000,
     agPrice: 91000,
+    gtPrice: 118500,
+    mtPrice: 95000,
+    hkPrice: 91000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-25",
+    sku: "KRD-TUB-VAN-5L",
+    name: "Vanilla 5 Liter",
+    uom: "EMBER/TUB",
+    baseHpp: 70000,
+    agPrice: 91000,
+    gtPrice: 118500,
+    mtPrice: 95000,
+    hkPrice: 91000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-26",
+    sku: "KRD-TUB-STR-5L",
+    name: "Strawberry 5 Liter",
+    uom: "EMBER/TUB",
+    baseHpp: 70000,
+    agPrice: 91000,
+    gtPrice: 118500,
+    mtPrice: 95000,
+    hkPrice: 91000,
+    effectiveDate: "2026-10-01",
+    isActive: true,
+  },
+  {
+    id: "pr-27",
+    sku: "KRD-DBC-40",
+    name: "Double Crumble Cho",
+    uom: "DUS (40 Pcs)",
+    baseHpp: 96000,
+    agPrice: 120000,
+    gtPrice: 140000,
+    mtPrice: 125000,
+    hkPrice: 120000,
     effectiveDate: "2026-10-01",
     isActive: true,
   },
@@ -196,23 +433,56 @@ export default function PriceMatrixPage() {
   const [auditLogs, setAuditLogs] = useState<PriceAuditLog[]>(INITIAL_AUDIT_LOGS);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedUom, setSelectedUom] = useState("Semua");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAuditModalOpen, setIsAuditModalOpen] = useState(false);
   const [activeItem, setActiveItem] = useState<PriceRow | null>(null);
+  const [selectedMasterSku, setSelectedMasterSku] = useState("");
+
+  const handleSelectMasterProduct = (sku: string) => {
+    setSelectedMasterSku(sku);
+    if (!sku) return;
+
+    const prod = MASTER_PRODUCTS.find((p) => p.sku === sku);
+    if (!prod) return;
+
+    const dusUom = prod.uoms.find((u) => u.uomName === "DUS");
+    const ratio = dusUom ? dusUom.conversionRatio : 1;
+    const uomStr = ratio > 1 ? `DUS (${ratio} Pcs)` : "PCS (Base Unit)";
+
+    const baseHpp = prod.hppPcs * ratio;
+    const gtPrice = prod.unitPricePcs * ratio;
+    const agPrice = prod.grosirPricePcs * ratio;
+    const mtPrice = Math.round(gtPrice * 0.95);
+    const hkPrice = agPrice;
+
+    setPriceForm((prev) => ({
+      ...prev,
+      sku: prod.sku,
+      name: prod.name,
+      uom: uomStr,
+      baseHpp,
+      gtPrice,
+      agPrice,
+      mtPrice,
+      hkPrice,
+    }));
+  };
 
   // Form state
   const [priceForm, setPriceForm] = useState({
-    sku: "ICR-001",
-    name: "Vanilla Bean Classic 100 ml",
-    uom: "DUS (24 Pcs)",
-    baseHpp: 84000,
-    mtPrice: 120000,
-    gtPrice: 125000,
-    hkPrice: 115000,
-    agPrice: 108000,
+    sku: "",
+    name: "",
+    uom: "DUS (60 Pcs)",
+    baseHpp: 0,
+    mtPrice: 0,
+    gtPrice: 0,
+    hkPrice: 0,
+    agPrice: 0,
     effectiveDate: "2026-11-01",
     isActive: true,
   });
@@ -237,17 +507,25 @@ export default function PriceMatrixPage() {
     return matchesSearch && matchesUom;
   });
 
+  const totalPages = Math.max(1, Math.ceil(filteredPrices.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedPrices = filteredPrices.slice(
+    (safeCurrentPage - 1) * pageSize,
+    safeCurrentPage * pageSize
+  );
+
   // Open Add Modal
   const openAddModal = () => {
+    setSelectedMasterSku("");
     setPriceForm({
-      sku: "ICR-001",
-      name: "Vanilla Bean Classic 100 ml",
-      uom: "DUS (24 Pcs)",
-      baseHpp: 84000,
-      mtPrice: 120000,
-      gtPrice: 125000,
-      hkPrice: 115000,
-      agPrice: 108000,
+      sku: "",
+      name: "",
+      uom: "DUS (60 Pcs)",
+      baseHpp: 0,
+      mtPrice: 0,
+      gtPrice: 0,
+      hkPrice: 0,
+      agPrice: 0,
       effectiveDate: new Date().toISOString().split("T")[0],
       isActive: true,
     });
@@ -485,7 +763,10 @@ export default function PriceMatrixPage() {
             type="text"
             placeholder="Cari SKU atau nama produk es krim..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all text-slate-900 dark:text-slate-100"
           />
         </div>
@@ -494,7 +775,10 @@ export default function PriceMatrixPage() {
           <Filter className="w-4 h-4 text-slate-400 shrink-0" />
           <select
             value={selectedUom}
-            onChange={(e) => setSelectedUom(e.target.value)}
+            onChange={(e) => {
+              setSelectedUom(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 focus:outline-none"
           >
             <option value="Semua">Semua Satuan UOM</option>
@@ -513,17 +797,26 @@ export default function PriceMatrixPage() {
               <tr>
                 <th className="px-5 py-3.5">SKU &amp; Produk</th>
                 <th className="px-5 py-3.5">Satuan (UOM)</th>
-                <th className="px-5 py-3.5">HPP Acuan</th>
+                <th className="px-5 py-3.5">HPP Acuan (Dus &amp; Pcs)</th>
                 <th className="px-5 py-3.5">Modern Trade</th>
-                <th className="px-5 py-3.5">General Trade</th>
+                <th className="px-5 py-3.5">General Trade / Ecer (Dus &amp; Pcs)</th>
                 <th className="px-5 py-3.5">Horeka</th>
-                <th className="px-5 py-3.5">Agen / Grosir</th>
+                <th className="px-5 py-3.5">Agen / Grosir (Dus &amp; Pcs)</th>
                 <th className="px-5 py-3.5 text-center">Status</th>
                 <th className="px-5 py-3.5 text-right">Aksi Kelola</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {filteredPrices.map((item) => {
+              {paginatedPrices.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
+                    Tidak ada data matriks harga yang sesuai dengan kriteria pencarian.
+                  </td>
+                </tr>
+              ) : (
+                paginatedPrices.map((item) => {
+                const pcsMatch = item.uom.match(/(\d+)\s*Pcs/i);
+                const pcsCount = pcsMatch ? parseInt(pcsMatch[1], 10) : 1;
                 const mtMargin = calcMargin(item.mtPrice, item.baseHpp);
                 const gtMargin = calcMargin(item.gtPrice, item.baseHpp);
                 const agMargin = calcMargin(item.agPrice, item.baseHpp);
@@ -548,14 +841,26 @@ export default function PriceMatrixPage() {
                       </span>
                     </td>
 
-                    <td className="px-5 py-4 font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                      {formatRupiah(item.baseHpp)}
+                    <td className="px-5 py-4 font-mono tabular-nums">
+                      <div className="text-slate-800 dark:text-slate-200 font-medium">
+                        {formatRupiah(item.baseHpp)}
+                      </div>
+                      {pcsCount > 1 && (
+                        <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                          ({formatRupiah(Math.round(item.baseHpp / pcsCount))}/pcs)
+                        </div>
+                      )}
                     </td>
 
                     <td className="px-5 py-4">
                       <div className="font-semibold text-indigo-600 dark:text-indigo-400 font-mono tabular-nums">
                         {formatRupiah(item.mtPrice)}
                       </div>
+                      {pcsCount > 1 && (
+                        <div className="text-[10px] text-indigo-500/80 font-mono">
+                          ({formatRupiah(Math.round(item.mtPrice / pcsCount))}/pcs)
+                        </div>
+                      )}
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         Margin: <span className="text-emerald-500 font-medium">{mtMargin}%</span>
                       </div>
@@ -565,6 +870,11 @@ export default function PriceMatrixPage() {
                       <div className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                         {formatRupiah(item.gtPrice)}
                       </div>
+                      {pcsCount > 1 && (
+                        <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+                          ({formatRupiah(Math.round(item.gtPrice / pcsCount))}/pcs)
+                        </div>
+                      )}
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         Margin: <span className="text-emerald-500 font-medium">{gtMargin}%</span>
                       </div>
@@ -574,6 +884,11 @@ export default function PriceMatrixPage() {
                       <div className="font-semibold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
                         {formatRupiah(item.hkPrice)}
                       </div>
+                      {pcsCount > 1 && (
+                        <div className="text-[10px] text-amber-500/80 font-mono">
+                          ({formatRupiah(Math.round(item.hkPrice / pcsCount))}/pcs)
+                        </div>
+                      )}
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         Margin:{" "}
                         <span className="text-emerald-500 font-medium">
@@ -586,6 +901,11 @@ export default function PriceMatrixPage() {
                       <div className="font-semibold text-cyan-600 dark:text-cyan-400 font-mono tabular-nums">
                         {formatRupiah(item.agPrice)}
                       </div>
+                      {pcsCount > 1 && (
+                        <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono font-bold">
+                          ({formatRupiah(Math.round(item.agPrice / pcsCount))}/pcs)
+                        </div>
+                      )}
                       <div className="text-[10px] text-slate-400 mt-0.5">
                         Margin: <span className="text-emerald-500 font-medium">{agMargin}%</span>
                       </div>
@@ -633,10 +953,23 @@ export default function PriceMatrixPage() {
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        <Pagination
+          currentPage={safeCurrentPage}
+          totalItems={filteredPrices.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(newSize) => {
+            setPageSize(newSize);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
 
       {/* Modal Tambah Matriks Harga */}
@@ -666,6 +999,38 @@ export default function PriceMatrixPage() {
             </div>
 
             <form onSubmit={handleSaveNewPrice} className="mt-4 space-y-4">
+              {/* Selector Produk dari Master Data */}
+              <div className="p-3 bg-cyan-50/70 dark:bg-cyan-950/30 rounded-xl border border-cyan-200 dark:border-cyan-800">
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                    Pilih Produk dari Master Data
+                  </label>
+                  <span className="text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold bg-cyan-100 dark:bg-cyan-900/60 px-2 py-0.5 rounded-full">
+                    {MASTER_PRODUCTS.length} Produk Tersedia
+                  </span>
+                </div>
+                <select
+                  value={selectedMasterSku}
+                  onChange={(e) => handleSelectMasterProduct(e.target.value)}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-cyan-300 dark:border-cyan-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 shadow-sm cursor-pointer"
+                >
+                  <option value="">-- Klik untuk Pilih Produk dari Master Data --</option>
+                  {MASTER_PRODUCTS.map((prod) => {
+                    const dus = prod.uoms.find((u) => u.uomName === "DUS");
+                    const r = dus ? dus.conversionRatio : 1;
+                    return (
+                      <option key={prod.id} value={prod.sku}>
+                        {prod.sku} &bull; {prod.name} ({r > 1 ? `1 Dus = ${r} Pcs` : "1 Tub"}) &bull; HPP: Rp {prod.hppPcs.toLocaleString("id-ID")}/pcs
+                      </option>
+                    );
+                  })}
+                </select>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
+                  💡 Memilih produk di atas akan otomatis mengisi Kode SKU, Nama Produk, UOM, dan rekomendasi harga (HPP, Eceran, Grosir).
+                </p>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -689,8 +1054,11 @@ export default function PriceMatrixPage() {
                     onChange={(e) => setPriceForm({ ...priceForm, uom: e.target.value })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
                   >
+                    <option value="DUS (60 Pcs)">DUS (60 Pcs)</option>
+                    <option value="DUS (50 Pcs)">DUS (50 Pcs)</option>
+                    <option value="DUS (40 Pcs)">DUS (40 Pcs)</option>
                     <option value="DUS (24 Pcs)">DUS (24 Pcs)</option>
-                    <option value="DUS (20 Pcs)">DUS (20 Pcs)</option>
+                    <option value="DUS (100 Pcs)">DUS (100 Pcs)</option>
                     <option value="PACK (6 Pcs)">PACK (6 Pcs)</option>
                     <option value="PCS">PCS (Base Unit)</option>
                   </select>
@@ -711,9 +1079,20 @@ export default function PriceMatrixPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  HPP Acuan Modal (Rp)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    HPP Acuan Modal (Rp)
+                  </label>
+                  {(() => {
+                    const m = priceForm.uom.match(/(\d+)\s*Pcs/i);
+                    const c = m ? parseInt(m[1], 10) : 1;
+                    return c > 1 ? (
+                      <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono">
+                        Estimasi HPP: {formatRupiah(Math.round(priceForm.baseHpp / c))}/pcs
+                      </span>
+                    ) : null;
+                  })()}
+                </div>
                 <input
                   type="number"
                   required
@@ -726,9 +1105,20 @@ export default function PriceMatrixPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div>
-                  <label className="block text-xs font-semibold text-indigo-600 dark:text-indigo-400 mb-1">
-                    Modern Trade (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                      Modern Trade (Rp)
+                    </label>
+                    {(() => {
+                      const m = priceForm.uom.match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-indigo-500 font-mono">
+                          {formatRupiah(Math.round(priceForm.mtPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -742,9 +1132,20 @@ export default function PriceMatrixPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
-                    General Trade (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      General Trade / Ecer (Rp)
+                    </label>
+                    {(() => {
+                      const m = priceForm.uom.match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold font-mono">
+                          {formatRupiah(Math.round(priceForm.gtPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -758,9 +1159,20 @@ export default function PriceMatrixPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400 mb-1">
-                    Horeka (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400">
+                      Horeka (Rp)
+                    </label>
+                    {(() => {
+                      const m = priceForm.uom.match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-amber-500 font-mono">
+                          {formatRupiah(Math.round(priceForm.hkPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -774,9 +1186,20 @@ export default function PriceMatrixPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-cyan-600 dark:text-cyan-400 mb-1">
-                    Agen / Grosir (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-cyan-600 dark:text-cyan-400">
+                      Agen / Grosir (Rp)
+                    </label>
+                    {(() => {
+                      const m = priceForm.uom.match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-bold font-mono">
+                          {formatRupiah(Math.round(priceForm.agPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -838,9 +1261,20 @@ export default function PriceMatrixPage() {
 
             <form onSubmit={handleUpdatePrice} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  HPP Acuan Modal (Rp)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    HPP Acuan Modal (Rp)
+                  </label>
+                  {(() => {
+                    const m = (activeItem?.uom || priceForm.uom).match(/(\d+)\s*Pcs/i);
+                    const c = m ? parseInt(m[1], 10) : 1;
+                    return c > 1 ? (
+                      <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono">
+                        Estimasi HPP: {formatRupiah(Math.round(priceForm.baseHpp / c))}/pcs
+                      </span>
+                    ) : null;
+                  })()}
+                </div>
                 <input
                   type="number"
                   required
@@ -852,9 +1286,20 @@ export default function PriceMatrixPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div>
-                  <label className="block text-xs font-semibold text-indigo-600 dark:text-indigo-400 mb-1">
-                    Modern Trade (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                      Modern Trade (Rp)
+                    </label>
+                    {(() => {
+                      const m = (activeItem?.uom || priceForm.uom).match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-indigo-500 font-mono">
+                          {formatRupiah(Math.round(priceForm.mtPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -868,9 +1313,20 @@ export default function PriceMatrixPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400 mb-1">
-                    General Trade (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      General Trade / Ecer (Rp)
+                    </label>
+                    {(() => {
+                      const m = (activeItem?.uom || priceForm.uom).match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold font-mono">
+                          {formatRupiah(Math.round(priceForm.gtPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -884,9 +1340,20 @@ export default function PriceMatrixPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400 mb-1">
-                    Horeka (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-amber-600 dark:text-amber-400">
+                      Horeka (Rp)
+                    </label>
+                    {(() => {
+                      const m = (activeItem?.uom || priceForm.uom).match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-amber-500 font-mono">
+                          {formatRupiah(Math.round(priceForm.hkPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required
@@ -900,9 +1367,20 @@ export default function PriceMatrixPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-cyan-600 dark:text-cyan-400 mb-1">
-                    Agen / Grosir (Rp)
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-cyan-600 dark:text-cyan-400">
+                      Agen / Grosir (Rp)
+                    </label>
+                    {(() => {
+                      const m = (activeItem?.uom || priceForm.uom).match(/(\d+)\s*Pcs/i);
+                      const c = m ? parseInt(m[1], 10) : 1;
+                      return c > 1 ? (
+                        <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-bold font-mono">
+                          {formatRupiah(Math.round(priceForm.agPrice / c))}/pcs
+                        </span>
+                      ) : null;
+                    })()}
+                  </div>
                   <input
                     type="number"
                     required

@@ -15,6 +15,7 @@ import {
   Warehouse,
   ThermometerSnowflake,
 } from "lucide-react";
+import Pagination from "@/components/ui/pagination";
 
 interface StockMutationRecord {
   id: number;
@@ -37,113 +38,79 @@ interface StockMutationRecord {
   endingValuation: number;
 }
 
+const DEMO_MUTATION_RECORDS: StockMutationRecord[] = [
+  {
+    id: 1,
+    productCode: "MIA-BLU-60",
+    productName: "Blueberry Ice 60/114 (Miami)",
+    batchNumber: "B-IVH-BLU-1026",
+    expiredDate: "2027-10-25",
+    locationCode: "FRZ-A/RAK-01",
+    initialStockDus: 0,
+    initialStockPcs: 0,
+    inflowDus: 25,
+    inflowPcs: 1500,
+    inflowDesc: "Penerimaan PO-DIS10114 (Inbound QC)",
+    outflowDus: 0,
+    outflowPcs: 0,
+    outflowDesc: "-",
+    endingStockDus: 25,
+    endingStockPcs: 1500,
+    hppPerPcs: 1081,
+    endingValuation: 1621625,
+  },
+  {
+    id: 2,
+    productCode: "MIA-CRN-40",
+    productName: "Choco Corn 40/140 (Miami)",
+    batchNumber: "B-IVH-CRN-1026",
+    expiredDate: "2027-10-26",
+    locationCode: "FRZ-A/RAK-02",
+    initialStockDus: 0,
+    initialStockPcs: 0,
+    inflowDus: 75,
+    inflowPcs: 3000,
+    inflowDesc: "Penerimaan PO-DIS10114 (Inbound QC)",
+    outflowDus: 0,
+    outflowPcs: 0,
+    outflowDesc: "-",
+    endingStockDus: 75,
+    endingStockPcs: 3000,
+    hppPerPcs: 1441,
+    endingValuation: 4324350,
+  },
+  {
+    id: 3,
+    productCode: "MIA-DUR-60",
+    productName: "King Durian 60 (Miami - Kritis FEFO)",
+    batchNumber: "B-IVH-DUR-1026",
+    expiredDate: "2026-11-20",
+    locationCode: "FRZ-A/RAK-03",
+    initialStockDus: 0,
+    initialStockPcs: 0,
+    inflowDus: 25,
+    inflowPcs: 1500,
+    inflowDesc: "Penerimaan PO-DIS10114 (Inbound QC)",
+    outflowDus: 0,
+    outflowPcs: 0,
+    outflowDesc: "-",
+    endingStockDus: 25,
+    endingStockPcs: 1500,
+    hppPerPcs: 991,
+    endingValuation: 1486500,
+  },
+];
+
 export default function StockMutationPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [locationFilter, setLocationFilter] = useState("ALL");
   const [uomMode, setUomMode] = useState<"MULTI" | "BASE">("MULTI");
+  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
-  const records: StockMutationRecord[] = [
-    {
-      id: 1,
-      productCode: "IC-MAG-001",
-      productName: "Magnum Classic Chocolate 90ml",
-      batchNumber: "BCH-202610-001",
-      expiredDate: "2027-10-15",
-      locationCode: "FREEZER-01-A1",
-      initialStockDus: 0,
-      initialStockPcs: 0,
-      inflowDus: 25,
-      inflowPcs: 600,
-      inflowDesc: "Penerimaan PO-202610-001",
-      outflowDus: 10,
-      outflowPcs: 240,
-      outflowDesc: "Pengeluaran SO-202610-001",
-      endingStockDus: 15,
-      endingStockPcs: 360,
-      hppPerPcs: 14500,
-      endingValuation: 5220000,
-    },
-    {
-      id: 2,
-      productCode: "IC-COR-002",
-      productName: "Cornetto Oreo Disc 110ml",
-      batchNumber: "BCH-202610-002",
-      expiredDate: "2027-08-20",
-      locationCode: "FREEZER-01-B1",
-      initialStockDus: 10,
-      initialStockPcs: 240,
-      inflowDus: 20,
-      inflowPcs: 480,
-      inflowDesc: "Penerimaan PO-202610-002",
-      outflowDus: 5,
-      outflowPcs: 120,
-      outflowDesc: "Pengeluaran SO-202610-002",
-      endingStockDus: 25,
-      endingStockPcs: 600,
-      hppPerPcs: 9200,
-      endingValuation: 5520000,
-    },
-    {
-      id: 3,
-      productCode: "IC-PAD-003",
-      productName: "Paddle Pop Rainbow Fun 60ml",
-      batchNumber: "BCH-202610-003",
-      expiredDate: "2027-06-10",
-      locationCode: "FREEZER-02-A1",
-      initialStockDus: 30,
-      initialStockPcs: 1440,
-      inflowDus: 0,
-      inflowPcs: 0,
-      inflowDesc: "-",
-      outflowDus: 8,
-      outflowPcs: 384,
-      outflowDesc: "Pengeluaran SO-202610-003",
-      endingStockDus: 22,
-      endingStockPcs: 1056,
-      hppPerPcs: 4100,
-      endingValuation: 4329600,
-    },
-    {
-      id: 4,
-      productCode: "IC-FEA-004",
-      productName: "Feast Coklat Double Crunch 65ml",
-      batchNumber: "BCH-202610-004",
-      expiredDate: "2027-05-12",
-      locationCode: "FREEZER-02-B1",
-      initialStockDus: 15,
-      initialStockPcs: 360,
-      inflowDus: 0,
-      inflowPcs: 0,
-      inflowDesc: "-",
-      outflowDus: 2,
-      outflowPcs: 48,
-      outflowDesc: "Penyesuaian Opname Susut (OPN-202610-001)",
-      endingStockDus: 13,
-      endingStockPcs: 312,
-      hppPerPcs: 5000,
-      endingValuation: 1560000,
-    },
-    {
-      id: 5,
-      productCode: "IC-MAG-001",
-      productName: "Magnum Classic Chocolate 90ml (Karantina)",
-      batchNumber: "BCH-202610-001",
-      expiredDate: "2027-10-15",
-      locationCode: "KRN-01",
-      initialStockDus: 0,
-      initialStockPcs: 0,
-      inflowDus: 2,
-      inflowPcs: 48,
-      inflowDesc: "Retur Pelanggan RET-202610-001",
-      outflowDus: 2,
-      outflowPcs: 48,
-      outflowDesc: "Pemusnahan Spoilage (BA-SPOIL-202610-001)",
-      endingStockDus: 0,
-      endingStockPcs: 0,
-      hppPerPcs: 14500,
-      endingValuation: 0,
-    },
-  ];
+  // Clean state when PO is still in DRAFT (belum diterima di Inbound QC)
+  const records: StockMutationRecord[] = isDemoMode ? DEMO_MUTATION_RECORDS : [];
 
   const filteredRecords = records.filter((r) => {
     const matchesSearch =
@@ -153,6 +120,13 @@ export default function StockMutationPage() {
     const matchesLoc = locationFilter === "ALL" || r.locationCode.includes(locationFilter);
     return matchesSearch && matchesLoc;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedRecords = filteredRecords.slice(
+    (safeCurrentPage - 1) * pageSize,
+    safeCurrentPage * pageSize
+  );
 
   const totalEndingValuation = filteredRecords.reduce((s, r) => s + r.endingValuation, 0);
   const totalEndingPcs = filteredRecords.reduce((s, r) => s + r.endingStockPcs, 0);
@@ -178,6 +152,12 @@ export default function StockMutationPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsDemoMode(!isDemoMode)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
+          >
+            {isDemoMode ? "Mode: Bersih (PO Masih DRAFT)" : "Mode: Contoh Simulasi Mutasi"}
+          </button>
           {/* Multi-UOM Switcher */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
             <button
@@ -218,6 +198,24 @@ export default function StockMutationPage() {
           </button>
         </div>
       </div>
+
+      {/* Status Notice Banner */}
+      {!isDemoMode && (
+        <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
+          <div className="flex items-center gap-2">
+            <Warehouse className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>Kondisi Awal Pengujian:</strong> Belum ada mutasi barang masuk karena PO-DIS10114 masih berstatus <strong>DRAFT</strong> (barang fisik belum diterima di Inbound QC). Saldo stok gudang dan mutasi bernilai <strong>0</strong>.
+            </span>
+          </div>
+          <button
+            onClick={() => setIsDemoMode(true)}
+            className="underline font-semibold hover:text-amber-900 dark:hover:text-amber-100"
+          >
+            Lihat Contoh Mutasi
+          </button>
+        </div>
+      )}
 
       {/* Summary Valuation Card */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -274,7 +272,10 @@ export default function StockMutationPage() {
               type="text"
               placeholder="Cari SKU, nama produk, batch..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
@@ -283,7 +284,10 @@ export default function StockMutationPage() {
             <Filter className="w-4 h-4 text-slate-400" />
             <select
               value={locationFilter}
-              onChange={(e) => setLocationFilter(e.target.value)}
+              onChange={(e) => {
+                setLocationFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="ALL">Semua Lokasi Rak / Freezer</option>
@@ -315,73 +319,87 @@ export default function StockMutationPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {filteredRecords.map((row) => (
-                <tr
-                  key={row.id}
-                  className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-                >
-                  <td className="py-3 px-3">
-                    <p className="font-medium text-slate-900 dark:text-white">
-                      {row.productName}
+              {filteredRecords.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                    <Package className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
+                    <p className="font-semibold text-slate-600 dark:text-slate-300">
+                      Belum Ada Mutasi Persediaan
                     </p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="font-mono text-[10px] text-slate-400">{row.productCode}</span>
-                      <span className="text-[10px] text-slate-300 dark:text-slate-700">&bull;</span>
-                      <span className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold">
-                        {row.batchNumber}
-                      </span>
-                      <span className="text-[10px] text-slate-300 dark:text-slate-700">&bull;</span>
-                      <span className="text-[10px] text-slate-500">Exp: {row.expiredDate}</span>
-                    </div>
-                  </td>
-                  <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        row.locationCode === "KRN-01"
-                          ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                          : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                      }`}
-                    >
-                      {row.locationCode}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                    {uomMode === "MULTI"
-                      ? `${row.initialStockDus} Dus`
-                      : `${row.initialStockPcs} Pcs`}
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-end gap-1">
-                      <ArrowDownRight className="w-3.5 h-3.5" />
-                      {uomMode === "MULTI"
-                        ? `+${row.inflowDus} Dus`
-                        : `+${row.inflowPcs} Pcs`}
-                    </div>
-                    <p className="text-[10px] text-slate-400 truncate max-w-[150px] ml-auto">
-                      {row.inflowDesc}
+                    <p className="text-xs text-slate-400 mt-1">
+                      Barang belum masuk ke gudang karena PO-DIS10114 masih berstatus DRAFT (belum diterima di Inbound QC).
                     </p>
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <div className="font-mono font-bold text-rose-600 dark:text-rose-400 flex items-center justify-end gap-1">
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                      {uomMode === "MULTI"
-                        ? `-${row.outflowDus} Dus`
-                        : `-${row.outflowPcs} Pcs`}
-                    </div>
-                    <p className="text-[10px] text-slate-400 truncate max-w-[150px] ml-auto">
-                      {row.outflowDesc}
-                    </p>
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono font-black text-slate-900 dark:text-white tabular-nums">
-                    {uomMode === "MULTI"
-                      ? `${row.endingStockDus} Dus (${row.endingStockPcs} Pcs)`
-                      : `${row.endingStockPcs} Pcs`}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                    Rp {row.endingValuation.toLocaleString("id-ID")}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                paginatedRecords.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                  >
+                    <td className="py-3 px-3">
+                      <p className="font-medium text-slate-900 dark:text-white">
+                        {row.productName}
+                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="font-mono text-[10px] text-slate-400">{row.productCode}</span>
+                        <span className="text-[10px] text-slate-300 dark:text-slate-700">&bull;</span>
+                        <span className="font-mono text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold">
+                          {row.batchNumber}
+                        </span>
+                        <span className="text-[10px] text-slate-300 dark:text-slate-700">&bull;</span>
+                        <span className="text-[10px] text-slate-500">Exp: {row.expiredDate}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          row.locationCode === "KRN-01"
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                            : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        }`}
+                      >
+                        {row.locationCode}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
+                      {uomMode === "MULTI"
+                        ? `${row.initialStockDus} Dus`
+                        : `${row.initialStockPcs} Pcs`}
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-end gap-1">
+                        <ArrowDownRight className="w-3.5 h-3.5" />
+                        {uomMode === "MULTI"
+                          ? `+${row.inflowDus} Dus`
+                          : `+${row.inflowPcs} Pcs`}
+                      </div>
+                      <p className="text-[10px] text-slate-400 truncate max-w-[150px] ml-auto">
+                        {row.inflowDesc}
+                      </p>
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <div className="font-mono font-bold text-rose-600 dark:text-rose-400 flex items-center justify-end gap-1">
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        {uomMode === "MULTI"
+                          ? `-${row.outflowDus} Dus`
+                          : `-${row.outflowPcs} Pcs`}
+                      </div>
+                      <p className="text-[10px] text-slate-400 truncate max-w-[150px] ml-auto">
+                        {row.outflowDesc}
+                      </p>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-black text-slate-900 dark:text-white tabular-nums">
+                      {uomMode === "MULTI"
+                        ? `${row.endingStockDus} Dus (${row.endingStockPcs} Pcs)`
+                        : `${row.endingStockPcs} Pcs`}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      Rp {row.endingValuation.toLocaleString("id-ID")}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
             <tfoot>
               <tr className="bg-slate-100/80 dark:bg-slate-800/90 border-t-2 border-slate-300 dark:border-slate-700 text-xs font-bold">
@@ -398,6 +416,21 @@ export default function StockMutationPage() {
             </tfoot>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {filteredRecords.length > 0 && (
+          <Pagination
+            currentPage={safeCurrentPage}
+            totalItems={filteredRecords.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+            }}
+            pageSizeOptions={[5, 10, 20, 50]}
+          />
+        )}
       </div>
     </div>
   );

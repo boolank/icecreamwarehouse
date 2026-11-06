@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Package,
   Plus,
@@ -22,31 +22,15 @@ import {
   ShieldCheck,
   Save,
   Info,
+  DollarSign,
 } from "lucide-react";
-import { formatNumber } from "@/lib/utils";
+import { formatNumber, formatRupiah } from "@/lib/utils";
+import Pagination from "@/components/ui/pagination";
 
-interface ProductUomItem {
-  id?: string;
-  uomName: string;
-  conversionRatio: number;
-  isBaseUnit: boolean;
-  barcode?: string;
-}
+import { MASTER_PRODUCTS, ProductItem, ProductUomItem } from "@/lib/products-data";
+import { api } from "@/lib/api";
 
-interface ProductItem {
-  id: string;
-  sku: string;
-  name: string;
-  category: string;
-  barcode: string;
-  minTemp: number;
-  maxTemp: number;
-  stockInPcs: number;
-  isActive: boolean;
-  uoms: ProductUomItem[];
-}
-
-interface AuditLogEntry {
+export interface AuditLogEntry {
   id: string;
   productId: string;
   productSku: string;
@@ -62,157 +46,7 @@ interface AuditLogEntry {
   }[];
 }
 
-const INITIAL_PRODUCTS: ProductItem[] = [
-  {
-    id: "p1",
-    sku: "MIA-BLU-60",
-    name: "Blueberry Ice 60/114 (Miami)",
-    category: "Stick/Bar",
-    barcode: "8992761001",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 1500, // 25 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100101" },
-      { uomName: "DUS", conversionRatio: 60, isBaseUnit: false, barcode: "899276100160" },
-    ],
-  },
-  {
-    id: "p2",
-    sku: "MIA-CRN-40",
-    name: "Choco Corn 40/140 (Miami)",
-    category: "Cone",
-    barcode: "8992761002",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 3000, // 75 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100201" },
-      { uomName: "DUS", conversionRatio: 40, isBaseUnit: false, barcode: "899276100240" },
-    ],
-  },
-  {
-    id: "p3",
-    sku: "MIA-GLD-40",
-    name: "Golden Corn 40/140 (Miami)",
-    category: "Cone",
-    barcode: "8992761003",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 3200, // 80 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100301" },
-      { uomName: "DUS", conversionRatio: 40, isBaseUnit: false, barcode: "899276100340" },
-    ],
-  },
-  {
-    id: "p4",
-    sku: "MIA-DBC-40",
-    name: "Double Crumble Cho - Isi 40 (Miami)",
-    category: "Stick/Bar",
-    barcode: "8992761004",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 1000, // 25 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100401" },
-      { uomName: "DUS", conversionRatio: 40, isBaseUnit: false, barcode: "899276100440" },
-    ],
-  },
-  {
-    id: "p5",
-    sku: "MIA-DUR-60",
-    name: "King Durian / Big Mango 60 (Miami)",
-    category: "Stick/Bar",
-    barcode: "8992761005",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 1500, // 25 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100501" },
-      { uomName: "DUS", conversionRatio: 60, isBaseUnit: false, barcode: "899276100560" },
-    ],
-  },
-  {
-    id: "p6",
-    sku: "MIA-MIC-24",
-    name: "Micro Cone 24 (Miami)",
-    category: "Cone",
-    barcode: "8992761006",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 600, // 25 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100601" },
-      { uomName: "DUS", conversionRatio: 24, isBaseUnit: false, barcode: "899276100624" },
-    ],
-  },
-  {
-    id: "p7",
-    sku: "MIA-RNF-50",
-    name: "Rainbow Frost 50/114 (Miami)",
-    category: "Stick/Bar",
-    barcode: "8992761007",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 1750, // 35 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100701" },
-      { uomName: "DUS", conversionRatio: 50, isBaseUnit: false, barcode: "899276100750" },
-    ],
-  },
-  {
-    id: "p8",
-    sku: "MIA-JRK-50",
-    name: "Jerook 50/114 (Miami)",
-    category: "Stick/Bar",
-    barcode: "8992761008",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 1250, // 25 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100801" },
-      { uomName: "DUS", conversionRatio: 50, isBaseUnit: false, barcode: "899276100850" },
-    ],
-  },
-  {
-    id: "p9",
-    sku: "MIA-MEL-60",
-    name: "Little Melon 60/114 (Miami)",
-    category: "Stick/Bar",
-    barcode: "8992761009",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 1500, // 25 Dus
-    isActive: true,
-    uoms: [
-      { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "899276100901" },
-      { uomName: "DUS", conversionRatio: 60, isBaseUnit: false, barcode: "899276100960" },
-    ],
-  },
-  {
-    id: "p10",
-    sku: "MIA-PAL-5L",
-    name: "Vanilla Ice Cream 5 Liter Pail (Miami/Alaska)",
-    category: "Bulk Tub",
-    barcode: "8992761010",
-    minTemp: -25,
-    maxTemp: -18,
-    stockInPcs: 80,
-    isActive: true,
-    uoms: [
-      { uomName: "EMBER/PAIL", conversionRatio: 1, isBaseUnit: true, barcode: "899276101001" },
-    ],
-  },
-];
+const INITIAL_PRODUCTS = MASTER_PRODUCTS;
 
 const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
@@ -251,6 +85,8 @@ export default function MasterProductsPage() {
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -270,6 +106,9 @@ export default function MasterProductsPage() {
     minTemp: -25,
     maxTemp: -18,
     isActive: true,
+    hppPcs: 1100,
+    grosirPricePcs: 1600,
+    unitPricePcs: 2000,
   });
 
   // State for UOM management modal
@@ -283,6 +122,50 @@ export default function MasterProductsPage() {
     setTimeout(() => setFeedbackMsg(null), 4000);
   };
 
+  // Load from PostgreSQL via API
+  useEffect(() => {
+    let mounted = true;
+    api.products
+      .getAll()
+      .then((data) => {
+        if (!mounted || !Array.isArray(data) || data.length === 0) return;
+        // Map data from DB entity if needed
+        const mapped: ProductItem[] = data.map((item: any) => {
+          if (item.uoms && item.uoms[0]?.conversionRatio !== undefined) {
+            return item as ProductItem;
+          }
+          const localMatch = MASTER_PRODUCTS.find((p) => p.sku === item.sku);
+          const uoms: ProductUomItem[] = (item.uoms || []).map((u: any) => ({
+            id: String(u.id),
+            uomName: u.uom_name || u.uomName,
+            conversionRatio: Number(u.conversion_factor || u.conversionRatio || 1),
+            isBaseUnit: !!(u.is_base_uom ?? u.isBaseUnit),
+            barcode: u.barcode || "",
+          }));
+          return {
+            id: String(item.id),
+            sku: item.sku,
+            name: item.name,
+            category: item.category?.category_name || localMatch?.category || "Stick/Bar",
+            barcode: item.barcode || localMatch?.barcode || item.sku,
+            minTemp: Number(item.min_temp ?? -25),
+            maxTemp: Number(item.max_temp ?? -18),
+            stockInPcs: 0,
+            isActive: item.is_active ?? true,
+            uoms: uoms.length > 0 ? uoms : (localMatch?.uoms || []),
+            hppPcs: localMatch?.hppPcs || 1100,
+            grosirPricePcs: localMatch?.grosirPricePcs || 1600,
+            unitPricePcs: localMatch?.unitPricePcs || 2000,
+          };
+        });
+        setProducts(mapped);
+      })
+      .catch((err) => console.warn("Failed fetching products from PostgreSQL:", err));
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const categories = ["Semua", "Cup", "Stick/Bar", "Cone", "Bulk/Family Pack"];
 
   const filteredProducts = products.filter((p) => {
@@ -295,6 +178,13 @@ export default function MasterProductsPage() {
     return matchesSearch && matchesCat;
   });
 
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedProducts = filteredProducts.slice(
+    (safeCurrentPage - 1) * pageSize,
+    safeCurrentPage * pageSize
+  );
+
   // 1. OPEN ADD MODAL
   const openAddModal = () => {
     setProductForm({
@@ -305,6 +195,9 @@ export default function MasterProductsPage() {
       minTemp: -25,
       maxTemp: -18,
       isActive: true,
+      hppPcs: 1100,
+      grosirPricePcs: 1600,
+      unitPricePcs: 2000,
     });
     setUomList([
       { uomName: "PCS", conversionRatio: 1, isBaseUnit: true, barcode: "" },
@@ -324,6 +217,9 @@ export default function MasterProductsPage() {
       minTemp: product.minTemp,
       maxTemp: product.maxTemp,
       isActive: product.isActive,
+      hppPcs: product.hppPcs || 0,
+      grosirPricePcs: product.grosirPricePcs || 0,
+      unitPricePcs: product.unitPricePcs || 0,
     });
     setIsEditModalOpen(true);
   };
@@ -362,9 +258,35 @@ export default function MasterProductsPage() {
       stockInPcs: 0,
       isActive: productForm.isActive,
       uoms: uomList,
+      hppPcs: Number(productForm.hppPcs) || 0,
+      grosirPricePcs: Number(productForm.grosirPricePcs) || 0,
+      unitPricePcs: Number(productForm.unitPricePcs) || 0,
     };
 
     setProducts([newProd, ...products]);
+
+    // Simpan ke PostgreSQL via REST API
+    api.products
+      .create({
+        sku: newProd.sku,
+        name: newProd.name,
+        min_temp: newProd.minTemp,
+        max_temp: newProd.maxTemp,
+        shelf_life_days: 365,
+        uoms: newProd.uoms.map((u) => ({
+          uom_name: u.uomName,
+          conversion_factor: u.conversionRatio,
+          is_base_uom: u.isBaseUnit,
+          is_buying_uom: !u.isBaseUnit,
+          is_selling_uom: true,
+        })),
+      })
+      .then((saved) => {
+        if (saved && saved.id) {
+          newProd.id = String(saved.id);
+        }
+      })
+      .catch((err) => console.warn("Failed saving new product to DB:", err));
 
     // Create audit entry
     const newAudit: AuditLogEntry = {
@@ -430,12 +352,26 @@ export default function MasterProductsPage() {
           minTemp: productForm.minTemp,
           maxTemp: productForm.maxTemp,
           isActive: productForm.isActive,
+          hppPcs: Number(productForm.hppPcs) || 0,
+          grosirPricePcs: Number(productForm.grosirPricePcs) || 0,
+          unitPricePcs: Number(productForm.unitPricePcs) || 0,
         };
       }
       return p;
     });
 
     setProducts(updated);
+
+    // Sync perubahan ke PostgreSQL via REST API
+    if (activeProduct.id && !isNaN(Number(activeProduct.id))) {
+      api.products
+        .update(Number(activeProduct.id), {
+          name: productForm.name,
+          min_temp: productForm.minTemp,
+          max_temp: productForm.maxTemp,
+        })
+        .catch((err) => console.warn("Failed updating product in DB:", err));
+    }
 
     if (changes.length > 0) {
       const newAudit: AuditLogEntry = {
@@ -507,6 +443,17 @@ export default function MasterProductsPage() {
 
     setProducts(updated);
 
+    // Sync perubahan ke PostgreSQL via REST API
+    if (activeProduct.id && !isNaN(Number(activeProduct.id))) {
+      api.products
+        .update(Number(activeProduct.id), {
+          name: productForm.name,
+          min_temp: productForm.minTemp,
+          max_temp: productForm.maxTemp,
+        })
+        .catch((err) => console.warn("Failed updating product in DB:", err));
+    }
+
     // Audit log
     const newAudit: AuditLogEntry = {
       id: `log-${Date.now()}`,
@@ -577,7 +524,10 @@ export default function MasterProductsPage() {
             type="text"
             placeholder="Cari SKU, nama produk, atau nomor barcode..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all text-slate-900 dark:text-slate-100"
           />
         </div>
@@ -588,7 +538,10 @@ export default function MasterProductsPage() {
           {categories.map((cat) => (
             <button
               key={cat}
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => {
+                setSelectedCategory(cat);
+                setCurrentPage(1);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 selectedCategory === cat
                   ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
@@ -611,6 +564,7 @@ export default function MasterProductsPage() {
                 <th className="px-5 py-3.5">Nama Produk</th>
                 <th className="px-5 py-3.5">Kategori</th>
                 <th className="px-5 py-3.5">Satuan Konversi (Multi-UOM)</th>
+                <th className="px-5 py-3.5">Harga Jual / HET (Pcs)</th>
                 <th className="px-5 py-3.5">Suhu Standar</th>
                 <th className="px-5 py-3.5">Stok Fisik</th>
                 <th className="px-5 py-3.5 text-center">Status</th>
@@ -618,7 +572,14 @@ export default function MasterProductsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {filteredProducts.map((product) => {
+              {paginatedProducts.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
+                    Tidak ada produk yang sesuai dengan kriteria pencarian.
+                  </td>
+                </tr>
+              ) : (
+                paginatedProducts.map((product) => {
                 const baseUom = product.uoms.find((u) => u.isBaseUnit)?.uomName || "PCS";
                 const dusUom = product.uoms.find((u) => u.uomName === "DUS");
                 const dusRatio = dusUom ? dusUom.conversionRatio : 24;
@@ -683,6 +644,23 @@ export default function MasterProductsPage() {
                     </td>
 
                     <td className="px-5 py-4 whitespace-nowrap">
+                      <div className="font-bold text-slate-900 dark:text-white font-mono text-xs">
+                        {formatRupiah(product.unitPricePcs || 0)} <span className="text-[10px] font-normal text-slate-400">/ pcs</span>
+                      </div>
+                      <div className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono mt-0.5">
+                        Grosir: {formatRupiah(product.grosirPricePcs || 0)}/pcs
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        HPP: {formatRupiah(product.hppPcs || 0)}/pcs
+                      </div>
+                      {dusRatio > 1 && (
+                        <div className="text-[9px] text-indigo-500 font-mono mt-0.5">
+                          (Dus: {formatRupiah((product.unitPricePcs || 0) * dusRatio)})
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="px-5 py-4 whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5 text-xs text-cyan-600 dark:text-cyan-400 font-mono font-medium">
                         <ThermometerSnowflake className="w-3.5 h-3.5" />
                         <span>{product.minTemp}&deg;C s/d {product.maxTemp}&deg;C</span>
@@ -743,10 +721,23 @@ export default function MasterProductsPage() {
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        <Pagination
+          currentPage={safeCurrentPage}
+          totalItems={filteredProducts.length}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(newSize) => {
+            setPageSize(newSize);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
 
       {/* ============================================================== */}
@@ -859,6 +850,69 @@ export default function MasterProductsPage() {
                     onChange={(e) => setProductForm({ ...productForm, maxTemp: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40 font-mono"
                   />
+                </div>
+              </div>
+
+              {/* Struktur Harga Satuan (Per Batang / PCS) */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <DollarSign className="w-4 h-4 text-emerald-500" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                    Struktur Harga Satuan (Per Batang / PCS)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      HPP Beli Pabrik (Pcs) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.hppPcs}
+                        onChange={(e) => setProductForm({ ...productForm, hppPcs: Number(e.target.value) })}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Harga Grosir / Agen (Pcs) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.grosirPricePcs}
+                        onChange={(e) => setProductForm({ ...productForm, grosirPricePcs: Number(e.target.value) })}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-cyan-600 dark:text-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Harga Jual Eceran (HET Pcs) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.unitPricePcs}
+                        onChange={(e) => setProductForm({ ...productForm, unitPricePcs: Number(e.target.value) })}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1076,6 +1130,69 @@ export default function MasterProductsPage() {
                     <ThermometerSnowflake className="w-3 h-3" />
                     Wajib &le; -18&deg;C untuk kepatuhan rantai dingin es krim
                   </p>
+                </div>
+              </div>
+
+              {/* Struktur Harga Satuan (Per Batang / PCS) */}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-1.5 mb-2">
+                  <DollarSign className="w-4 h-4 text-indigo-500" />
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                    Struktur Harga Satuan (Per Batang / PCS)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 dark:bg-slate-950 p-3 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      HPP Beli Pabrik (Pcs) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.hppPcs}
+                        onChange={(e) => setProductForm({ ...productForm, hppPcs: Number(e.target.value) })}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Harga Grosir / Agen (Pcs) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.grosirPricePcs}
+                        onChange={(e) => setProductForm({ ...productForm, grosirPricePcs: Number(e.target.value) })}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-cyan-600 dark:text-cyan-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                      Harga Jual Eceran (HET Pcs) <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">Rp</span>
+                      <input
+                        type="number"
+                        min="0"
+                        required
+                        value={productForm.unitPricePcs}
+                        onChange={(e) => setProductForm({ ...productForm, unitPricePcs: Number(e.target.value) })}
+                        className="w-full pl-8 pr-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
 

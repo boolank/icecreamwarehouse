@@ -50,7 +50,7 @@ export class StockOpnameItem {
   @Column({ name: "physical_qty_base_uom", type: "int", default: 0 })
   physicalQtyBaseUom: number;
 
-  @Column({ name: "difference_base_uom", type: "int", default: 0 })
+  @Column({ name: "difference_base_uom", type: "int", default: 0, insert: false, update: false })
   differenceBaseUom: number;
 
   @Column({ name: "unit_cost", type: "decimal", precision: 12, scale: 2, default: 0 })

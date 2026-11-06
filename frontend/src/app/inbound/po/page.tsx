@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Inbox,
   Plus,
@@ -21,6 +21,8 @@ import {
   Printer,
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
+import Pagination from "@/components/ui/pagination";
+import { api } from "@/lib/api";
 
 interface PoItem {
   sku: string;
@@ -47,166 +49,166 @@ const INITIAL_POS: PurchaseOrderData[] = [
   {
     id: "po-ivh-01",
     poNumber: "PO-DIS10114",
-    supplierName: "PT. INDO VAN HOUTEN (Miami Ice Cream)",
+    supplierName: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
     orderDate: "2026-10-29",
     expectedDate: "2026-10-29",
     status: "DRAFT",
     totalAmount: 40790214,
     items: [
       {
-        sku: "MIA-BLU-60",
-        productName: "Blueberry Ice 60/114",
+        sku: "KRD-BLU-60",
+        productName: "Bluberry Ice",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 64865,
         totalPrice: 1621625,
       },
       {
-        sku: "MIA-MEL-60",
-        productName: "Little Melon 60/114",
+        sku: "KRD-MEL-60",
+        productName: "Little Melon",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 59460,
         totalPrice: 1486500,
       },
       {
-        sku: "MIA-PNK-60",
-        productName: "Helo Pinky 60/114",
+        sku: "KRD-PNK-60",
+        productName: "Hello Pinky",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 59460,
         totalPrice: 1486500,
       },
       {
-        sku: "MIA-MSY-60",
-        productName: "Miss You 60/140",
+        sku: "KRD-MSY-60",
+        productName: "Miss You",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 59460,
         totalPrice: 1486500,
       },
       {
-        sku: "MIA-CRN-40",
-        productName: "Choco Corn 40/140",
+        sku: "KRD-CRN-40",
+        productName: "Choco Corn",
         uom: "DUS (40 Pcs)",
         orderedQty: 75,
         unitPrice: 57658,
         totalPrice: 4324350,
       },
       {
-        sku: "MIA-GLD-40",
-        productName: "Golden Corn 40/140",
+        sku: "KRD-GLD-40",
+        productName: "Golden Corn",
         uom: "DUS (40 Pcs)",
         orderedQty: 80,
         unitPrice: 57658,
         totalPrice: 4612640,
       },
       {
-        sku: "MIA-DBC-40",
-        productName: "DOUBLE CRUMBLE CHO - ISI 40",
+        sku: "KRD-DBC-40",
+        productName: "Double Crumble Cho",
         uom: "DUS (40 Pcs)",
         orderedQty: 25,
         unitPrice: 86487,
         totalPrice: 2162175,
       },
       {
-        sku: "MIA-MIC-24",
-        productName: "Micro Cone 24",
+        sku: "KRD-MIC-24",
+        productName: "Microcone",
         uom: "DUS (24 Pcs)",
         orderedQty: 25,
         unitPrice: 64865,
         totalPrice: 1621625,
       },
       {
-        sku: "MIA-DUR-60",
-        productName: "KING DURIAN 60",
+        sku: "KRD-MAN-60",
+        productName: "Big Mango",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 59460,
         totalPrice: 1486500,
       },
       {
-        sku: "MIA-RNF-50",
-        productName: "Rainbow Frost 50/114",
+        sku: "KRD-RNF-50",
+        productName: "Rainbow Frost",
         uom: "DUS (50 Pcs)",
         orderedQty: 35,
         unitPrice: 49550,
         totalPrice: 1734250,
       },
       {
-        sku: "MIA-JRK-50",
-        productName: "JEROOK 50",
-        uom: "DUS (50 Pcs)",
+        sku: "KRD-FRP-100",
+        productName: "Froots Punch",
+        uom: "DUS (100 Pcs)",
         orderedQty: 25,
         unitPrice: 49550,
         totalPrice: 1238750,
       },
       {
-        sku: "MIA-CHM-60",
-        productName: "Chocolate Milk ISI 60 pcs",
+        sku: "KRD-CHM-60",
+        productName: "Chocolate Milk",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 59460,
         totalPrice: 1486500,
       },
       {
-        sku: "MIA-MNG-60",
-        productName: "Mungmung 60/196",
+        sku: "KRD-MNG-60",
+        productName: "Mung Mung",
         uom: "DUS (60 Pcs)",
         orderedQty: 25,
         unitPrice: 64865,
         totalPrice: 1621625,
       },
       {
-        sku: "MIA-CVN-60",
-        productName: "Choco Vanilla 60/196",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 30,
-        unitPrice: 64865,
-        totalPrice: 1945950,
-      },
-      {
-        sku: "MIA-SNF-60",
-        productName: "SNOW FLOWER ISI 60",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "MIA-CHF-60",
-        productName: "Chocolate Fully 60",
+        sku: "KRD-CVN-60",
+        productName: "Chocolate Vanilla",
         uom: "DUS (60 Pcs)",
         orderedQty: 30,
         unitPrice: 64865,
         totalPrice: 1945950,
       },
       {
-        sku: "MIA-SME-24",
-        productName: "Soomee 24/128",
+        sku: "KRD-CHI-50",
+        productName: "Chi Chi",
+        uom: "DUS (50 Pcs)",
+        orderedQty: 25,
+        unitPrice: 64865,
+        totalPrice: 1621625,
+      },
+      {
+        sku: "KRD-CHF-60",
+        productName: "Chocolate Fully",
+        uom: "DUS (60 Pcs)",
+        orderedQty: 30,
+        unitPrice: 64865,
+        totalPrice: 1945950,
+      },
+      {
+        sku: "KRD-SME-24",
+        productName: "Soo Me",
         uom: "DUS (24 Pcs)",
         orderedQty: 25,
         unitPrice: 64865,
         totalPrice: 1621625,
       },
       {
-        sku: "MIA-RCK-24",
-        productName: "Rockie 24/128",
+        sku: "KRD-RCK-24",
+        productName: "Rockie",
         uom: "DUS (24 Pcs)",
         orderedQty: 25,
         unitPrice: 64865,
         totalPrice: 1621625,
       },
       {
-        sku: "MIA-CKS-24",
-        productName: "Coklat Susu 24/128",
+        sku: "KRD-CKS-24",
+        productName: "Coklat Susu",
         uom: "DUS (24 Pcs)",
         orderedQty: 25,
         unitPrice: 64865,
         totalPrice: 1621625,
       },
     ],
-    notes: "Total 560 Dus es krim Miami. DPP: Rp 36.747.940 + PPN 11%: Rp 4.042.274. Syarat: Tunai / COD 0 Hari.",
+    notes: "Total 560 Dus es krim Korudo. DPP: Rp 36.747.940 + PPN 11%: Rp 4.042.274. Syarat: Tunai / COD 0 Hari.",
   },
 ];
 
@@ -216,6 +218,53 @@ export default function PurchaseOrdersPage() {
   const [selectedStatus, setSelectedStatus] = useState("Semua");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedPoDetail, setSelectedPoDetail] = useState<PurchaseOrderData | null>(null);
+  const [poPage, setPoPage] = useState(1);
+  const [poPageSize, setPoPageSize] = useState(10);
+  const [modalPage, setModalPage] = useState(1);
+  const [modalPageSize, setModalPageSize] = useState(8);
+
+  // Load PO from PostgreSQL via API
+  useEffect(() => {
+    let mounted = true;
+    api.inbound
+      .getPurchaseOrders()
+      .then((data) => {
+        if (!mounted || !Array.isArray(data) || data.length === 0) return;
+        const mapped: PurchaseOrderData[] = data.map((dbPo: any) => {
+          const items: PoItem[] = (dbPo.items || []).map((it: any) => ({
+            sku: it.product?.sku || it.sku || "KRD-SKU",
+            productName: it.product?.name || it.productName || "Produk Es Krim",
+            uom: it.product_uom
+              ? `${it.product_uom.uom_name} (${it.product_uom.conversion_factor} Pcs)`
+              : it.uom || "DUS",
+            orderedQty: Number(it.ordered_qty || it.orderedQty || 0),
+            unitPrice: Number(it.unit_price || it.unitPrice || 0),
+            totalPrice: Number(
+              (it.ordered_qty || it.orderedQty || 0) * (it.unit_price || it.unitPrice || 0)
+            ),
+          }));
+          return {
+            id: String(dbPo.id),
+            poNumber: dbPo.po_number || dbPo.poNumber,
+            supplierName:
+              dbPo.supplier?.name ||
+              dbPo.supplierName ||
+              "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+            orderDate: String(dbPo.order_date || dbPo.orderDate).substring(0, 10),
+            expectedDate: String(dbPo.expected_date || dbPo.expectedDate).substring(0, 10),
+            status: dbPo.status || "DRAFT",
+            totalAmount: Number(dbPo.total_amount || dbPo.totalAmount || 0),
+            notes: dbPo.notes || "",
+            items: items.length > 0 ? items : INITIAL_POS[0]?.items || [],
+          };
+        });
+        setPoList(mapped);
+      })
+      .catch((err) => console.warn("Failed fetching PO from PostgreSQL:", err));
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Form State
   const [newPoData, setNewPoData] = useState({
@@ -243,6 +292,24 @@ export default function PurchaseOrdersPage() {
       selectedStatus === "Semua" || po.status === selectedStatus;
     return matchesSearch && matchesStatus;
   });
+
+  const totalPoPages = Math.max(1, Math.ceil(filteredPos.length / poPageSize));
+  const safePoPage = Math.min(poPage, totalPoPages);
+  const paginatedPos = filteredPos.slice(
+    (safePoPage - 1) * poPageSize,
+    safePoPage * poPageSize
+  );
+
+  const modalTotalPages = selectedPoDetail
+    ? Math.max(1, Math.ceil(selectedPoDetail.items.length / modalPageSize))
+    : 1;
+  const safeModalPage = Math.min(modalPage, modalTotalPages);
+  const paginatedModalItems = selectedPoDetail
+    ? selectedPoDetail.items.slice(
+        (safeModalPage - 1) * modalPageSize,
+        safeModalPage * modalPageSize
+      )
+    : [];
 
   const getStatusBadge = (status: PurchaseOrderData["status"]) => {
     switch (status) {
@@ -382,7 +449,10 @@ export default function PurchaseOrdersPage() {
             type="text"
             placeholder="Cari nomor PO atau nama pabrikan supplier..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setPoPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all text-slate-900 dark:text-slate-100"
           />
         </div>
@@ -392,7 +462,10 @@ export default function PurchaseOrdersPage() {
           {statuses.map((st) => (
             <button
               key={st}
-              onClick={() => setSelectedStatus(st)}
+              onClick={() => {
+                setSelectedStatus(st);
+                setPoPage(1);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 selectedStatus === st
                   ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
@@ -443,7 +516,7 @@ export default function PurchaseOrdersPage() {
                   </td>
                 </tr>
               ) : (
-                filteredPos.map((po) => (
+                paginatedPos.map((po) => (
                   <tr
                     key={po.id}
                     className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
@@ -493,7 +566,10 @@ export default function PurchaseOrdersPage() {
                       )}
 
                       <button
-                        onClick={() => setSelectedPoDetail(po)}
+                        onClick={() => {
+                          setSelectedPoDetail(po);
+                          setModalPage(1);
+                        }}
                         title="Lihat Rincian Item PO"
                         className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                       >
@@ -506,6 +582,21 @@ export default function PurchaseOrdersPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination PO List */}
+        {filteredPos.length > 0 && (
+          <Pagination
+            currentPage={safePoPage}
+            totalItems={filteredPos.length}
+            pageSize={poPageSize}
+            onPageChange={setPoPage}
+            onPageSizeChange={(newSize) => {
+              setPoPageSize(newSize);
+              setPoPage(1);
+            }}
+            pageSizeOptions={[5, 10, 20]}
+          />
+        )}
       </div>
 
       {/* Modal Detail PO - Dioptimasi untuk Banyak Data (Scrollable & Responsive) */}
@@ -593,35 +684,52 @@ export default function PurchaseOrdersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-                  {selectedPoDetail.items.map((it, idx) => (
-                    <tr
-                      key={idx}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="p-2.5 text-center text-slate-400">{idx + 1}</td>
-                      <td className="p-2.5 font-sans font-semibold text-slate-900 dark:text-slate-100">
-                        {it.productName}
-                        <span className="block text-[10px] text-slate-400 font-mono mt-0.5">
-                          SKU: {it.sku}
-                        </span>
-                      </td>
-                      <td className="p-2.5 text-center font-bold text-slate-600 dark:text-slate-300">
-                        {it.uom}
-                      </td>
-                      <td className="p-2.5 text-center font-bold text-cyan-600 dark:text-cyan-400 text-sm">
-                        {it.orderedQty}
-                      </td>
-                      <td className="p-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
-                        {formatRupiah(it.unitPrice)}
-                      </td>
-                      <td className="p-2.5 text-right font-bold tabular-nums text-slate-900 dark:text-white">
-                        {formatRupiah(it.totalPrice)}
-                      </td>
-                    </tr>
-                  ))}
+                  {paginatedModalItems.map((it, idx) => {
+                    const globalIndex = (safeModalPage - 1) * modalPageSize + idx + 1;
+                    return (
+                      <tr
+                        key={idx}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      >
+                        <td className="p-2.5 text-center text-slate-400">{globalIndex}</td>
+                        <td className="p-2.5 font-sans font-semibold text-slate-900 dark:text-slate-100">
+                          {it.productName}
+                          <span className="block text-[10px] text-slate-400 font-mono mt-0.5">
+                            SKU: {it.sku}
+                          </span>
+                        </td>
+                        <td className="p-2.5 text-center font-bold text-slate-600 dark:text-slate-300">
+                          {it.uom}
+                        </td>
+                        <td className="p-2.5 text-center font-bold text-cyan-600 dark:text-cyan-400 text-sm">
+                          {it.orderedQty}
+                        </td>
+                        <td className="p-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                          {formatRupiah(it.unitPrice)}
+                        </td>
+                        <td className="p-2.5 text-right font-bold tabular-nums text-slate-900 dark:text-white">
+                          {formatRupiah(it.totalPrice)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+
+            {/* Pagination for Modal Items */}
+            <Pagination
+              currentPage={safeModalPage}
+              totalItems={selectedPoDetail.items.length}
+              pageSize={modalPageSize}
+              onPageChange={setModalPage}
+              onPageSizeChange={(newSize) => {
+                setModalPageSize(newSize);
+                setModalPage(1);
+              }}
+              pageSizeOptions={[5, 8, 10, 20]}
+              className="border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
+            />
 
             {/* Footer Modal - Pinned */}
             <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/90 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shrink-0">

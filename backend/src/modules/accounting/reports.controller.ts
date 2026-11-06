@@ -1,7 +1,7 @@
 import { Controller, Get, Query } from "@nestjs/common";
 import { AccountingReportsService } from "./reports.service";
 
-@Controller("api/v1/accounting/reports")
+@Controller("accounting/reports")
 export class AccountingReportsController {
   constructor(private readonly reportsService: AccountingReportsService) {}
 

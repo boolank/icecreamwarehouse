@@ -1,0 +1,352 @@
+import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
+import { MASTER_PRODUCTS, ProductItem } from "./products-data";
+
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
+
+// Axios instance
+export const apiClient: AxiosInstance = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    "Content-Type": "application/json",
+  },
+  timeout: 10000,
+});
+
+// Helper to get or renew token
+let cachedToken: string | null = null;
+let isRefreshing = false;
+
+export async function getAuthToken(): Promise<string | null> {
+  if (typeof window !== "undefined") {
+    const stored = localStorage.getItem("token") || localStorage.getItem("access_token");
+    if (stored) return stored;
+  }
+
+  if (cachedToken) return cachedToken;
+
+  // Auto-login background untuk prototype agar integrasi DB berjalan mulus tanpa user harus login ulang
+  if (!isRefreshing) {
+    isRefreshing = true;
+    try {
+      const res = await axios.post(`${API_BASE_URL}/auth/login`, {
+        username: "admin_gudang",
+        password: "password123",
+      });
+      const token = res.data?.data?.access_token || res.data?.access_token;
+      if (token) {
+        cachedToken = token;
+        if (typeof window !== "undefined") {
+          localStorage.setItem("token", token);
+          localStorage.setItem("access_token", token);
+          if (res.data?.data?.user) {
+            localStorage.setItem("user", JSON.stringify(res.data.data.user));
+          }
+        }
+        isRefreshing = false;
+        return token;
+      }
+    } catch (e) {
+      console.warn("Auto-login fallback warning:", e);
+    }
+    isRefreshing = false;
+  }
+  return null;
+}
+
+// Request interceptor to inject Authorization header
+apiClient.interceptors.request.use(async (config) => {
+  const token = await getAuthToken();
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+// Response interceptor for error unwrapping
+apiClient.interceptors.response.use(
+  (res) => res,
+  async (error) => {
+    // If 401 Unauthorized, clear cached token so next request re-authenticates
+    if (error.response?.status === 401) {
+      cachedToken = null;
+      if (typeof window !== "undefined") {
+        localStorage.removeItem("token");
+        localStorage.removeItem("access_token");
+      }
+    }
+    return Promise.reject(error);
+  }
+);
+
+// ============================================================================
+// API MODULES
+// ============================================================================
+
+export const api = {
+  // 1. AUTH
+  auth: {
+    login: async (username: string, password: string) => {
+      const res = await apiClient.post("/auth/login", { username, password });
+      const data = res.data?.data || res.data;
+      if (data?.access_token && typeof window !== "undefined") {
+        localStorage.setItem("token", data.access_token);
+        localStorage.setItem("access_token", data.access_token);
+        if (data.user) {
+          localStorage.setItem("user", JSON.stringify(data.user));
+        }
+      }
+      return data;
+    },
+    getProfile: async () => {
+      const res = await apiClient.get("/auth/me");
+      return res.data?.data || res.data;
+    },
+  },
+
+  // 2. MASTER PRODUCTS
+  products: {
+    getAll: async (search?: string, categoryId?: number) => {
+      try {
+        const params: any = {};
+        if (search) params.search = search;
+        if (categoryId) params.category_id = categoryId;
+        const res = await apiClient.get("/products", { params });
+        const list = res.data?.data || res.data;
+        if (Array.isArray(list) && list.length > 0) {
+          return list;
+        }
+      } catch (err) {
+        console.warn("api.products.getAll falling back to local master:", err);
+      }
+      return MASTER_PRODUCTS;
+    },
+    getById: async (id: number) => {
+      const res = await apiClient.get(`/products/${id}`);
+      return res.data?.data || res.data;
+    },
+    create: async (data: any) => {
+      const res = await apiClient.post("/products", data);
+      return res.data?.data || res.data;
+    },
+    update: async (id: number, data: any) => {
+      const res = await apiClient.put(`/products/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    delete: async (id: number) => {
+      const res = await apiClient.delete(`/products/${id}`);
+      return res.data?.data || res.data;
+    },
+  },
+
+  // 3. MASTER FREEZERS / RAK GUDANG
+  freezers: {
+    getAll: async () => {
+      try {
+        const res = await apiClient.get("/freezers");
+        const data = res.data?.data || res.data;
+        if (Array.isArray(data) && data.length > 0) return data;
+      } catch (e) {
+        console.warn("api.freezers.getAll fallback:", e);
+      }
+      return [];
+    },
+    getSummary: async () => {
+      try {
+        const res = await apiClient.get("/freezers/summary");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+  },
+
+  // 4. MASTER SUPPLIERS & CUSTOMERS
+  suppliers: {
+    getAll: async () => {
+      try {
+        const res = await apiClient.get("/suppliers");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [
+          {
+            id: 1,
+            supplier_code: "SUP-001",
+            name: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+            phone: "021-88991234",
+            email: "sales@indovanhouten.co.id",
+          },
+        ];
+      }
+    },
+  },
+  customers: {
+    getAll: async () => {
+      try {
+        const res = await apiClient.get("/customers");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+  },
+
+  // 5. INBOUND & PURCHASE ORDER
+  inbound: {
+    getPurchaseOrders: async () => {
+      try {
+        const res = await apiClient.get("/inbound/po");
+        const data = res.data?.data || res.data;
+        if (Array.isArray(data) && data.length > 0) return data;
+      } catch (e) {
+        console.warn("api.inbound.getPurchaseOrders fallback:", e);
+      }
+      return [];
+    },
+    getPoById: async (id: number) => {
+      const res = await apiClient.get(`/inbound/po/${id}`);
+      return res.data?.data || res.data;
+    },
+    createPo: async (data: any) => {
+      const res = await apiClient.post("/inbound/po", data);
+      return res.data?.data || res.data;
+    },
+    confirmPo: async (id: number) => {
+      const res = await apiClient.patch(`/inbound/po/${id}/confirm`);
+      return res.data?.data || res.data;
+    },
+    receiveQc: async (data: any) => {
+      const res = await apiClient.post("/inbound/receive", data);
+      return res.data?.data || res.data;
+    },
+    getTemperatureLogs: async (freezerId?: number) => {
+      try {
+        const res = await apiClient.get("/inbound/temperature-logs", {
+          params: freezerId ? { freezerId } : {},
+        });
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+    getStocks: async () => {
+      try {
+        const res = await apiClient.get("/inbound/stocks");
+        const data = res.data?.data || res.data;
+        if (Array.isArray(data)) return data;
+      } catch (e) {
+        console.warn("api.inbound.getStocks error:", e);
+      }
+      return [];
+    },
+  },
+
+  // 6. INVENTORY
+  inventory: {
+    getStocks: async () => {
+      try {
+        const res = await apiClient.get("/inbound/stocks");
+        const data = res.data?.data || res.data;
+        if (Array.isArray(data)) return data;
+      } catch (e) {
+        console.warn("api.inventory.getStocks error:", e);
+      }
+      return [];
+    },
+  },
+
+  // 7. OUTBOUND & SALES ORDERS
+  outbound: {
+    getSalesOrders: async () => {
+      try {
+        const res = await apiClient.get("/outbound/so");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+    createSalesOrder: async (data: any) => {
+      const res = await apiClient.post("/outbound/so", data);
+      return res.data?.data || res.data;
+    },
+    getPickingLists: async () => {
+      try {
+        const res = await apiClient.get("/outbound/picking");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+  },
+
+  // 7. ACCOUNTING & FINANCIAL REPORTS
+  accounting: {
+    getCoa: async (view?: string) => {
+      try {
+        const res = await apiClient.get("/accounts", {
+          params: view ? { view } : {},
+        });
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+    getGeneralJournal: async (params?: {
+      startDate?: string;
+      endDate?: string;
+      referenceType?: string;
+    }) => {
+      try {
+        const res = await apiClient.get("/accounting/reports/general-journal", {
+          params,
+        });
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+    getGeneralLedger: async (accountCode?: string) => {
+      try {
+        const res = await apiClient.get("/accounting/reports/general-ledger", {
+          params: { accountCode: accountCode || "1-10100" },
+        });
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+    getTrialBalance: async () => {
+      try {
+        const res = await apiClient.get("/accounting/reports/trial-balance");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+    getBalanceSheet: async () => {
+      try {
+        const res = await apiClient.get("/accounting/reports/balance-sheet");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+    getIncomeStatement: async () => {
+      try {
+        const res = await apiClient.get("/accounting/reports/income-statement");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+    getStockMovement: async () => {
+      try {
+        const res = await apiClient.get("/accounting/reports/stock-movement");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+  },
+};
+

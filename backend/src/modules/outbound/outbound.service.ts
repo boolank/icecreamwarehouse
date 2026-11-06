@@ -154,7 +154,6 @@ export class OutboundService {
         deliveredQty: 0,
         unitPrice,
         discountPct,
-        subtotal: lineTotal,
         createdBy: userId,
       });
       soItems.push(soItem);

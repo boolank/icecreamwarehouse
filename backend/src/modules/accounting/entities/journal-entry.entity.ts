@@ -49,7 +49,7 @@ export class JournalEntry {
   })
   totalCredit: number;
 
-  @Column({ name: "is_balanced", type: "boolean", default: true })
+  @Column({ name: "is_balanced", type: "boolean", insert: false, update: false })
   isBalanced: boolean;
 
   @Column({ name: "is_posted", type: "boolean", default: true })

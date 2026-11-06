@@ -17,42 +17,64 @@ import {
 
 export default function IncomeStatementPage() {
   const [period, setPeriod] = useState("2026-10");
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
-  // Income Statement Figures
-  const revenueItems = [
-    { code: "4101", name: "Pendapatan Penjualan Es Krim Supermarket", amount: 68500000 },
-    { code: "4101", name: "Pendapatan Penjualan Es Krim Grosir / Toko", amount: 32000000 },
-    { code: "4101", name: "Pendapatan Penjualan Es Krim Hotel & Resto (Horeka)", amount: 14000000 },
-  ];
-  const totalRevenue = revenueItems.reduce((s, i) => s + i.amount, 0); // 114,500,000
+  // Income Statement Figures (Clean State if SO is empty)
+  const revenueItems = isDemoMode
+    ? [
+        { code: "4101", name: "Pendapatan Penjualan Es Krim Supermarket", amount: 68500000 },
+        { code: "4101", name: "Pendapatan Penjualan Es Krim Grosir / Toko", amount: 32000000 },
+        { code: "4101", name: "Pendapatan Penjualan Es Krim Hotel & Resto (Horeka)", amount: 14000000 },
+      ]
+    : [
+        { code: "4101", name: "Pendapatan Penjualan Es Krim Supermarket", amount: 0 },
+        { code: "4101", name: "Pendapatan Penjualan Es Krim Grosir / Toko", amount: 0 },
+        { code: "4101", name: "Pendapatan Penjualan Es Krim Hotel & Resto (Horeka)", amount: 0 },
+      ];
+  const totalRevenue = revenueItems.reduce((s, i) => s + i.amount, 0);
 
-  const cogsItems = [
-    { code: "5101", name: "Beban Pokok Penjualan (HPP) Metode FEFO", amount: 76800000 },
-  ];
-  const totalCogs = cogsItems.reduce((s, i) => s + i.amount, 0); // 76,800,000
-  const grossProfit = totalRevenue - totalCogs; // 37,700,000
-  const grossMargin = (grossProfit / totalRevenue) * 100; // 32.93%
+  const cogsItems = isDemoMode
+    ? [
+        { code: "5101", name: "Beban Pokok Penjualan (HPP) Metode FEFO", amount: 76800000 },
+      ]
+    : [
+        { code: "5101", name: "Beban Pokok Penjualan (HPP) Metode FEFO", amount: 0 },
+      ];
+  const totalCogs = cogsItems.reduce((s, i) => s + i.amount, 0);
+  const grossProfit = totalRevenue - totalCogs;
+  const grossMargin = totalRevenue > 0 ? (grossProfit / totalRevenue) * 100 : 0;
 
-  const coldChainLossItems = [
-    { code: "5201", name: "Beban Kerugian Barang Rusak / Meleleh (Spoilage)", amount: 840000 },
-    { code: "5202", name: "Beban Kerugian Barang Kedaluwarsa (Expired)", amount: 0 },
-    { code: "5203", name: "Beban Selisih Stok (Susut Opname Fisik)", amount: 110000 },
-  ];
-  const totalLoss = coldChainLossItems.reduce((s, i) => s + i.amount, 0); // 950,000
+  const coldChainLossItems = isDemoMode
+    ? [
+        { code: "5201", name: "Beban Kerugian Barang Rusak / Meleleh (Spoilage)", amount: 840000 },
+        { code: "5202", name: "Beban Kerugian Barang Kedaluwarsa (Expired)", amount: 0 },
+        { code: "5203", name: "Beban Selisih Stok (Susut Opname Fisik)", amount: 110000 },
+      ]
+    : [
+        { code: "5201", name: "Beban Kerugian Barang Rusak / Meleleh (Spoilage)", amount: 0 },
+        { code: "5202", name: "Beban Kerugian Barang Kedaluwarsa (Expired)", amount: 0 },
+        { code: "5203", name: "Beban Selisih Stok (Susut Opname Fisik)", amount: 0 },
+      ];
+  const totalLoss = coldChainLossItems.reduce((s, i) => s + i.amount, 0);
 
-  const operationalExpenseItems = [
-    { code: "6101", name: "Beban Listrik Deep Freezer & Cold Storage Room", amount: 18500000 },
-    { code: "6102", name: "Beban Pemeliharaan Kompresor & Genset Backup", amount: 4500000 },
-    { code: "6201", name: "Beban Gaji Staf Gudang & Logistik Rantai Dingin", amount: 21000000 },
-    { code: "6202", name: "Beban BBM & Perawatan Truk Reefer Pendingin", amount: 3850000 },
-  ];
-  const totalOpExpense = operationalExpenseItems.reduce((s, i) => s + i.amount, 0); // 47,850,000
+  const operationalExpenseItems = isDemoMode
+    ? [
+        { code: "6101", name: "Beban Listrik Deep Freezer & Cold Storage Room", amount: 18500000 },
+        { code: "6102", name: "Beban Pemeliharaan Kompresor & Genset Backup", amount: 4500000 },
+        { code: "6201", name: "Beban Gaji Staf Gudang & Logistik Rantai Dingin", amount: 21000000 },
+        { code: "6202", name: "Beban BBM & Perawatan Truk Reefer Pendingin", amount: 3850000 },
+      ]
+    : [
+        { code: "6101", name: "Beban Listrik Deep Freezer & Cold Storage Room", amount: 0 },
+        { code: "6102", name: "Beban Pemeliharaan Kompresor & Genset Backup", amount: 0 },
+        { code: "6201", name: "Beban Gaji Staf Gudang & Logistik Rantai Dingin", amount: 0 },
+        { code: "6202", name: "Beban BBM & Perawatan Truk Reefer Pendingin", amount: 0 },
+      ];
+  const totalOpExpense = operationalExpenseItems.reduce((s, i) => s + i.amount, 0);
 
-  // Total expenses and Net operating income (for year-to-date or monthly simulation)
   const totalAllExpense = totalLoss + totalOpExpense;
-  // Let's compute simulated monthly net income where gross is positive
-  const netIncome = grossProfit - (totalLoss + totalOpExpense * 0.45); // simulated allocation for single month
-  const netMargin = (netIncome / totalRevenue) * 100;
+  const netIncome = isDemoMode ? grossProfit - (totalLoss + totalOpExpense * 0.45) : 0;
+  const netMargin = totalRevenue > 0 ? (netIncome / totalRevenue) * 100 : 0;
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -75,6 +97,12 @@ export default function IncomeStatementPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={() => setIsDemoMode(!isDemoMode)}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition"
+          >
+            {isDemoMode ? "Mode: Saldo Awal Murni (SO Kosong)" : "Mode: Contoh Simulasi Penuh"}
+          </button>
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300">
             <Calendar className="w-4 h-4 text-slate-400" />
             <span>Periode:</span>
@@ -105,6 +133,24 @@ export default function IncomeStatementPage() {
           </button>
         </div>
       </div>
+
+      {/* Status Notice Banner */}
+      {!isDemoMode && (
+        <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>
+              <strong>Kondisi Awal Pengujian:</strong> Belum ada transaksi penjualan (Sales Order masih kosong) sehingga Pendapatan dan HPP bernilai <strong>Rp 0</strong>.
+            </span>
+          </div>
+          <button
+            onClick={() => setIsDemoMode(true)}
+            className="underline font-semibold hover:text-amber-900 dark:hover:text-amber-100"
+          >
+            Lihat Simulasi Demo
+          </button>
+        </div>
+      )}
 
       {/* KPI Bento Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

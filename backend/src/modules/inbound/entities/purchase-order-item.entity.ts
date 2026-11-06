@@ -58,6 +58,8 @@ export class PurchaseOrderItem {
     precision: 15,
     scale: 2,
     default: 0.0,
+    insert: false,
+    update: false,
   })
   totalPrice: number;
 

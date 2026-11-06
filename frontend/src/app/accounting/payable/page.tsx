@@ -58,7 +58,7 @@ const INITIAL_PAYABLES: PayableInvoice[] = [
     id: "ap-ivh",
     invoiceNo: "JR-2610/K011",
     poNumber: "PO-DIS10114",
-    supplierName: "PT. INDO VAN HOUTEN (Miami Ice Cream)",
+    supplierName: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
     supplierCategory: "Pabrik Es Krim",
     invoiceDate: "2026-10-29",
     dueDate: "2026-10-29",

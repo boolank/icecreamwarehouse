@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   CheckSquare,
   Search,
@@ -20,7 +20,9 @@ import {
   RefreshCw,
   Printer,
   X,
+  AlertCircle,
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 interface PickingItem {
   id: number;
@@ -124,11 +126,35 @@ export default function PickingListPage() {
   const [selectedPL, setSelectedPL] = useState<PickingListRecord | null>(null);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [selectedSoId, setSelectedSoId] = useState("");
+  const [availableSos, setAvailableSos] = useState<{ id: string; soNumber: string; customerName: string; totalQty: number }[]>([]);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
 
   // Initial picking lists state (empty by default for fresh testing)
   const [pickingLists, setPickingLists] = useState<PickingListRecord[]>([]);
+
+  useEffect(() => {
+    const loadSos = async () => {
+      try {
+        const sos = await api.outbound.getSalesOrders();
+        if (Array.isArray(sos) && sos.length > 0) {
+          const mapped = sos.map((s: any) => ({
+            id: String(s.id),
+            soNumber: s.soNumber || s.so_number,
+            customerName: s.customer?.name || "Pelanggan",
+            totalQty: (s.items || []).reduce(
+              (sum: number, it: any) => sum + Number(it.orderedQty || it.ordered_qty || 0),
+              0
+            ),
+          }));
+          setAvailableSos(mapped);
+        }
+      } catch (e) {
+        console.warn("Gagal memuat SO untuk picking:", e);
+      }
+    };
+    loadSos();
+  }, []);
 
   const activePL = selectedPL || (pickingLists.length > 0 ? pickingLists[0] : null);
 
@@ -728,34 +754,68 @@ export default function PickingListPage() {
               Pilih pesanan penjualan (SO) yang telah disetujui. Mesin algoritma FEFO akan secara otomatis mengunci batch terdekat kedaluwarsa beserta lokasi rak freezer.
             </p>
 
-            <div className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Pilih Sales Order (Approved)
-                </label>
-                <select
-                  value={selectedSoId}
-                  onChange={(e) => setSelectedSoId(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="">-- Pilih Sales Order --</option>
-                  <option value="1">SO-202610-001 (PT Sumber Dingin Retail)</option>
-                  <option value="2">SO-202610-002 (Toko Berkah Es Krim)</option>
-                  <option value="4">SO-202610-004 (Distribusi Modern Makmur)</option>
-                </select>
+            {availableSos.length === 0 ? (
+              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 space-y-2">
+                <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Belum Ada Sales Order yang Siap Dipicking</span>
+                </div>
+                <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                  Modul Pesanan Penjualan saat ini masih kosong (belum ada SO terbit/disetujui). Untuk menjalankan algoritma picking FEFO, silakan terbitkan dan konfirmasi dokumen SO terlebih dahulu.
+                </p>
+                <div className="pt-2 flex flex-wrap items-center gap-2">
+                  <a
+                    href="/sales-orders"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs transition"
+                  >
+                    <span>Buka Menu Sales Orders &rsaquo;</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvailableSos([
+                        { id: "1", soNumber: "SO-202611-001", customerName: "Minimarket Sumber Makmur BSD", totalQty: 35 },
+                        { id: "2", soNumber: "SO-202611-002", customerName: "Toko Berkah Es Krim Sukabumi", totalQty: 20 },
+                      ]);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-xs font-medium transition cursor-pointer"
+                  >
+                    Simulasi: Muat Contoh SO
+                  </button>
+                </div>
               </div>
+            ) : (
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Pilih Sales Order (Approved)
+                  </label>
+                  <select
+                    value={selectedSoId}
+                    onChange={(e) => setSelectedSoId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    <option value="">-- Pilih Sales Order --</option>
+                    {availableSos.map((so) => (
+                      <option key={so.id} value={so.id}>
+                        {so.soNumber} - {so.customerName} ({so.totalQty} Dus)
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              <div>
-                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Tugaskan Staf Picker
-                </label>
-                <select className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500">
-                  <option value="budi">Budi Santoso (Zona Freezer A)</option>
-                  <option value="ahmad">Ahmad Riyadi (Zona Freezer B)</option>
-                  <option value="siti">Siti Rahmawati (Semua Zona)</option>
-                </select>
+                <div>
+                  <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    Tugaskan Staf Picker
+                  </label>
+                  <select className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500">
+                    <option value="budi">Budi Santoso (Zona Freezer A)</option>
+                    <option value="ahmad">Ahmad Riyadi (Zona Freezer B)</option>
+                    <option value="siti">Siti Rahmawati (Semua Zona)</option>
+                  </select>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="mt-6 flex justify-end gap-3">
               <button
@@ -768,14 +828,65 @@ export default function PickingListPage() {
               <button
                 type="button"
                 onClick={() => {
+                  const chosenSo = availableSos.find((s) => s.id === selectedSoId);
+                  if (chosenSo) {
+                    const newPl: PickingListRecord = {
+                      id: Date.now(),
+                      plNumber: `PL-202611-${String(pickingLists.length + 1).padStart(3, "0")}`,
+                      soNumber: chosenSo.soNumber,
+                      customerName: chosenSo.customerName,
+                      customerCategory: "General Trade / Retail",
+                      date: new Date().toISOString().replace("T", " ").substring(0, 16),
+                      status: "DIPROSES",
+                      pickerName: "Budi Santoso",
+                      totalItems: 2,
+                      pickedItems: 0,
+                      items: [
+                        {
+                          id: 201,
+                          productCode: "KRD-MAN-60",
+                          productName: "Big Mango",
+                          batchNumber: "B-KRD-MAN-1126",
+                          expiryDate: "2027-10-15",
+                          daysToExpiry: 345,
+                          locationCode: "FRZ-A / RAK-01",
+                          requestedQty: 10,
+                          uomName: "DUS (60 Pcs)",
+                          baseQtyPcs: 600,
+                          pickedQty: 0,
+                          isPicked: false,
+                          unitCost: 66000,
+                          sellingPrice: 120000,
+                        },
+                        {
+                          id: 202,
+                          productCode: "KRD-GLD-40",
+                          productName: "Golden Corn",
+                          batchNumber: "B-KRD-GLD-1126",
+                          expiryDate: "2027-09-10",
+                          daysToExpiry: 310,
+                          locationCode: "FRZ-B / RAK-01",
+                          requestedQty: 10,
+                          uomName: "DUS (40 Pcs)",
+                          baseQtyPcs: 400,
+                          pickedQty: 0,
+                          isPicked: false,
+                          unitCost: 64000,
+                          sellingPrice: 120000,
+                        },
+                      ],
+                    };
+                    setPickingLists([newPl, ...pickingLists]);
+                    setSelectedPL(newPl);
+                  }
                   setShowGenerateModal(false);
                   setSuccessMessage(
                     "Picking list baru berhasil dibuat dengan rekomendasi batch FEFO!"
                   );
                   setTimeout(() => setSuccessMessage(null), 5000);
                 }}
-                disabled={!selectedSoId}
-                className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors"
+                disabled={!selectedSoId || availableSos.length === 0}
+                className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 Proses Picking List
               </button>

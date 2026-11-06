@@ -140,10 +140,10 @@ Dokumen ini memuat konversi data dari dua dokumen operasional distributor es kri
 ## 2. Dokumen Price List (Daftar Harga Produk)
 
 ### A. Informasi Penerbit Katalog
-* **Brand:** Alaska
-* **Produsen:** PT. ALASKA FOOD INDUSTRY
-* **Alamat:** Jl. Rungkut Industri IV no. 24A, Surabaya, Jawa Timur, Indonesia
-* **Periode:** Berlaku per 01-Okt (Harga Terbaru)
+* **Brand / Judul:** Price List Ice Kream Korudo
+* **Prinsipal / Produsen:** PT. INDO VAN HOUTEN (Ref: D033 DIS KORUDO)
+* **Distributor:** PESAT JAYA SENTOSA
+* **Periode:** Berlaku Resmi untuk Distribusi Korudo
 
 ---
 

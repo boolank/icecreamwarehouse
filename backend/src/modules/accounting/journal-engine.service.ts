@@ -47,11 +47,22 @@ export class JournalEngineService {
    */
   async getAccountByNumber(accountNumber: string, queryRunner?: QueryRunner): Promise<ChartOfAccount> {
     const repo = queryRunner ? queryRunner.manager.getRepository(ChartOfAccount) : this.coaRepo;
-    const acc = await repo.findOne({ where: { account_code: accountNumber, is_active: true } });
-    if (!acc) {
-      throw new BadRequestException(`Akun COA '${accountNumber}' tidak ditemukan atau non-aktif.`);
+    const aliases: Record<string, string[]> = {
+      "1130": ["1130", "1-10400", "1104"],
+      "2101": ["2101", "2-10200", "2100"],
+      "1110": ["1110", "1-10100", "1101"],
+      "1120": ["1120", "1-10300", "1103"],
+      "5101": ["5101", "5-10100", "5000"],
+      "4101": ["4101", "4-10100", "4000"],
+      "5201": ["5201", "6-10500"],
+      "5203": ["5203", "6-10500"],
+    };
+    const candidates = aliases[accountNumber] || [accountNumber];
+    for (const code of candidates) {
+      const acc = await repo.findOne({ where: { account_code: code, is_active: true } });
+      if (acc) return acc;
     }
-    return acc;
+    throw new BadRequestException(`Akun COA '${accountNumber}' tidak ditemukan atau non-aktif.`);
   }
 
   /**
@@ -93,7 +104,6 @@ export class JournalEngineService {
         description: `Penerimaan Pasokan PO ${poNumber} dari ${supplierName} (Suhu Valid ≤ -18°C)`,
         totalDebit: totalAmount,
         totalCredit: totalAmount,
-        isBalanced: true,
         isPosted: true,
         createdBy: userId,
         postedBy: userId,
@@ -190,7 +200,6 @@ export class JournalEngineService {
         description: `Penjualan Es Krim SO ${soNumber} kepada ${customerName}`,
         totalDebit: revenueAmount,
         totalCredit: revenueAmount,
-        isBalanced: true,
         isPosted: true,
         createdBy: userId,
         postedBy: userId,
@@ -226,7 +235,6 @@ export class JournalEngineService {
         description: `Pengakuan HPP FEFO Pengeluaran Stok SO ${soNumber}`,
         totalDebit: cogsAmount,
         totalCredit: cogsAmount,
-        isBalanced: true,
         isPosted: true,
         createdBy: userId,
         postedBy: userId,

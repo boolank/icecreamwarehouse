@@ -171,9 +171,14 @@ export class InboundService {
     }
 
     const po = await this.findPoById(dto.poId);
-    if (po.status !== "CONFIRMED" && po.status !== "PARTIAL") {
+    if (po.status === "DRAFT") {
+      po.status = "CONFIRMED";
+      po.approvedAt = new Date();
+      po.approvedBy = userId || 1;
+      await this.poRepo.save(po);
+    } else if (po.status !== "CONFIRMED" && po.status !== "PARTIAL") {
       throw new BadRequestException(
-        `PO ${po.poNumber} berstatus '${po.status}'. Penerimaan hanya dapat diproses untuk status CONFIRMED atau PARTIAL.`
+        `PO ${po.poNumber} berstatus '${po.status}'. Penerimaan hanya dapat diproses untuk status DRAFT, CONFIRMED atau PARTIAL.`
       );
     }
 
@@ -356,5 +361,15 @@ export class InboundService {
     }
 
     return query.getMany();
+  }
+
+  /**
+   * 8. Ambil Seluruh Stok Fisik Gudang (Inventory Stocks)
+   */
+  async getInventoryStocks(): Promise<InventoryStock[]> {
+    return this.stockRepo.find({
+      relations: ["product", "product.uoms", "batch", "freezerLocation"],
+      order: { id: "ASC" },
+    });
   }
 }

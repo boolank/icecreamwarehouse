@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Boxes,
   Search,
@@ -14,7 +14,10 @@ import {
   DollarSign,
   TrendingUp,
   Download,
+  RefreshCw,
 } from "lucide-react";
+import Pagination from "@/components/ui/pagination";
+import { api } from "@/lib/api";
 
 interface StockRecord {
   id: number;
@@ -133,10 +136,65 @@ const INITIAL_MIAMI_STOCKS: StockRecord[] = [
 ];
 
 export default function RealTimeStocksPage() {
-  const [stocks, setStocks] = useState<StockRecord[]>(INITIAL_MIAMI_STOCKS);
+  const [stocks, setStocks] = useState<StockRecord[]>([]);
+  const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [zoneFilter, setZoneFilter] = useState("ALL");
   const [uomMode, setUomMode] = useState<"BREAKDOWN" | "BASE" | "ESTIMATED_DUS">("BREAKDOWN");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const fetchStocks = async () => {
+    setLoading(true);
+    try {
+      const liveData = await api.inventory.getStocks();
+      if (Array.isArray(liveData) && liveData.length > 0) {
+        const today = new Date("2026-11-06");
+        const mapped: StockRecord[] = liveData.map((s: any, idx: number) => {
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_code === "DUS" || u.uomCode === "DUS");
+          const convDus = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+          const packUom = s.product?.uoms?.find((u: any) => u.uom_code === "PACK" || u.uomCode === "PACK");
+          const convPack = packUom?.conversion_factor || packUom?.conversionFactor || 10;
+          const expDateStr = s.batch?.expiredDate
+            ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
+            : "2027-10-25";
+          const expDate = new Date(expDateStr);
+          const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 3600 * 24));
+          const locCode = s.freezerLocation?.location_code || "FRZ-A1";
+          const zoneName = locCode.startsWith("FRZ-B") ? "Zona B" : "Zona A";
+
+          return {
+            id: s.id || idx + 1,
+            sku: s.product?.sku || `SKU-${s.productId}`,
+            name: s.product?.name || "Es Krim Korudo",
+            category: s.product?.category?.name || "Es Krim Rantai Dingin",
+            batchNumber: s.batch?.batchNumber || "BATCH-001",
+            expiryDate: expDateStr,
+            daysToExpiry: diffDays > 0 ? diffDays : 0,
+            locationCode: `${locCode} / RAK-01`,
+            zone: zoneName,
+            temperature: "-21.4°C",
+            baseQtyPcs: Number(s.quantityInBaseUom || 0),
+            conversionFactorDus: Number(convDus),
+            conversionFactorPack: Number(convPack),
+            unitCostPcs: Number(s.batch?.costPricePerBaseUom || 1000),
+          };
+        });
+        setStocks(mapped);
+      } else {
+        setStocks([]);
+      }
+    } catch (err) {
+      console.warn("Failed fetching live stocks, fallback to empty:", err);
+      setStocks([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchStocks();
+  }, []);
 
   const filteredStocks = stocks.filter((item) => {
     const matchesSearch =
@@ -146,6 +204,13 @@ export default function RealTimeStocksPage() {
     const matchesZone = zoneFilter === "ALL" || item.zone === zoneFilter;
     return matchesSearch && matchesZone;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredStocks.length / pageSize));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedStocks = filteredStocks.slice(
+    (safeCurrentPage - 1) * pageSize,
+    safeCurrentPage * pageSize
+  );
 
   const totalPcs = filteredStocks.reduce((s, i) => s + i.baseQtyPcs, 0);
   const totalValuation = filteredStocks.reduce(
@@ -248,19 +313,21 @@ export default function RealTimeStocksPage() {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
+              onClick={fetchStocks}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium text-xs transition shadow-sm cursor-pointer disabled:opacity-50"
+              title="Perbarui data stok langsung dari database WMS"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh Database
+            </button>
+            <button
+              type="button"
               onClick={() => setStocks([])}
               className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-gray-600 hover:text-rose-600 dark:text-gray-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
               title="Kosongkan stok untuk simulasi kondisi awal sebelum penerimaan barang"
             >
-              Kosongkan Stok (Pra-Inbound)
-            </button>
-            <button
-              type="button"
-              onClick={() => setStocks(INITIAL_MIAMI_STOCKS)}
-              className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium text-xs transition cursor-pointer"
-              title="Muat stok pasokan es krim Miami hasil penerimaan PO-DIS10114"
-            >
-              Muat Stok PO-DIS10114
+              Kosongkan (Demo)
             </button>
           </div>
 
@@ -374,7 +441,10 @@ export default function RealTimeStocksPage() {
             <input
               type="text"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder="Cari SKU, nama produk, atau nomor batch..."
               className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
             />
@@ -384,7 +454,10 @@ export default function RealTimeStocksPage() {
             <span className="text-xs text-gray-500">Filter Zona:</span>
             <select
               value={zoneFilter}
-              onChange={(e) => setZoneFilter(e.target.value)}
+              onChange={(e) => {
+                setZoneFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none"
             >
               <option value="ALL">Semua Zona Freezer</option>
@@ -433,7 +506,7 @@ export default function RealTimeStocksPage() {
                   </td>
                 </tr>
               ) : (
-                filteredStocks.map((item) => (
+                paginatedStocks.map((item) => (
                 <tr
                   key={item.id}
                   className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
@@ -489,6 +562,21 @@ export default function RealTimeStocksPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination Bar */}
+        {filteredStocks.length > 0 && (
+          <Pagination
+            currentPage={safeCurrentPage}
+            totalItems={filteredStocks.length}
+            pageSize={pageSize}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+            }}
+            pageSizeOptions={[5, 10, 20, 50]}
+          />
+        )}
       </div>
     </div>
   );

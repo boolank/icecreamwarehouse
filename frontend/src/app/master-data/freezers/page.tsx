@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ThermometerSnowflake,
   Plus,
@@ -20,8 +20,10 @@ import {
   ArrowRight,
   Check,
   Power,
-  AlertCircle
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 interface RackItem {
   id: string;
@@ -63,7 +65,7 @@ interface FreezerAuditLog {
   }[];
 }
 
-const INITIAL_ZONES: FreezerZone[] = [
+const DEMO_OCCUPIED_ZONES: FreezerZone[] = [
   {
     id: "z1",
     code: "FRZ-A",
@@ -123,6 +125,67 @@ const INITIAL_ZONES: FreezerZone[] = [
   },
 ];
 
+// Clean state saat barang PO-DIS10114 masih DRAFT (belum masuk ke gudang)
+const INITIAL_ZONES: FreezerZone[] = [
+  {
+    id: "z1",
+    code: "FRZ-A",
+    name: "Cold Storage Utama A",
+    currentTemp: -21.4,
+    minTemp: -25,
+    maxTemp: -18,
+    isQuarantine: false,
+    isActive: true,
+    racks: [
+      { id: "r1", code: "FRZ-A/RAK-01", capacityDus: 100, occupiedDus: 0, temperature: -21.4, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r2", code: "FRZ-A/RAK-02", capacityDus: 100, occupiedDus: 0, temperature: -21.2, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r3", code: "FRZ-A/RAK-03", capacityDus: 120, occupiedDus: 0, temperature: -21.5, isQuarantine: false, status: "NORMAL", isActive: true },
+    ],
+  },
+  {
+    id: "z2",
+    code: "FRZ-B",
+    name: "Cold Storage B (Fast-Moving)",
+    currentTemp: -20.8,
+    minTemp: -25,
+    maxTemp: -18,
+    isQuarantine: false,
+    isActive: true,
+    racks: [
+      { id: "r4", code: "FRZ-B/RAK-01", capacityDus: 120, occupiedDus: 0, temperature: -20.8, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r5", code: "FRZ-B/RAK-02", capacityDus: 120, occupiedDus: 0, temperature: -20.6, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r6", code: "FRZ-B/RAK-03", capacityDus: 100, occupiedDus: 0, temperature: -20.9, isQuarantine: false, status: "NORMAL", isActive: true },
+    ],
+  },
+  {
+    id: "z3",
+    code: "FRZ-C",
+    name: "Cold Storage C (Buffer Stock)",
+    currentTemp: -22.1,
+    minTemp: -25,
+    maxTemp: -18,
+    isQuarantine: false,
+    isActive: true,
+    racks: [
+      { id: "r7", code: "FRZ-C/RAK-01", capacityDus: 150, occupiedDus: 0, temperature: -22.1, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r8", code: "FRZ-C/RAK-02", capacityDus: 150, occupiedDus: 0, temperature: -22.0, isQuarantine: false, status: "NORMAL", isActive: true },
+    ],
+  },
+  {
+    id: "z4",
+    code: "KAR-01",
+    name: "Ruang Karantina Cold Chain",
+    currentTemp: -19.5,
+    minTemp: -22,
+    maxTemp: -15,
+    isQuarantine: true,
+    isActive: true,
+    racks: [
+      { id: "r9", code: "KAR/RAK-01", capacityDus: 50, occupiedDus: 0, temperature: -19.5, isQuarantine: true, status: "NORMAL", isActive: true },
+    ],
+  },
+];
+
 const INITIAL_AUDIT_LOGS: FreezerAuditLog[] = [
   {
     id: "aud-frz-1",
@@ -170,6 +233,83 @@ export default function MasterFreezersPage() {
   const [zones, setZones] = useState<FreezerZone[]>(INITIAL_ZONES);
   const [auditLogs, setAuditLogs] = useState<FreezerAuditLog[]>(INITIAL_AUDIT_LOGS);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isDemoOccupied, setIsDemoOccupied] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [totalOccupiedDusAll, setTotalOccupiedDusAll] = useState(0);
+  const [totalPcsAll, setTotalPcsAll] = useState(0);
+
+  const fetchLiveOccupancy = async () => {
+    setLoading(true);
+    try {
+      const stocks = await api.inventory.getStocks();
+      if (Array.isArray(stocks) && stocks.length > 0) {
+        const rackMap: { [code: string]: number } = {};
+        let totalDusCount = 0;
+        let totalPcsCount = 0;
+
+        for (const s of stocks) {
+          const locCode = s.freezerLocation?.location_code || "";
+          const pcs = Number(s.quantityInBaseUom || 0);
+          totalPcsCount += pcs;
+
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_code === "DUS" || u.uomCode === "DUS");
+          const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+          const dus = Math.round(pcs / factor);
+          totalDusCount += dus;
+
+          let targetRack = "";
+          if (locCode === "FRZ-A1" || locCode === "1") targetRack = "FRZ-A/RAK-01";
+          else if (locCode === "FRZ-A2" || locCode === "2") targetRack = "FRZ-A/RAK-02";
+          else if (locCode === "FRZ-A3" || locCode === "45" || locCode === "7") targetRack = "FRZ-A/RAK-03";
+          else if (locCode === "FRZ-B1" || locCode === "3") targetRack = "FRZ-B/RAK-01";
+          else if (locCode === "FRZ-B2" || locCode === "4") targetRack = "FRZ-B/RAK-02";
+          else if (locCode === "FRZ-B3" || locCode === "48" || locCode === "8") targetRack = "FRZ-B/RAK-03";
+          else if (locCode === "FRZ-C1" || locCode === "5") targetRack = "FRZ-C/RAK-01";
+          else if (locCode === "FRZ-C2" || locCode === "50" || locCode === "9") targetRack = "FRZ-C/RAK-02";
+          else if (locCode === "KRN-01" || locCode === "6") targetRack = "KAR/RAK-01";
+
+          if (targetRack) {
+            rackMap[targetRack] = (rackMap[targetRack] || 0) + dus;
+          }
+        }
+
+        setTotalOccupiedDusAll(totalDusCount);
+        setTotalPcsAll(totalPcsCount);
+
+        setZones((prev) =>
+          prev.map((zone) => ({
+            ...zone,
+            racks: zone.racks.map((rack) => {
+              const liveOccupied = rackMap[rack.code];
+              if (liveOccupied !== undefined) {
+                return {
+                  ...rack,
+                  occupiedDus: liveOccupied,
+                  status: liveOccupied >= rack.capacityDus ? "WARNING" : "NORMAL",
+                };
+              }
+              return {
+                ...rack,
+                occupiedDus: 0,
+              };
+            }),
+          }))
+        );
+      } else {
+        setZones(INITIAL_ZONES);
+        setTotalOccupiedDusAll(0);
+        setTotalPcsAll(0);
+      }
+    } catch (err) {
+      console.warn("Error fetching live freezer occupancy:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLiveOccupancy();
+  }, []);
 
   // Modal States
   const [isAddZoneModalOpen, setIsAddZoneModalOpen] = useState(false);
@@ -612,14 +752,71 @@ export default function MasterFreezersPage() {
           </p>
         </div>
 
-        <button
-          onClick={openAddZoneModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Tambah Zona Cold Storage</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={fetchLiveOccupancy}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition shadow-sm cursor-pointer disabled:opacity-50"
+            title="Muat ulang okupansi rak langsung dari database PostgreSQL"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Sinkron Database</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !isDemoOccupied;
+              setIsDemoOccupied(next);
+              if (next) {
+                setZones(DEMO_OCCUPIED_ZONES);
+                showToast("Mode Simulasi Okupansi aktif.");
+              } else {
+                fetchLiveOccupancy();
+                showToast("Mode Sinkron Database aktif.");
+              }
+            }}
+            className="px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs transition cursor-pointer"
+          >
+            {isDemoOccupied ? "Beralih ke Live Database" : "Simulasi Okupansi Lain"}
+          </button>
+
+          <button
+            onClick={openAddZoneModal}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Tambah Zona Cold Storage</span>
+          </button>
+        </div>
       </div>
+
+      {/* Info Status Okupansi Real-Time dari Database */}
+      {totalOccupiedDusAll > 0 ? (
+        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <span>
+              <strong>Status Okupansi Gudang Real-Time:</strong> Sebanyak{" "}
+              <strong>{totalOccupiedDusAll.toLocaleString("id-ID")} Dus ({totalPcsAll.toLocaleString("id-ID")} Pcs)</strong>{" "}
+              es krim dari PO yang diterima (<strong>PO-DIS10114</strong>) telah tersimpan dan menempati slot rak freezer di bawah ini.
+            </span>
+          </div>
+          <span className="text-[11px] font-mono text-emerald-600 dark:text-emerald-400">
+            Terhubung ke Database
+          </span>
+        </div>
+      ) : (
+        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
+          <div className="flex items-center gap-2">
+            <Box className="w-4 h-4 text-cyan-600 dark:text-cyan-400 shrink-0" />
+            <span>
+              <strong>Kondisi Gudang:</strong> Seluruh rak gudang saat ini berstatus <strong>0 Dus Terisi (100% Kapasitas Siap Terima)</strong>.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Cold Chain Compliance Banner */}
       <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-500/10 via-blue-500/10 to-indigo-500/10 border border-cyan-500/20 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
