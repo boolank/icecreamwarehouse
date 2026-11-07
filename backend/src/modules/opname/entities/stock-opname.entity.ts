@@ -6,13 +6,12 @@ import {
   UpdateDateColumn,
   OneToMany,
 } from "typeorm";
-import { BaseAuditEntity } from "../../../common/entities/base-audit.entity";
 import { StockOpnameItem } from "./stock-opname-item.entity";
 
 export type OpnameStatus = "DRAFT" | "COUNTING" | "APPROVED" | "POSTED" | "CANCELLED";
 
 @Entity("stock_opnames")
-export class StockOpname extends BaseAuditEntity {
+export class StockOpname {
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -27,6 +26,18 @@ export class StockOpname extends BaseAuditEntity {
 
   @Column({ type: "text", nullable: true })
   notes: string | null;
+
+  @CreateDateColumn({ name: "created_at", type: "timestamp", default: () => "CURRENT_TIMESTAMP" })
+  created_at: Date;
+
+  @Column({ name: "created_by", type: "int", nullable: true })
+  created_by: number | null;
+
+  @UpdateDateColumn({ name: "updated_at", type: "timestamp", default: () => "CURRENT_TIMESTAMP" })
+  updated_at: Date;
+
+  @Column({ name: "updated_by", type: "int", nullable: true })
+  updated_by: number | null;
 
   @Column({ name: "approved_at", type: "timestamp", nullable: true })
   approvedAt: Date | null;

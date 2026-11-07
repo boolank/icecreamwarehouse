@@ -11,7 +11,7 @@ import { OpnameService } from "./opname.service";
 import { CreateOpnameDto } from "./dto/create-opname.dto";
 import { SubmitCountDto } from "./dto/submit-count.dto";
 
-@Controller("api/v1/opname")
+@Controller("opname")
 export class OpnameController {
   constructor(private readonly opnameService: OpnameService) {}
 

@@ -255,6 +255,35 @@ export const api = {
     },
   },
 
+  // 6b. STOCK OPNAME
+  opname: {
+    getAll: async () => {
+      try {
+        const res = await apiClient.get("/opname");
+        return res.data?.data || res.data;
+      } catch (e) {
+        console.warn("api.opname.getAll error:", e);
+        return [];
+      }
+    },
+    getById: async (id: number) => {
+      const res = await apiClient.get(`/opname/${id}`);
+      return res.data?.data || res.data;
+    },
+    create: async (data: { opnameDate: string; notes?: string; freezerLocationIds?: number[] }) => {
+      const res = await apiClient.post("/opname", data);
+      return res.data?.data || res.data;
+    },
+    submitCount: async (id: number, items: { itemId: number; physicalQtyBaseUom: number }[]) => {
+      const res = await apiClient.patch(`/opname/${id}/count`, { items });
+      return res.data?.data || res.data;
+    },
+    approveAndPost: async (id: number) => {
+      const res = await apiClient.patch(`/opname/${id}/approve`);
+      return res.data?.data || res.data;
+    },
+  },
+
   // 7. OUTBOUND & SALES ORDERS
   outbound: {
     getSalesOrders: async () => {
