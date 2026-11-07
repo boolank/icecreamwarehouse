@@ -102,6 +102,30 @@ export class OutboundService {
   }
 
   /**
+   * Menghasilkan nomor Surat Jalan / Delivery Order otomatis: SJ-YYYYMM-XXXX
+   */
+  private async generateDoNumber(): Promise<string> {
+    const now = new Date();
+    const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const prefix = `SJ-${yearMonth}-`;
+
+    const last = await this.doRepo
+      .createQueryBuilder("do")
+      .where("do.do_number LIKE :prefix", { prefix: `${prefix}%` })
+      .orderBy("do.id", "DESC")
+      .getOne();
+
+    let seq = 1;
+    if (last) {
+      const parts = last.doNumber.split("-");
+      if (parts.length === 3) {
+        seq = parseInt(parts[2], 10) + 1;
+      }
+    }
+    return `${prefix}${String(seq).padStart(4, "0")}`;
+  }
+
+  /**
    * 1. Buat Sales Order (SO) dengan penguncian harga otomatis dari Matriks Harga Segmen Pelanggan
    */
   async createSalesOrder(dto: CreateSalesOrderDto, userId?: number): Promise<SalesOrder> {
@@ -232,9 +256,14 @@ export class OutboundService {
    */
   async generateFefoPickingList(soId: number, userId?: number): Promise<PickingList> {
     const so = await this.findSalesOrderById(soId);
-    if (so.status !== "CONFIRMED") {
+    if (so.status === "DRAFT") {
+      so.status = "CONFIRMED";
+      so.approvedBy = userId;
+      so.approvedAt = new Date();
+      await this.soRepo.save(so);
+    } else if (so.status !== "CONFIRMED") {
       throw new BadRequestException(
-        `Picking list hanya dapat dibuat untuk SO yang telah berstatus CONFIRMED (Status saat ini: ${so.status}).`
+        `Picking list hanya dapat dibuat untuk SO yang berstatus DRAFT atau CONFIRMED (Status saat ini: ${so.status}).`
       );
     }
 
@@ -401,12 +430,27 @@ export class OutboundService {
         queryRunner: runner,
       });
 
+      // 6.3 OTOMASI TERBITKAN SURAT JALAN / DELIVERY ORDER (DO)
+      const doNumber = await this.generateDoNumber();
+      const deliveryOrder = runner.manager.create(DeliveryOrder, {
+        doNumber,
+        soId: so.id,
+        vehiclePlate: "B 9124 KLD (Truk Reefer 4 Roda)",
+        departureTemp: -20.2,
+        status: "DIPROSES",
+        notes: `Surat Jalan Outbound otomatis diterbitkan dari penyelesaian Picking List ${pl.plNumber}`,
+        createdBy: userId,
+      });
+      const savedDo = await runner.manager.save(deliveryOrder);
+
       await runner.commitTransaction();
 
       return {
-        message: "Picking list FEFO selesai dikonfirmasi, stok fisik terpotong, dan 2 jurnal otomatis diterbitkan seimbang.",
+        message: "Picking list FEFO selesai dikonfirmasi, stok fisik terpotong, 2 jurnal otomatis diterbitkan seimbang, dan Surat Jalan (DO) telah diterbitkan.",
         plNumber: pl.plNumber,
         soNumber: so.soNumber,
+        doNumber: savedDo.doNumber,
+        deliveryOrderId: savedDo.id,
         totalRevenue: so.totalAmount,
         totalHpp: totalHppMonetary,
         estimatedGrossProfit: Number(so.totalAmount) - totalHppMonetary,
@@ -465,8 +509,72 @@ export class OutboundService {
    */
   async findAllPickingLists(): Promise<PickingList[]> {
     return this.plRepo.find({
-      relations: ["salesOrder", "salesOrder.customer", "items", "items.product", "items.batch", "items.freezerLocation"],
+      relations: [
+        "salesOrder",
+        "salesOrder.customer",
+        "salesOrder.customer.category",
+        "items",
+        "items.product",
+        "items.batch",
+        "items.freezerLocation",
+      ],
       order: { id: "DESC" },
     });
+  }
+
+  /**
+   * 9. Ambil Seluruh Delivery Orders (Surat Jalan Pengiriman)
+   */
+  async findAllDeliveryOrders(): Promise<DeliveryOrder[]> {
+    return this.doRepo.find({
+      relations: [
+        "salesOrder",
+        "salesOrder.customer",
+        "salesOrder.customer.category",
+        "salesOrder.items",
+        "salesOrder.items.product",
+        "salesOrder.items.productUom",
+        "driver",
+      ],
+      order: { id: "DESC" },
+    });
+  }
+
+  /**
+   * 10. Update Status Pengiriman Armada Reefer (Surat Jalan)
+   */
+  async updateDeliveryStatus(
+    id: number,
+    dto: { status: string; truckTemp?: number; notes?: string },
+    userId?: number
+  ) {
+    const doRecord = await this.doRepo.findOne({
+      where: { id },
+      relations: ["salesOrder"],
+    });
+    if (!doRecord) {
+      throw new NotFoundException(`Delivery Order ID ${id} tidak ditemukan.`);
+    }
+
+    if (dto.status) doRecord.status = dto.status;
+    if (dto.truckTemp !== undefined) doRecord.departureTemp = dto.truckTemp;
+    if (dto.notes) doRecord.notes = dto.notes;
+
+    if (dto.status === "DALAM_PENGIRIMAN") {
+      doRecord.departureTime = new Date();
+      if (doRecord.salesOrder) {
+        doRecord.salesOrder.status = "DELIVERING";
+        await this.soRepo.save(doRecord.salesOrder);
+      }
+    } else if (dto.status === "TERKIRIM") {
+      doRecord.deliveredAt = new Date();
+      if (doRecord.salesOrder) {
+        doRecord.salesOrder.status = "DELIVERED";
+        await this.soRepo.save(doRecord.salesOrder);
+      }
+    }
+
+    doRecord.updatedBy = userId;
+    return this.doRepo.save(doRecord);
   }
 }

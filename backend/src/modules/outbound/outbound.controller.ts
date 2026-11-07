@@ -63,6 +63,11 @@ export class OutboundController {
     return this.outboundService.findAllPickingLists();
   }
 
+  @Get("picking")
+  async findAllPickingAlias() {
+    return this.outboundService.findAllPickingLists();
+  }
+
   @Patch("picking-lists/:id/complete")
   @Roles("ADMIN_SISTEM", "STAF_GUDANG", "MANAJER_OPERASIONAL")
   async completePicking(
@@ -70,6 +75,26 @@ export class OutboundController {
     @CurrentUser() user: any
   ) {
     return this.outboundService.completePicking(id, user?.userId);
+  }
+
+  @Get("delivery-orders")
+  async findAllDeliveryOrders() {
+    return this.outboundService.findAllDeliveryOrders();
+  }
+
+  @Get("deliveries")
+  async findAllDeliveriesAlias() {
+    return this.outboundService.findAllDeliveryOrders();
+  }
+
+  @Patch("delivery-orders/:id/status")
+  @Roles("ADMIN_SISTEM", "STAF_GUDANG", "MANAJER_OPERASIONAL", "PENGEMUDI")
+  async updateDeliveryStatus(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: { status: string; truckTemp?: number; notes?: string },
+    @CurrentUser() user: any
+  ) {
+    return this.outboundService.updateDeliveryStatus(id, dto, user?.userId);
   }
 
   @Post("breakdown")

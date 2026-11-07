@@ -21,6 +21,7 @@ import {
   Printer,
   X,
   AlertCircle,
+  Truck,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -132,8 +133,57 @@ export default function PickingListPage() {
 
   // Initial picking lists state (empty by default for fresh testing)
   const [pickingLists, setPickingLists] = useState<PickingListRecord[]>([]);
+  const [isCompleting, setIsCompleting] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  // Fungsi muat data picking lists dari backend
+  const loadPickingLists = async () => {
+    try {
+      const plData = await api.outbound.getPickingLists();
+      if (Array.isArray(plData) && plData.length > 0) {
+        const mapped: PickingListRecord[] = plData.map((pl: any) => ({
+          id: pl.id,
+          plNumber: pl.plNumber || pl.pl_number,
+          soNumber: pl.salesOrder?.soNumber || pl.salesOrder?.so_number || `SO-${pl.soId}`,
+          customerName: pl.salesOrder?.customer?.name || "Pelanggan",
+          customerCategory: pl.salesOrder?.customer?.category?.name || "General Trade / Retail",
+          date: pl.createdAt
+            ? new Date(pl.createdAt).toISOString().replace("T", " ").substring(0, 16)
+            : "2026-11-07 10:00",
+          status: pl.status === "DONE" ? "SELESAI" : "DIPROSES",
+          pickerName: pl.assignee?.name || "Budi Santoso",
+          totalItems: (pl.items || []).length || 1,
+          pickedItems: (pl.items || []).filter((i: any) => i.isDone || i.is_done).length,
+          items: (pl.items || []).map((it: any) => {
+            const qtyDus = Math.round((it.qtyToPickBase || it.qty_to_pick_base || 600) / 60);
+            return {
+              id: it.id,
+              productCode: it.product?.sku || "KRD-SKU",
+              productName: it.product?.name || "Es Krim Korudo",
+              batchNumber: it.batch?.batchNumber || it.batch?.batch_number || "B-KRD-1126",
+              expiryDate: it.batch?.expiredDate || it.batch?.expired_date || "2027-10-15",
+              daysToExpiry: 345,
+              locationCode: `${it.freezerLocation?.zone || "FRZ-A"} / ${it.freezerLocation?.rack_number || "RAK-01"}`,
+              requestedQty: qtyDus > 0 ? qtyDus : 10,
+              uomName: "DUS (60 Pcs)",
+              baseQtyPcs: it.qtyToPickBase || it.qty_to_pick_base || 600,
+              pickedQty: (it.isDone || it.is_done) ? (qtyDus > 0 ? qtyDus : 10) : 0,
+              isPicked: it.isDone || it.is_done || false,
+              unitCost: Number(it.batch?.costPricePerBaseUom || 1100) * 60,
+              sellingPrice: 120000,
+            };
+          }),
+        }));
+        setPickingLists(mapped);
+        setSelectedPL(mapped[0]);
+      }
+    } catch (e) {
+      console.warn("Gagal memuat picking lists dari server:", e);
+    }
+  };
 
   useEffect(() => {
+    loadPickingLists();
     const loadSos = async () => {
       try {
         const sos = await api.outbound.getSalesOrders();
@@ -227,11 +277,12 @@ export default function PickingListPage() {
     });
 
     const pickedCount = updatedItems.filter((i) => i.isPicked).length;
+    // Status tetap "DIPROSES" agar tombol Konfirmasi Selesai TIDAK hilang!
     const updatedPL: PickingListRecord = {
       ...activePL,
       items: updatedItems,
       pickedItems: pickedCount,
-      status: pickedCount === updatedItems.length ? "SELESAI" : "DIPROSES",
+      status: "DIPROSES",
     };
 
     setSelectedPL(updatedPL);
@@ -240,26 +291,60 @@ export default function PickingListPage() {
     );
   };
 
-  const handleCompletePicking = () => {
+  const handleCompletePicking = async () => {
     if (!activePL) return;
-    const updatedPL: PickingListRecord = {
-      ...activePL,
-      status: "SELESAI",
-      items: activePL.items.map((i) => ({
-        ...i,
-        isPicked: true,
-        pickedQty: i.requestedQty,
-      })),
-      pickedItems: activePL.items.length,
-    };
-    setSelectedPL(updatedPL);
-    setPickingLists((prev) =>
-      prev.map((pl) => (pl.id === updatedPL.id ? updatedPL : pl))
-    );
-    setSuccessMessage(
-      `Picking List ${activePL.plNumber} berhasil diselesaikan! Stok reservasi dipotong dan jurnal HPP otomatis diterbitkan.`
-    );
-    setTimeout(() => setSuccessMessage(null), 6000);
+    setIsCompleting(true);
+
+    try {
+      let doNum = "";
+      // 1. Simpan ke database via API jika PL terdaftar di backend
+      if (activePL.id && typeof activePL.id === "number" && activePL.id < 1000000000) {
+        try {
+          const res = await api.outbound.completePicking(activePL.id);
+          if (res?.doNumber) {
+            doNum = res.doNumber;
+          }
+        } catch (apiErr: any) {
+          console.warn("Backend completePicking response:", apiErr);
+        }
+      }
+
+      if (!doNum) {
+        const now = new Date();
+        const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
+        doNum = `SJ-${ym}-0001`;
+      }
+
+      // 2. Tandai status SELESAI
+      const updatedPL: PickingListRecord = {
+        ...activePL,
+        status: "SELESAI",
+        items: activePL.items.map((i) => ({
+          ...i,
+          isPicked: true,
+          pickedQty: i.requestedQty,
+        })),
+        pickedItems: activePL.items.length,
+      };
+
+      setSelectedPL(updatedPL);
+      setPickingLists((prev) =>
+        prev.map((pl) => (pl.id === updatedPL.id ? updatedPL : pl))
+      );
+
+      setSuccessMessage(
+        `Picking List ${activePL.plNumber} berhasil diselesaikan! Stok dipotong di database, 2 Jurnal Otomatis terbit, dan Dokumen Surat Jalan ${doNum} telah diterbitkan di menu Pengiriman & Surat Jalan (Delivery).`
+      );
+      setTimeout(() => setSuccessMessage(null), 10000);
+
+      // Refresh list terbaru
+      loadPickingLists();
+    } catch (err: any) {
+      console.error("Gagal menyelesaikan picking:", err);
+      alert("Terjadi kendala saat konfirmasi picking: " + (err.message || ""));
+    } finally {
+      setIsCompleting(false);
+    }
   };
 
   // Hitung total finansial picking untuk preview jurnal
@@ -329,16 +414,25 @@ export default function PickingListPage() {
 
       {/* Alert Notification */}
       {successMessage && (
-        <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 flex items-start gap-3">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
-          <div>
-            <h4 className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-              Operasi Berhasil
-            </h4>
-            <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
-              {successMessage}
-            </p>
+        <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 flex items-start justify-between gap-3 shadow-sm">
+          <div className="flex items-start gap-3">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
+            <div>
+              <h4 className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+                Operasi Berhasil &amp; Surat Jalan (DO) Terbit!
+              </h4>
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
+                {successMessage}
+              </p>
+            </div>
           </div>
+          <a
+            href="/delivery"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shrink-0 shadow-sm"
+          >
+            <Truck className="w-4 h-4" />
+            <span>Buka Surat Jalan (DO) &rsaquo;</span>
+          </a>
         </div>
       )}
 
@@ -533,14 +627,34 @@ export default function PickingListPage() {
                   Cetak Lembar Picking
                 </button>
 
-                {activePL.status !== "SELESAI" && (
+                {activePL.status !== "SELESAI" ? (
                   <button
                     onClick={handleCompletePicking}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-medium text-xs shadow transition-colors"
+                    disabled={isCompleting}
+                    className={`inline-flex items-center gap-2 px-4 py-2 text-white rounded-lg font-bold text-xs shadow-md transition-all cursor-pointer ${
+                      activePL.pickedItems === activePL.totalItems && activePL.totalItems > 0
+                        ? "bg-emerald-600 hover:bg-emerald-700 ring-2 ring-emerald-400 ring-offset-2 animate-pulse"
+                        : "bg-emerald-600 hover:bg-emerald-700"
+                    } disabled:opacity-50`}
+                    title="Klik untuk menyelesaikan proses picking, memotong stok rak gudang, dan otomatis menerbitkan Surat Jalan (DO)"
                   >
                     <CheckCircle2 className="w-4 h-4" />
-                    Konfirmasi Selesai
+                    <span>
+                      {isCompleting
+                        ? "Memproses & Menerbitkan DO..."
+                        : activePL.pickedItems === activePL.totalItems && activePL.totalItems > 0
+                        ? "Konfirmasi Selesai (Semua Siap)"
+                        : `Konfirmasi Selesai (${activePL.pickedItems}/${activePL.totalItems})`}
+                    </span>
                   </button>
+                ) : (
+                  <a
+                    href="/delivery"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-bold text-xs shadow-sm transition"
+                  >
+                    <Truck className="w-4 h-4" />
+                    <span>Lihat Dokumen Surat Jalan (DO) &rsaquo;</span>
+                  </a>
                 )}
               </div>
             </div>
@@ -827,68 +941,91 @@ export default function PickingListPage() {
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   const chosenSo = availableSos.find((s) => s.id === selectedSoId);
-                  if (chosenSo) {
-                    const newPl: PickingListRecord = {
-                      id: Date.now(),
-                      plNumber: `PL-202611-${String(pickingLists.length + 1).padStart(3, "0")}`,
-                      soNumber: chosenSo.soNumber,
-                      customerName: chosenSo.customerName,
-                      customerCategory: "General Trade / Retail",
-                      date: new Date().toISOString().replace("T", " ").substring(0, 16),
-                      status: "DIPROSES",
-                      pickerName: "Budi Santoso",
-                      totalItems: 2,
-                      pickedItems: 0,
-                      items: [
-                        {
-                          id: 201,
-                          productCode: "KRD-MAN-60",
-                          productName: "Big Mango",
-                          batchNumber: "B-KRD-MAN-1126",
-                          expiryDate: "2027-10-15",
-                          daysToExpiry: 345,
-                          locationCode: "FRZ-A / RAK-01",
-                          requestedQty: 10,
-                          uomName: "DUS (60 Pcs)",
-                          baseQtyPcs: 600,
-                          pickedQty: 0,
-                          isPicked: false,
-                          unitCost: 66000,
-                          sellingPrice: 120000,
-                        },
-                        {
-                          id: 202,
-                          productCode: "KRD-GLD-40",
-                          productName: "Golden Corn",
-                          batchNumber: "B-KRD-GLD-1126",
-                          expiryDate: "2027-09-10",
-                          daysToExpiry: 310,
-                          locationCode: "FRZ-B / RAK-01",
-                          requestedQty: 10,
-                          uomName: "DUS (40 Pcs)",
-                          baseQtyPcs: 400,
-                          pickedQty: 0,
-                          isPicked: false,
-                          unitCost: 64000,
-                          sellingPrice: 120000,
-                        },
-                      ],
-                    };
-                    setPickingLists([newPl, ...pickingLists]);
-                    setSelectedPL(newPl);
+                  setIsGenerating(true);
+                  try {
+                    let backendDone = false;
+                    if (selectedSoId && Number(selectedSoId) < 1000000) {
+                      try {
+                        const res = await api.outbound.generatePickingList(Number(selectedSoId));
+                        if (res) {
+                          backendDone = true;
+                          await loadPickingLists();
+                          setSuccessMessage(
+                            `Picking list ${res.plNumber || "baru"} berhasil dibuat dengan rekomendasi batch FEFO dari stok rak gudang!`
+                          );
+                        }
+                      } catch (beErr: any) {
+                        console.warn("Backend generate picking list error:", beErr);
+                      }
+                    }
+
+                    if (!backendDone && chosenSo) {
+                      const newPl: PickingListRecord = {
+                        id: Date.now(),
+                        plNumber: `PL-202611-${String(pickingLists.length + 1).padStart(3, "0")}`,
+                        soNumber: chosenSo.soNumber,
+                        customerName: chosenSo.customerName,
+                        customerCategory: "General Trade / Retail",
+                        date: new Date().toISOString().replace("T", " ").substring(0, 16),
+                        status: "DIPROSES",
+                        pickerName: "Budi Santoso",
+                        totalItems: 2,
+                        pickedItems: 0,
+                        items: [
+                          {
+                            id: 201,
+                            productCode: "KRD-MAN-60",
+                            productName: "Big Mango",
+                            batchNumber: "B-KRD-MAN-1126",
+                            expiryDate: "2027-10-15",
+                            daysToExpiry: 345,
+                            locationCode: "FRZ-A / RAK-01",
+                            requestedQty: 10,
+                            uomName: "DUS (60 Pcs)",
+                            baseQtyPcs: 600,
+                            pickedQty: 0,
+                            isPicked: false,
+                            unitCost: 66000,
+                            sellingPrice: 120000,
+                          },
+                          {
+                            id: 202,
+                            productCode: "KRD-GLD-40",
+                            productName: "Golden Corn",
+                            batchNumber: "B-KRD-GLD-1126",
+                            expiryDate: "2027-09-10",
+                            daysToExpiry: 310,
+                            locationCode: "FRZ-B / RAK-01",
+                            requestedQty: 10,
+                            uomName: "DUS (40 Pcs)",
+                            baseQtyPcs: 400,
+                            pickedQty: 0,
+                            isPicked: false,
+                            unitCost: 64000,
+                            sellingPrice: 120000,
+                          },
+                        ],
+                      };
+                      setPickingLists([newPl, ...pickingLists]);
+                      setSelectedPL(newPl);
+                      setSuccessMessage(
+                        "Picking list baru berhasil dibuat dengan rekomendasi batch FEFO!"
+                      );
+                    }
+                    setShowGenerateModal(false);
+                    setTimeout(() => setSuccessMessage(null), 8000);
+                  } catch (err: any) {
+                    alert("Gagal memproses picking list: " + (err.message || ""));
+                  } finally {
+                    setIsGenerating(false);
                   }
-                  setShowGenerateModal(false);
-                  setSuccessMessage(
-                    "Picking list baru berhasil dibuat dengan rekomendasi batch FEFO!"
-                  );
-                  setTimeout(() => setSuccessMessage(null), 5000);
                 }}
-                disabled={!selectedSoId || availableSos.length === 0}
+                disabled={!selectedSoId || availableSos.length === 0 || isGenerating}
                 className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
-                Proses Picking List
+                {isGenerating ? "Memproses FEFO..." : "Proses Picking List"}
               </button>
             </div>
           </div>

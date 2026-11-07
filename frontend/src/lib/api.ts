@@ -269,13 +269,37 @@ export const api = {
       const res = await apiClient.post("/outbound/so", data);
       return res.data?.data || res.data;
     },
+    confirmSalesOrder: async (id: number) => {
+      const res = await apiClient.patch(`/outbound/so/${id}/confirm`);
+      return res.data?.data || res.data;
+    },
     getPickingLists: async () => {
       try {
-        const res = await apiClient.get("/outbound/picking");
+        const res = await apiClient.get("/outbound/picking-lists");
         return res.data?.data || res.data;
       } catch (e) {
         return [];
       }
+    },
+    generatePickingList: async (soId: number) => {
+      const res = await apiClient.post(`/outbound/so/${soId}/picking-list`);
+      return res.data?.data || res.data;
+    },
+    completePicking: async (plId: number) => {
+      const res = await apiClient.patch(`/outbound/picking-lists/${plId}/complete`);
+      return res.data?.data || res.data;
+    },
+    getDeliveryOrders: async () => {
+      try {
+        const res = await apiClient.get("/outbound/delivery-orders");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+    updateDeliveryStatus: async (id: number, data: any) => {
+      const res = await apiClient.patch(`/outbound/delivery-orders/${id}/status`, data);
+      return res.data?.data || res.data;
     },
   },
 

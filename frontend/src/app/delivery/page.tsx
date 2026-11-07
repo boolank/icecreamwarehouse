@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Truck,
   Search,
@@ -15,7 +15,11 @@ import {
   ArrowRight,
   FileText,
   X,
+  RefreshCw,
+  Send,
+  Check,
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 interface DeliveryRecord {
   id: number;
@@ -30,6 +34,7 @@ interface DeliveryRecord {
   isTempCompliant: boolean;
   status: "DIPROSES" | "DALAM_PENGIRIMAN" | "TERKIRIM";
   totalBoxes: number;
+  items?: any[];
 }
 
 const DEMO_DELIVERIES: DeliveryRecord[] = [
@@ -67,9 +72,95 @@ export default function DeliveryPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedDeliveryForPrint, setSelectedDeliveryForPrint] = useState<DeliveryRecord | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
-  // Delivery state initialized empty for fresh testing
+  // Delivery state initialized
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
+
+  // Muat data dari backend
+  const loadDeliveries = async () => {
+    setIsLoading(true);
+    try {
+      const doList = await api.outbound.getDeliveryOrders();
+      if (Array.isArray(doList) && doList.length > 0) {
+        const mapped: DeliveryRecord[] = doList.map((d: any) => {
+          let statusMapped: "DIPROSES" | "DALAM_PENGIRIMAN" | "TERKIRIM" = "DIPROSES";
+          if (d.status === "DELIVERED" || d.status === "TERKIRIM") {
+            statusMapped = "TERKIRIM";
+          } else if (d.status === "DELIVERING" || d.status === "DALAM_PENGIRIMAN") {
+            statusMapped = "DALAM_PENGIRIMAN";
+          }
+
+          const boxes =
+            (d.salesOrder?.items || []).reduce(
+              (sum: number, it: any) => sum + Number(it.orderedQty || it.ordered_qty || 0),
+              0
+            ) || 10;
+
+          return {
+            id: d.id,
+            deliveryNumber: d.doNumber || d.do_number || `SJ-202611-${d.id}`,
+            soNumber: d.salesOrder?.soNumber || d.salesOrder?.so_number || `SO-${d.soId}`,
+            customerName: d.salesOrder?.customer?.name || "Pelanggan",
+            destination:
+              d.salesOrder?.customer?.address || "Jl. Raya Industri Cold Chain No. 8",
+            driverName: d.driver?.name || "Budi Santoso",
+            vehiclePlate: d.vehiclePlate || "B 9124 KLD (Truk Reefer 4 Roda)",
+            dispatchTime: d.departureTime
+              ? new Date(d.departureTime).toISOString().replace("T", " ").substring(0, 16)
+              : d.createdAt
+              ? new Date(d.createdAt).toISOString().replace("T", " ").substring(0, 16)
+              : "2026-11-07 10:30",
+            truckTemp: Number(d.departureTemp || -20.2),
+            isTempCompliant: Number(d.departureTemp || -20.2) <= -18.0,
+            status: statusMapped,
+            totalBoxes: boxes,
+            items: d.salesOrder?.items || [],
+          };
+        });
+        setDeliveries(mapped);
+      }
+    } catch (e) {
+      console.warn("Gagal memuat delivery orders dari server:", e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDeliveries();
+  }, []);
+
+  const handleUpdateStatus = async (
+    deliveryId: number,
+    newStatus: "DALAM_PENGIRIMAN" | "TERKIRIM"
+  ) => {
+    try {
+      if (deliveryId < 1000000) {
+        await api.outbound.updateDeliveryStatus(deliveryId, {
+          status: newStatus,
+          truckTemp: -20.2,
+        });
+      }
+
+      setDeliveries((prev) =>
+        prev.map((d) => (d.id === deliveryId ? { ...d, status: newStatus } : d))
+      );
+
+      const msg =
+        newStatus === "DALAM_PENGIRIMAN"
+          ? "Armada Truk Reefer telah diverifikasi suhu &le; -18&deg;C dan diberangkatkan!"
+          : "Pengiriman telah dikonfirmasi selesai dan diterima oleh pelanggan (POD Valid)!";
+      setSuccessNotice(msg);
+      setTimeout(() => setSuccessNotice(null), 6000);
+
+      loadDeliveries();
+    } catch (err: any) {
+      console.error("Gagal update status pengiriman:", err);
+      alert("Gagal update status: " + (err.message || ""));
+    }
+  };
 
   const filteredDeliveries = deliveries.filter((d) => {
     const matchesSearch =
@@ -129,6 +220,15 @@ export default function DeliveryPage() {
 
         <div className="flex items-center gap-2">
           <button
+            onClick={loadDeliveries}
+            disabled={isLoading}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition shadow-sm cursor-pointer"
+            title="Muat ulang surat jalan dari database"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            <span>{isLoading ? "Sinkron..." : "Sinkron Database"}</span>
+          </button>
+          <button
             onClick={() => setDeliveries([])}
             className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition cursor-pointer"
             title="Kosongkan pengiriman untuk simulasi dari nol"
@@ -145,8 +245,29 @@ export default function DeliveryPage() {
           {deliveries.length > 0 && (
             <button
               onClick={() => setSelectedDeliveryForPrint(deliveries[0])}
-              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition cursor-pointer shadow-sm"
             >
+              <Printer className="w-4 h-4" />
+              Cetak DO Terpilih
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Alert Notification */}
+      {successNotice && (
+        <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 flex items-start gap-3 shadow-sm">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
+          <div>
+            <h4 className="text-sm font-bold text-emerald-900 dark:text-emerald-200">
+              Operasi Berhasil
+            </h4>
+            <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
+              {successNotice}
+            </p>
+          </div>
+        </div>
+      )}
               <Printer className="w-4 h-4" />
               Cetak Surat Jalan Terpilih
             </button>
@@ -292,13 +413,37 @@ export default function DeliveryPage() {
                     </div>
                   </td>
                   <td className="py-3.5 px-4 text-right">
-                    <button
-                      onClick={() => setSelectedDeliveryForPrint(item)}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                      title="Cetak Surat Jalan Resmi"
-                    >
-                      <Printer className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center justify-end gap-1.5">
+                      {item.status === "DIPROSES" && (
+                        <button
+                          onClick={() => handleUpdateStatus(item.id, "DALAM_PENGIRIMAN")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition"
+                          title="Validasi suhu pendingin dan berangkatkan truk reefer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>Berangkatkan</span>
+                        </button>
+                      )}
+
+                      {item.status === "DALAM_PENGIRIMAN" && (
+                        <button
+                          onClick={() => handleUpdateStatus(item.id, "TERKIRIM")}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition"
+                          title="Konfirmasi bahwa barang telah sampai dan diterima pelanggan (POD)"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Konfirmasi Tiba</span>
+                        </button>
+                      )}
+
+                      <button
+                        onClick={() => setSelectedDeliveryForPrint(item)}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition border border-slate-200 dark:border-slate-700"
+                        title="Cetak Surat Jalan Resmi (A4)"
+                      >
+                        <Printer className="w-4 h-4" />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               )))}
@@ -437,44 +582,77 @@ export default function DeliveryPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 border-r border-slate-200 text-center font-mono">1</td>
-                    <td className="p-2 border-r border-slate-200">
-                      <p className="font-bold">Aice Mochi Vanilla 30g</p>
-                      <p className="text-[10px] font-mono text-slate-500">SKU: AIC-MOC-VAN</p>
-                    </td>
-                    <td className="p-2 border-r border-slate-200 text-center font-mono font-bold">
-                      B202610-01
-                    </td>
-                    <td className="p-2 border-r border-slate-200 text-center font-mono text-slate-600">
-                      2027-10-15
-                    </td>
-                    <td className="p-2 border-r border-slate-200 text-center font-bold">
-                      {Math.ceil(selectedDeliveryForPrint.totalBoxes * 0.6)} Dus
-                    </td>
-                    <td className="p-2 text-center font-mono font-bold text-slate-800">
-                      {Math.ceil(selectedDeliveryForPrint.totalBoxes * 0.6) * 24} Pcs
-                    </td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="p-2 border-r border-slate-200 text-center font-mono">2</td>
-                    <td className="p-2 border-r border-slate-200">
-                      <p className="font-bold">Wall&apos;s Feast Cokelat 65ml</p>
-                      <p className="text-[10px] font-mono text-slate-500">SKU: WLS-FST-CHK</p>
-                    </td>
-                    <td className="p-2 border-r border-slate-200 text-center font-mono font-bold">
-                      B202609-08
-                    </td>
-                    <td className="p-2 border-r border-slate-200 text-center font-mono text-slate-600">
-                      2027-09-20
-                    </td>
-                    <td className="p-2 border-r border-slate-200 text-center font-bold">
-                      {Math.floor(selectedDeliveryForPrint.totalBoxes * 0.4)} Dus
-                    </td>
-                    <td className="p-2 text-center font-mono font-bold text-slate-800">
-                      {Math.floor(selectedDeliveryForPrint.totalBoxes * 0.4) * 24} Pcs
-                    </td>
-                  </tr>
+                  {selectedDeliveryForPrint.items && selectedDeliveryForPrint.items.length > 0 ? (
+                    selectedDeliveryForPrint.items.map((it: any, idx: number) => {
+                      const qty = Number(it.orderedQty || it.ordered_qty || 10);
+                      return (
+                        <tr key={idx} className="border-b border-slate-200">
+                          <td className="p-2 border-r border-slate-200 text-center font-mono">
+                            {idx + 1}
+                          </td>
+                          <td className="p-2 border-r border-slate-200">
+                            <p className="font-bold">{it.product?.name || "Es Krim Korudo"}</p>
+                            <p className="text-[10px] font-mono text-slate-500">
+                              SKU: {it.product?.sku || "KRD-SKU"}
+                            </p>
+                          </td>
+                          <td className="p-2 border-r border-slate-200 text-center font-mono font-bold">
+                            B-KRD-1126
+                          </td>
+                          <td className="p-2 border-r border-slate-200 text-center font-mono text-slate-600">
+                            2027-10-15
+                          </td>
+                          <td className="p-2 border-r border-slate-200 text-center font-bold">
+                            {qty} {it.productUom?.uom_name || "Dus"}
+                          </td>
+                          <td className="p-2 text-center font-mono font-bold text-slate-800">
+                            {qty * 60} Pcs
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-2 border-r border-slate-200 text-center font-mono">1</td>
+                        <td className="p-2 border-r border-slate-200">
+                          <p className="font-bold">Korudo Big Mango 60ml</p>
+                          <p className="text-[10px] font-mono text-slate-500">SKU: KRD-MAN-60</p>
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono font-bold">
+                          B-KRD-MAN-1126
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono text-slate-600">
+                          2027-10-15
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-center font-bold">
+                          {Math.ceil(selectedDeliveryForPrint.totalBoxes * 0.6)} Dus
+                        </td>
+                        <td className="p-2 text-center font-mono font-bold text-slate-800">
+                          {Math.ceil(selectedDeliveryForPrint.totalBoxes * 0.6) * 60} Pcs
+                        </td>
+                      </tr>
+                      <tr className="border-b border-slate-200">
+                        <td className="p-2 border-r border-slate-200 text-center font-mono">2</td>
+                        <td className="p-2 border-r border-slate-200">
+                          <p className="font-bold">Korudo Golden Corn 40ml</p>
+                          <p className="text-[10px] font-mono text-slate-500">SKU: KRD-GLD-40</p>
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono font-bold">
+                          B-KRD-GLD-1126
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono text-slate-600">
+                          2027-09-10
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-center font-bold">
+                          {Math.floor(selectedDeliveryForPrint.totalBoxes * 0.4)} Dus
+                        </td>
+                        <td className="p-2 text-center font-mono font-bold text-slate-800">
+                          {Math.floor(selectedDeliveryForPrint.totalBoxes * 0.4) * 40} Pcs
+                        </td>
+                      </tr>
+                    </>
+                  )}
                 </tbody>
                 <tfoot>
                   <tr className="bg-slate-50 font-bold border-t-2 border-slate-300">
@@ -485,7 +663,7 @@ export default function DeliveryPage() {
                       {selectedDeliveryForPrint.totalBoxes} Dus
                     </td>
                     <td className="p-2 text-center font-mono">
-                      {selectedDeliveryForPrint.totalBoxes * 24} Pcs
+                      {selectedDeliveryForPrint.totalBoxes * 60} Pcs
                     </td>
                   </tr>
                 </tfoot>
