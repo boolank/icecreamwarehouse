@@ -384,6 +384,17 @@ export class OutboundService {
         const lineHpp = item.qtyPickedBase * batchCostPerPcs;
         totalHppMonetary += lineHpp;
 
+        // Dapatkan base UOM ID untuk produk ini secara dinamis
+        let baseUom = await runner.manager.findOne(ProductUom, {
+          where: { product_id: item.productId, is_base_uom: true },
+        });
+        if (!baseUom) {
+          baseUom = await runner.manager.findOne(ProductUom, {
+            where: { product_id: item.productId },
+          });
+        }
+        const effectiveUomId = baseUom ? baseUom.id : 3;
+
         // Catat Inventory Transaction OUTBOUND
         const trxCode = `TRX-OUT-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
         const trx = runner.manager.create(InventoryTransaction, {
@@ -395,7 +406,7 @@ export class OutboundService {
           freezerLocationId: item.freezerLocationId,
           customerId: pl.salesOrder?.customerId,
           inputQuantity: item.qtyPickedBase,
-          inputUomId: 1, // Base UOM (PCS)
+          inputUomId: effectiveUomId, // Real Base UOM (PCS)
           qtyInBaseUom: item.qtyPickedBase,
           unitCost: batchCostPerPcs,
           totalCost: lineHpp,
@@ -626,5 +637,65 @@ export class OutboundService {
       createdBy: userId,
     });
     return this.doRepo.save(deliveryOrder);
+  }
+
+  /**
+   * 12. Input Pembayaran dari Konsumen (Pelunasan Piutang SO)
+   */
+  async recordCustomerPayment(
+    soId: number,
+    dto: {
+      paymentDate: string;
+      amount: number;
+      paymentMethod: "CASH" | "BANK";
+      bankAccountCode?: string;
+      referenceNo?: string;
+      notes?: string;
+    },
+    userId?: number
+  ) {
+    const so = await this.soRepo.findOne({
+      where: { id: soId },
+      relations: ["customer"],
+    });
+
+    if (!so) {
+      throw new NotFoundException(`Sales Order ID ${soId} tidak ditemukan.`);
+    }
+
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+
+    try {
+      const journal = await this.journalEngine.createCustomerPaymentJournal({
+        soNumber: so.soNumber,
+        customerName: so.customer?.name || "Pelanggan",
+        paymentAmount: Number(dto.amount),
+        paymentMethod: dto.paymentMethod,
+        bankAccountCode: dto.bankAccountCode,
+        referenceNo: dto.referenceNo,
+        notes: dto.notes,
+        userId,
+        queryRunner: runner,
+      });
+
+      so.status = "PAID";
+      so.updatedBy = userId;
+      const updatedSo = await runner.manager.save(so);
+
+      await runner.commitTransaction();
+
+      return {
+        message: `Pembayaran senilai Rp ${Number(dto.amount).toLocaleString("id-ID")} untuk ${so.soNumber} berhasil dicatat dan diposting ke Buku Besar.`,
+        salesOrder: updatedSo,
+        journalNumber: journal.entryNumber,
+      };
+    } catch (err) {
+      await runner.rollbackTransaction();
+      throw err;
+    } finally {
+      await runner.release();
+    }
   }
 }

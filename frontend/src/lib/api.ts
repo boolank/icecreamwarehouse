@@ -334,6 +334,17 @@ export const api = {
       const res = await apiClient.patch(`/outbound/delivery-orders/${id}/status`, data);
       return res.data?.data || res.data;
     },
+    recordPayment: async (soId: number, data: {
+      paymentDate: string;
+      amount: number;
+      paymentMethod: "CASH" | "BANK";
+      bankAccountCode?: string;
+      referenceNo?: string;
+      notes?: string;
+    }) => {
+      const res = await apiClient.post(`/outbound/so/${soId}/payment`, data);
+      return res.data?.data || res.data;
+    },
   },
 
   // 7. ACCOUNTING & FINANCIAL REPORTS

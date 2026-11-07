@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   Truck,
   Search,
@@ -18,6 +19,7 @@ import {
   RefreshCw,
   Send,
   Check,
+  Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -444,6 +446,17 @@ export default function DeliveryPage() {
                           <Check className="w-3.5 h-3.5" />
                           <span>Konfirmasi Tiba</span>
                         </button>
+                      )}
+
+                      {item.status === "TERKIRIM" && (
+                        <Link
+                          href="/accounting/receivable"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900 transition"
+                          title="Buka Buku Piutang untuk input pembayaran konsumen"
+                        >
+                          <Wallet className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Input Pembayaran</span>
+                        </Link>
                       )}
 
                       <button

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import Link from "next/link";
 import {
   ShoppingCart,
   Plus,
@@ -25,6 +26,7 @@ import {
   Printer,
   Boxes,
   RefreshCw,
+  Wallet,
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
@@ -719,6 +721,23 @@ export default function SalesOrdersPage() {
                       >
                         <Printer className="w-4 h-4" />
                       </button>
+
+                      {so.status === "DELIVERED" && (
+                        <Link
+                          href="/accounting/receivable"
+                          title="Input Pembayaran Konsumen di Buku Piutang"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[11px] transition shadow-sm flex items-center gap-1"
+                        >
+                          <Wallet className="w-3.5 h-3.5" />
+                          <span>Bayar</span>
+                        </Link>
+                      )}
+
+                      {so.status === "PAID" && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300">
+                          Lunas
+                        </span>
+                      )}
 
                       {so.status === "DRAFT" && (
                         <button

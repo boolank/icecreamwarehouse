@@ -113,5 +113,23 @@ export class OutboundController {
   ) {
     return this.outboundService.breakdownUom(dto, user?.userId);
   }
+
+  @Post("so/:id/payment")
+  @Roles("ADMIN_SISTEM", "STAF_PENJUALAN", "STAF_FINANCE", "MANAJER_OPERASIONAL")
+  async recordCustomerPayment(
+    @Param("id", ParseIntPipe) id: number,
+    @Body()
+    dto: {
+      paymentDate: string;
+      amount: number;
+      paymentMethod: "CASH" | "BANK";
+      bankAccountCode?: string;
+      referenceNo?: string;
+      notes?: string;
+    },
+    @CurrentUser() user: any
+  ) {
+    return this.outboundService.recordCustomerPayment(id, dto, user?.userId);
+  }
 }
 

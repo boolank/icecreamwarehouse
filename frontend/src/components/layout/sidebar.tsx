@@ -28,6 +28,7 @@ import {
   PieChart,
   Landmark,
   Receipt,
+  CreditCard,
   Layers,
   Snowflake,
   UserCheck,
@@ -97,8 +98,9 @@ const menuGroups: MenuGroup[] = [
     ],
   },
   {
-    groupName: "HUTANG & PEMBIAYAAN",
+    groupName: "HUTANG & PIUTANG USAHA",
     items: [
+      { title: "Piutang Usaha Konsumen", href: "/accounting/receivable", icon: CreditCard },
       { title: "Hutang Usaha Supplier", href: "/accounting/payable", icon: Receipt },
       { title: "Pinjaman Eksternal (Loans)", href: "/accounting/loans", icon: Landmark },
     ],

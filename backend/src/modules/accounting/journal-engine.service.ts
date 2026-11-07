@@ -51,6 +51,7 @@ export class JournalEngineService {
       "1130": ["1130", "1-10400", "1104"],
       "2101": ["2101", "2-10200", "2100"],
       "1110": ["1110", "1-10100", "1101"],
+      "1112": ["1112", "1-10200", "1102"],
       "1120": ["1120", "1-10300", "1103"],
       "5101": ["5101", "5-10100", "5000"],
       "4101": ["4101", "4-10100", "4000"],
@@ -446,6 +447,89 @@ export class JournalEngineService {
           creditAmount: absoluteAmount,
         });
       }
+
+      await runner.manager.save([lineDebit, lineCredit]);
+      savedJournal.lines = [lineDebit, lineCredit];
+
+      if (isLocalRunner) {
+        await runner.commitTransaction();
+      }
+
+      return savedJournal;
+    } catch (err) {
+      if (isLocalRunner) {
+        await runner.rollbackTransaction();
+      }
+      throw err;
+    } finally {
+      if (isLocalRunner) {
+        await runner.release();
+      }
+    }
+  }
+
+  /**
+   * Otomasi Jurnal Penerimaan Pembayaran dari Pelanggan (Pelunasan Piutang Usaha)
+   * Debit: 1-10200 Bank BCA / 1-10100 Kas Operasional
+   * Kredit: 1-10300 Piutang Usaha
+   */
+  async createCustomerPaymentJournal(params: {
+    soNumber: string;
+    customerName: string;
+    paymentAmount: number;
+    paymentMethod: "CASH" | "BANK";
+    bankAccountCode?: string;
+    referenceNo?: string;
+    notes?: string;
+    userId?: number;
+    queryRunner?: QueryRunner;
+  }): Promise<JournalEntry> {
+    const { soNumber, customerName, paymentAmount, paymentMethod, bankAccountCode, referenceNo, notes, userId, queryRunner } = params;
+
+    const runner = queryRunner || this.dataSource.createQueryRunner();
+    const isLocalRunner = !queryRunner;
+
+    if (isLocalRunner) {
+      await runner.connect();
+      await runner.startTransaction();
+    }
+
+    try {
+      const entryNumber = await this.generateEntryNumber(runner);
+      const accCashOrBank = await this.getAccountByNumber(
+        bankAccountCode || (paymentMethod === "CASH" ? "1-10100" : "1-10200"),
+        runner
+      );
+      const accReceivable = await this.getAccountByNumber("1120", runner);
+
+      const journal = runner.manager.create(JournalEntry, {
+        entryNumber,
+        referenceType: "PAYMENT_RECEIPT",
+        referenceId: 0,
+        description: `Penerimaan Pembayaran SO ${soNumber} dari ${customerName}${referenceNo ? ` [Ref: ${referenceNo}]` : ""}${notes ? ` - ${notes}` : ""}`,
+        isPosted: true,
+        createdBy: userId || 1,
+      });
+
+      const savedJournal = await runner.manager.save(journal);
+
+      // Debit Kas / Bank (Aset Bertambah)
+      const lineDebit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accCashOrBank.id,
+        description: `Penerimaan Kas/Bank dari ${customerName} atas SO ${soNumber}`,
+        debitAmount: paymentAmount,
+        creditAmount: 0,
+      });
+
+      // Kredit Piutang Usaha (Aset Piutang Berkurang/Lunas)
+      const lineCredit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accReceivable.id,
+        description: `Pelunasan Piutang Usaha atas SO ${soNumber}`,
+        debitAmount: 0,
+        creditAmount: paymentAmount,
+      });
 
       await runner.manager.save([lineDebit, lineCredit]);
       savedJournal.lines = [lineDebit, lineCredit];
