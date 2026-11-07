@@ -268,12 +268,6 @@ export default function DeliveryPage() {
           </div>
         </div>
       )}
-              <Printer className="w-4 h-4" />
-              Cetak Surat Jalan Terpilih
-            </button>
-          )}
-        </div>
-      </div>
 
       {/* Cold Chain Quality Compliance Banner */}
       <div className="p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800 flex items-center justify-between gap-4">
