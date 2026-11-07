@@ -32,7 +32,7 @@ export class DeliveryOrder {
   @JoinColumn({ name: "driver_id" })
   driver: User;
 
-  @Column({ name: "vehicle_plate", length: 15, nullable: true })
+  @Column({ name: "vehicle_plate", length: 50, nullable: true })
   vehiclePlate: string;
 
   @Column({

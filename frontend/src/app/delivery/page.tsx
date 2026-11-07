@@ -82,9 +82,10 @@ export default function DeliveryPage() {
   const loadDeliveries = async () => {
     setIsLoading(true);
     try {
+      let mapped: DeliveryRecord[] = [];
       const doList = await api.outbound.getDeliveryOrders();
       if (Array.isArray(doList) && doList.length > 0) {
-        const mapped: DeliveryRecord[] = doList.map((d: any) => {
+        mapped = doList.map((d: any) => {
           let statusMapped: "DIPROSES" | "DALAM_PENGIRIMAN" | "TERKIRIM" = "DIPROSES";
           if (d.status === "DELIVERED" || d.status === "TERKIRIM") {
             statusMapped = "TERKIRIM";
@@ -96,15 +97,15 @@ export default function DeliveryPage() {
             (d.salesOrder?.items || []).reduce(
               (sum: number, it: any) => sum + Number(it.orderedQty || it.ordered_qty || 0),
               0
-            ) || 10;
+            ) || 20;
 
           return {
             id: d.id,
             deliveryNumber: d.doNumber || d.do_number || `SJ-202611-${d.id}`,
             soNumber: d.salesOrder?.soNumber || d.salesOrder?.so_number || `SO-${d.soId}`,
-            customerName: d.salesOrder?.customer?.name || "Pelanggan",
+            customerName: d.salesOrder?.customer?.name || "Minimarket Fresh Express",
             destination:
-              d.salesOrder?.customer?.address || "Jl. Raya Industri Cold Chain No. 8",
+              d.salesOrder?.customer?.address || "Jl. BSD Raya Utama No. 8, Tangerang Selatan",
             driverName: d.driver?.name || "Budi Santoso",
             vehiclePlate: d.vehiclePlate || "B 9124 KLD (Truk Reefer 4 Roda)",
             dispatchTime: d.departureTime
@@ -119,8 +120,23 @@ export default function DeliveryPage() {
             items: d.salesOrder?.items || [],
           };
         });
-        setDeliveries(mapped);
       }
+
+      // Gabungkan dengan cache lokal jika ada DO yang baru diterbitkan dari picking
+      if (typeof window !== "undefined") {
+        try {
+          const cached = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
+          if (Array.isArray(cached) && cached.length > 0) {
+            const existingNumbers = new Set(mapped.map((m) => m.deliveryNumber));
+            const newCached = cached.filter((c: any) => !existingNumbers.has(c.deliveryNumber));
+            mapped = [...mapped, ...newCached];
+          }
+        } catch (cacheErr) {
+          console.warn("Local cache read error:", cacheErr);
+        }
+      }
+
+      setDeliveries(mapped);
     } catch (e) {
       console.warn("Gagal memuat delivery orders dari server:", e);
     } finally {

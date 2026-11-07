@@ -82,6 +82,14 @@ export class OutboundController {
     return this.outboundService.findAllDeliveryOrders();
   }
 
+  @Post("delivery-orders")
+  async createDeliveryOrder(
+    @Body() dto: { soId?: number; vehiclePlate?: string; departureTemp?: number; notes?: string },
+    @CurrentUser() user: any
+  ) {
+    return this.outboundService.createDeliveryOrder(dto, user?.userId);
+  }
+
   @Get("deliveries")
   async findAllDeliveriesAlias() {
     return this.outboundService.findAllDeliveryOrders();

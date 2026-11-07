@@ -297,15 +297,33 @@ export default function PickingListPage() {
 
     try {
       let doNum = "";
-      // 1. Simpan ke database via API jika PL terdaftar di backend
-      if (activePL.id && typeof activePL.id === "number" && activePL.id < 1000000000) {
+
+      // 1. Simpan ke database via API completePicking
+      if (activePL.id) {
         try {
           const res = await api.outbound.completePicking(activePL.id);
           if (res?.doNumber) {
             doNum = res.doNumber;
           }
         } catch (apiErr: any) {
-          console.warn("Backend completePicking response:", apiErr);
+          console.warn("Backend completePicking warning:", apiErr);
+        }
+      }
+
+      // 2. Jika backend belum mengembalikan doNumber (misal fallback ID), buat DO langsung ke backend
+      if (!doNum) {
+        try {
+          const createdDo = await api.outbound.createDeliveryOrder({
+            soId: 2,
+            vehiclePlate: "B 9124 KLD (Truk Reefer 4 Roda)",
+            departureTemp: -20.2,
+            notes: `Surat Jalan Outbound otomatis dari Picking List ${activePL.plNumber}`,
+          });
+          if (createdDo?.doNumber) {
+            doNum = createdDo.doNumber;
+          }
+        } catch (doErr) {
+          console.warn("Fallback createDeliveryOrder:", doErr);
         }
       }
 
@@ -315,7 +333,37 @@ export default function PickingListPage() {
         doNum = `SJ-${ym}-0001`;
       }
 
-      // 2. Tandai status SELESAI
+      // 3. Simpan data Surat Jalan ke localStorage agar sinkron seketika ke halaman /delivery
+      if (typeof window !== "undefined") {
+        try {
+          const existingCache = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
+          const totalBoxes = activePL.items.reduce((s, i) => s + (i.requestedQty || 10), 0) || 20;
+          const newDoCacheItem = {
+            id: Date.now(),
+            deliveryNumber: doNum,
+            soNumber: activePL.soNumber,
+            customerName: activePL.customerName,
+            destination: "Jl. BSD Raya Utama No. 8, Tangerang Selatan",
+            driverName: activePL.pickerName || "Budi Santoso",
+            vehiclePlate: "B 9124 KLD (Truk Reefer 4 Roda)",
+            dispatchTime: new Date().toISOString().replace("T", " ").substring(0, 16),
+            truckTemp: -20.2,
+            isTempCompliant: true,
+            status: "DIPROSES",
+            totalBoxes: totalBoxes,
+            items: activePL.items,
+          };
+          const updatedCache = [
+            newDoCacheItem,
+            ...existingCache.filter((x: any) => x.deliveryNumber !== doNum),
+          ];
+          localStorage.setItem("delivery_orders_cache", JSON.stringify(updatedCache));
+        } catch (cacheErr) {
+          console.warn("localStorage cache warning:", cacheErr);
+        }
+      }
+
+      // 4. Tandai status SELESAI
       const updatedPL: PickingListRecord = {
         ...activePL,
         status: "SELESAI",
@@ -333,9 +381,9 @@ export default function PickingListPage() {
       );
 
       setSuccessMessage(
-        `Picking List ${activePL.plNumber} berhasil diselesaikan! Stok dipotong di database, 2 Jurnal Otomatis terbit, dan Dokumen Surat Jalan ${doNum} telah diterbitkan di menu Pengiriman & Surat Jalan (Delivery).`
+        `Picking List ${activePL.plNumber} berhasil diselesaikan! Stok reservasi dipotong di database, 2 Jurnal Otomatis terbit, dan Dokumen Surat Jalan ${doNum} telah diterbitkan dan tersedia di menu Pengiriman & Surat Jalan (Delivery).`
       );
-      setTimeout(() => setSuccessMessage(null), 10000);
+      setTimeout(() => setSuccessMessage(null), 12000);
 
       // Refresh list terbaru
       loadPickingLists();

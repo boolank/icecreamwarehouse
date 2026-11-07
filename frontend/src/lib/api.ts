@@ -297,6 +297,10 @@ export const api = {
         return [];
       }
     },
+    createDeliveryOrder: async (data: any) => {
+      const res = await apiClient.post("/outbound/delivery-orders", data);
+      return res.data?.data || res.data;
+    },
     updateDeliveryStatus: async (id: number, data: any) => {
       const res = await apiClient.patch(`/outbound/delivery-orders/${id}/status`, data);
       return res.data?.data || res.data;
