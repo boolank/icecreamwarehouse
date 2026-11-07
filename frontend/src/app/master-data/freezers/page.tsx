@@ -22,6 +22,8 @@ import {
   Power,
   AlertCircle,
   RefreshCw,
+  Eye,
+  Boxes,
 } from "lucide-react";
 import { api } from "@/lib/api";
 
@@ -229,6 +231,16 @@ const INITIAL_AUDIT_LOGS: FreezerAuditLog[] = [
   },
 ];
 
+interface RackProductItem {
+  sku: string;
+  name: string;
+  batchNumber: string;
+  pcs: number;
+  dus: number;
+  expiredDate?: string;
+  costPrice?: number;
+}
+
 export default function MasterFreezersPage() {
   const [zones, setZones] = useState<FreezerZone[]>(INITIAL_ZONES);
   const [auditLogs, setAuditLogs] = useState<FreezerAuditLog[]>(INITIAL_AUDIT_LOGS);
@@ -237,6 +249,8 @@ export default function MasterFreezersPage() {
   const [loading, setLoading] = useState(true);
   const [totalOccupiedDusAll, setTotalOccupiedDusAll] = useState(0);
   const [totalPcsAll, setTotalPcsAll] = useState(0);
+  const [rackContentsMap, setRackContentsMap] = useState<{ [rackCode: string]: RackProductItem[] }>({});
+  const [selectedRackForContent, setSelectedRackForContent] = useState<{ rackCode: string; zoneName: string; items: RackProductItem[] } | null>(null);
 
   const fetchLiveOccupancy = async () => {
     setLoading(true);
@@ -244,6 +258,7 @@ export default function MasterFreezersPage() {
       const stocks = await api.inventory.getStocks();
       if (Array.isArray(stocks) && stocks.length > 0) {
         const rackMap: { [code: string]: number } = {};
+        const contentMap: { [code: string]: RackProductItem[] } = {};
         let totalDusCount = 0;
         let totalPcsCount = 0;
 
@@ -252,7 +267,7 @@ export default function MasterFreezersPage() {
           const pcs = Number(s.quantityInBaseUom || 0);
           totalPcsCount += pcs;
 
-          const dusUom = s.product?.uoms?.find((u: any) => u.uom_code === "DUS" || u.uomCode === "DUS");
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
           const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
           const dus = Math.round(pcs / factor);
           totalDusCount += dus;
@@ -270,9 +285,20 @@ export default function MasterFreezersPage() {
 
           if (targetRack) {
             rackMap[targetRack] = (rackMap[targetRack] || 0) + dus;
+            if (!contentMap[targetRack]) contentMap[targetRack] = [];
+            contentMap[targetRack].push({
+              sku: s.product?.sku || "SKU-UNKNOWN",
+              name: s.product?.name || "Es Krim",
+              batchNumber: s.batch?.batchNumber || s.batch?.batch_number || "BATCH-REG",
+              pcs,
+              dus,
+              expiredDate: s.batch?.expiredDate || s.batch?.expired_date,
+              costPrice: Number(s.batch?.costPricePerBaseUom || 0),
+            });
           }
         }
 
+        setRackContentsMap(contentMap);
         setTotalOccupiedDusAll(totalDusCount);
         setTotalPcsAll(totalPcsCount);
 
@@ -1003,6 +1029,20 @@ export default function MasterFreezersPage() {
                         </div>
 
                         <div className="flex items-center gap-1.5">
+                          <button
+                            onClick={() =>
+                              setSelectedRackForContent({
+                                rackCode: rack.code,
+                                zoneName: zone.name,
+                                items: rackContentsMap[rack.code] || [],
+                              })
+                            }
+                            title="Lihat Daftar Es Krim di Rak Ini"
+                            className="p-1 rounded text-blue-500 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition flex items-center gap-1 text-[10px] font-semibold"
+                          >
+                            <Boxes className="w-3.5 h-3.5" />
+                            <span>Isi</span>
+                          </button>
                           <span className="font-mono text-xs text-cyan-600 dark:text-cyan-400 font-semibold mr-1">
                             {rack.temperature}&deg;C
                           </span>
@@ -1694,6 +1734,117 @@ export default function MasterFreezersPage() {
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
               >
                 Tutup Riwayat
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Daftar Isi Produk Es Krim di Rak Freezer */}
+      {selectedRackForContent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between border-b pb-3 border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Boxes className="w-5 h-5 text-blue-500" />
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Daftar Isi Rak: {selectedRackForContent.rackCode}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Lokasi: {selectedRackForContent.zoneName} &bull; Terhubung ke Database PostgreSQL
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedRackForContent(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {selectedRackForContent.items.length === 0 ? (
+              <div className="py-12 text-center text-slate-400 text-xs">
+                <Box className="w-8 h-8 mx-auto mb-2 opacity-40" />
+                Rak ini saat ini kosong (0 Dus / 0 Pcs). Belum ada alokasi stok es krim di rak ini.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3 bg-blue-50/60 dark:bg-blue-950/40 rounded-xl border border-blue-200/60 dark:border-blue-800/60 flex items-center justify-between text-xs">
+                  <span className="text-blue-900 dark:text-blue-200">
+                    Total Muatan Rak:{" "}
+                    <strong>
+                      {selectedRackForContent.items.reduce((s, i) => s + i.dus, 0)} Dus
+                    </strong>{" "}
+                    (
+                    {selectedRackForContent.items
+                      .reduce((s, i) => s + i.pcs, 0)
+                      .toLocaleString("id-ID")}{" "}
+                    Pcs)
+                  </span>
+                  <span className="font-mono text-blue-700 dark:text-blue-300 font-semibold">
+                    {selectedRackForContent.items.length} Batch Produk
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto max-h-80 rounded-xl border border-slate-200 dark:border-slate-800">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase font-semibold">
+                      <tr>
+                        <th className="py-2.5 px-3">SKU & Nama Produk</th>
+                        <th className="py-2.5 px-3">Nomor Batch</th>
+                        <th className="py-2.5 px-3 text-right">Kuantitas</th>
+                        <th className="py-2.5 px-3">Kedaluwarsa</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {selectedRackForContent.items.map((it, idx) => (
+                        <tr
+                          key={idx}
+                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition"
+                        >
+                          <td className="py-2.5 px-3">
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                              {it.name}
+                            </p>
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              {it.sku}
+                            </p>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className="font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-[11px]">
+                              {it.batchNumber}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold">
+                            <span className="text-blue-600 dark:text-blue-400">
+                              {it.dus} Dus
+                            </span>
+                            <span className="block text-[10px] text-slate-400 font-normal">
+                              ({it.pcs.toLocaleString("id-ID")} Pcs)
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-300 font-mono text-[11px]">
+                            {it.expiredDate
+                              ? new Date(it.expiredDate).toISOString().split("T")[0]
+                              : "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedRackForContent(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+              >
+                Tutup
               </button>
             </div>
           </div>

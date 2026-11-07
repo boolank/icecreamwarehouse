@@ -45,6 +45,7 @@ export default function InboundQcPage() {
   const [qcNotes, setQcNotes] = useState("Segel truk pendingin PT Indo Van Houten utuh, suhu kabin reefer -21.4°C prima.");
   const [isProcessed, setIsProcessed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [poList, setPoList] = useState<any[]>([]);
   const [journalResult, setJournalResult] = useState<{
     entryNumber: string;
     totalAmount: number;
@@ -309,22 +310,52 @@ export default function InboundQcPage() {
     let mounted = true;
     api.inbound.getPurchaseOrders().then((pos) => {
       if (!mounted || !Array.isArray(pos)) return;
-      const targetPo = pos.find((p) => p.po_number === "PO-DIS10114" || p.poNumber === "PO-DIS10114");
-      if (targetPo && targetPo.status === "RECEIVED") {
-        setIsProcessed(true);
-        setJournalResult({
-          entryNumber: "JV-202611-0001",
-          totalAmount: Number(targetPo.total_amount || targetPo.totalAmount || 36747940),
-          poNumber: "PO-DIS10114",
-          status: "RECEIVED",
-          batchesCreated: 19,
-        });
+      setPoList(pos);
+      const targetPo = pos.find((p) => p.po_number === selectedPo || p.poNumber === selectedPo) || pos[0];
+      if (targetPo) {
+        const poNum = targetPo.poNumber || targetPo.po_number;
+        setSelectedPo(poNum);
+        setSupplierName(targetPo.supplier?.name || "PT. INDO VAN HOUTEN (Ice Kream Korudo)");
+        if (targetPo.status === "RECEIVED") {
+          setIsProcessed(true);
+          setJournalResult({
+            entryNumber: "JV-202611-0001",
+            totalAmount: Number(targetPo.total_amount || targetPo.totalAmount || 36747940),
+            poNumber: poNum,
+            status: "RECEIVED",
+            batchesCreated: targetPo.items?.length || 19,
+          });
+        } else {
+          setIsProcessed(false);
+          setJournalResult(null);
+        }
       }
     }).catch(console.warn);
     return () => {
       mounted = false;
     };
   }, []);
+
+  const handleSelectPo = (poNumber: string) => {
+    setSelectedPo(poNumber);
+    const target = poList.find((p) => (p.poNumber || p.po_number) === poNumber);
+    if (target) {
+      setSupplierName(target.supplier?.name || "PT. INDO VAN HOUTEN (Ice Kream Korudo)");
+      if (target.status === "RECEIVED") {
+        setIsProcessed(true);
+        setJournalResult({
+          entryNumber: "JV-202611-0001",
+          totalAmount: Number(target.total_amount || target.totalAmount || 36747940),
+          poNumber: poNumber,
+          status: "RECEIVED",
+          batchesCreated: target.items?.length || 19,
+        });
+      } else {
+        setIsProcessed(false);
+        setJournalResult(null);
+      }
+    }
+  };
 
   const isTempSafe = truckTemperature <= -18.0;
 
@@ -348,6 +379,10 @@ export default function InboundQcPage() {
 
   const handleProcessInbound = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isProcessed) {
+      alert("PO ini telah diverifikasi QC dan diterima sebelumnya. Demi integritas stok dan akuntansi, PO yang sudah diterima tidak boleh dimasukkan ulang.");
+      return;
+    }
     if (!isTempSafe) {
       alert(
         "KONTROL MUTU DITOLAK: Suhu truk di atas -18°C! Barang tidak boleh dimasukkan ke stok utama gudang tanpa investigasi karantina."
@@ -545,13 +580,22 @@ export default function InboundQcPage() {
               <label className="block text-xs text-slate-400 mb-1">Pilih Dokumen PO</label>
               <select
                 value={selectedPo}
-                onChange={(e) => {
-                  setSelectedPo(e.target.value);
-                  setSupplierName("PT. INDO VAN HOUTEN (Ice Kream Korudo)");
-                }}
+                onChange={(e) => handleSelectPo(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
               >
-                <option value="PO-DIS10114">PO-DIS10114 (PT. INDO VAN HOUTEN - 560 Dus)</option>
+                {poList.length > 0 ? (
+                  poList.map((p) => {
+                    const num = p.poNumber || p.po_number;
+                    const isRec = p.status === "RECEIVED";
+                    return (
+                      <option key={p.id} value={num}>
+                        {num} ({p.supplier?.name?.slice(0, 20) || "Supplier"}) {isRec ? " — [SUDAH DITERIMA & SELESAI QC]" : ` — [${p.status}]`}
+                      </option>
+                    );
+                  })
+                ) : (
+                  <option value="PO-DIS10114">PO-DIS10114 (PT. INDO VAN HOUTEN - 560 Dus) [SUDAH DITERIMA]</option>
+                )}
               </select>
             </div>
             <div>
@@ -586,9 +630,10 @@ export default function InboundQcPage() {
                   type="number"
                   step="0.1"
                   required
+                  disabled={isProcessed}
                   value={truckTemperature}
                   onChange={(e) => setTruckTemperature(Number(e.target.value))}
-                  className="w-32 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-lg font-mono font-bold text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                  className="w-32 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-lg font-mono font-bold text-center text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 disabled:opacity-60 disabled:cursor-not-allowed"
                 />
                 <span className="text-lg font-bold text-slate-500">&deg;C</span>
               </div>
@@ -632,10 +677,11 @@ export default function InboundQcPage() {
               </label>
               <input
                 type="text"
+                disabled={isProcessed}
                 value={qcNotes}
                 onChange={(e) => setQcNotes(e.target.value)}
                 placeholder="Misal: Segel nomor TRK-9912 utuh, termometer kalibrasi aktif..."
-                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-cyan-500"
+                className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-cyan-500 disabled:opacity-60 disabled:cursor-not-allowed"
               />
             </div>
           </div>
@@ -836,32 +882,32 @@ export default function InboundQcPage() {
             Kembali
           </button>
           
-          <button
-            type="submit"
-            disabled={!isTempSafe || isSubmitting}
-            className={`px-6 py-2.5 rounded-xl text-white text-sm font-semibold shadow-lg transition-all flex items-center gap-2 cursor-pointer ${
-              isProcessed
-                ? "bg-emerald-600 hover:bg-emerald-500 shadow-emerald-600/20"
-                : "bg-cyan-600 hover:bg-cyan-500 shadow-cyan-600/20"
-            } disabled:opacity-50 disabled:cursor-not-allowed`}
-          >
-            {isSubmitting ? (
-              <>
-                <Clock className="w-4 h-4 animate-spin" />
-                <span>Menyimpan ke Database &amp; Menerbitkan Jurnal...</span>
-              </>
-            ) : isProcessed ? (
-              <>
-                <CheckCircle2 className="w-4 h-4" />
-                <span>Simpan Ulang Penerimaan Inbound &amp; Update Jurnal</span>
-              </>
-            ) : (
-              <>
-                <Save className="w-4 h-4" />
-                <span>Proses Penerimaan Inbound &amp; Terbitkan Jurnal</span>
-              </>
-            )}
-          </button>
+          {isProcessed ? (
+            <div className="flex items-center gap-2">
+              <span className="px-6 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-sm font-semibold flex items-center gap-2 cursor-not-allowed border border-slate-300 dark:border-slate-700">
+                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                <span>PO Selesai Diterima &amp; Di-QC (Terkunci Permanen)</span>
+              </span>
+            </div>
+          ) : (
+            <button
+              type="submit"
+              disabled={!isTempSafe || isSubmitting}
+              className="px-6 py-2.5 rounded-xl text-white text-sm font-semibold shadow-lg transition-all flex items-center gap-2 cursor-pointer bg-cyan-600 hover:bg-cyan-500 shadow-cyan-600/20 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isSubmitting ? (
+                <>
+                  <Clock className="w-4 h-4 animate-spin" />
+                  <span>Menyimpan ke Database &amp; Menerbitkan Jurnal...</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-4 h-4" />
+                  <span>Proses Penerimaan Inbound &amp; Terbitkan Jurnal</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </form>
     </div>

@@ -151,9 +151,9 @@ export default function RealTimeStocksPage() {
       if (Array.isArray(liveData) && liveData.length > 0) {
         const today = new Date("2026-11-06");
         const mapped: StockRecord[] = liveData.map((s: any, idx: number) => {
-          const dusUom = s.product?.uoms?.find((u: any) => u.uom_code === "DUS" || u.uomCode === "DUS");
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
           const convDus = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
-          const packUom = s.product?.uoms?.find((u: any) => u.uom_code === "PACK" || u.uomCode === "PACK");
+          const packUom = s.product?.uoms?.find((u: any) => u.uom_name === "PACK" || u.uom_code === "PACK" || u.uomCode === "PACK");
           const convPack = packUom?.conversion_factor || packUom?.conversionFactor || 10;
           const expDateStr = s.batch?.expiredDate
             ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
@@ -161,17 +161,18 @@ export default function RealTimeStocksPage() {
           const expDate = new Date(expDateStr);
           const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 3600 * 24));
           const locCode = s.freezerLocation?.location_code || "FRZ-A1";
-          const zoneName = locCode.startsWith("FRZ-B") ? "Zona B" : "Zona A";
+          const zoneLetter = s.freezerLocation?.zone || (locCode.startsWith("FRZ-B") ? "B" : locCode.startsWith("FRZ-C") ? "C" : "A");
+          const zoneName = `Zona ${zoneLetter}`;
 
           return {
             id: s.id || idx + 1,
             sku: s.product?.sku || `SKU-${s.productId}`,
             name: s.product?.name || "Es Krim Korudo",
             category: s.product?.category?.name || "Es Krim Rantai Dingin",
-            batchNumber: s.batch?.batchNumber || "BATCH-001",
+            batchNumber: s.batch?.batchNumber || s.batch?.batch_number || "BATCH-001",
             expiryDate: expDateStr,
             daysToExpiry: diffDays > 0 ? diffDays : 0,
-            locationCode: `${locCode} / RAK-01`,
+            locationCode: s.freezerLocation?.location_name ? `${locCode} (${s.freezerLocation.location_name})` : `${locCode} / RAK-01`,
             zone: zoneName,
             temperature: "-21.4°C",
             baseQtyPcs: Number(s.quantityInBaseUom || 0),

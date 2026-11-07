@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Layers,
   Search,
@@ -14,8 +14,10 @@ import {
   RefreshCw,
   Warehouse,
   ThermometerSnowflake,
+  Database,
 } from "lucide-react";
 import Pagination from "@/components/ui/pagination";
+import { api } from "@/lib/api";
 
 interface StockMutationRecord {
   id: number;
@@ -106,11 +108,63 @@ export default function StockMutationPage() {
   const [locationFilter, setLocationFilter] = useState("ALL");
   const [uomMode, setUomMode] = useState<"MULTI" | "BASE">("MULTI");
   const [isDemoMode, setIsDemoMode] = useState(false);
+  const [liveRecords, setLiveRecords] = useState<StockMutationRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  // Clean state when PO is still in DRAFT (belum diterima di Inbound QC)
-  const records: StockMutationRecord[] = isDemoMode ? DEMO_MUTATION_RECORDS : [];
+  const fetchStockMutation = async () => {
+    setIsLoading(true);
+    try {
+      const stocks = await api.inventory.getStocks();
+      if (Array.isArray(stocks) && stocks.length > 0) {
+        const mapped: StockMutationRecord[] = stocks.map((s: any, idx: number) => {
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
+          const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+          const endingPcs = Number(s.quantityInBaseUom || 0);
+          const endingDus = Math.round(endingPcs / factor);
+          const hpp = Number(s.batch?.costPricePerBaseUom || 1000);
+          const loc = s.freezerLocation?.location_code || "FRZ-A1";
+          const expDate = s.batch?.expiredDate ? new Date(s.batch.expiredDate).toISOString().split("T")[0] : "2027-10-25";
+
+          return {
+            id: s.id || idx + 1,
+            productCode: s.product?.sku || `SKU-${s.productId}`,
+            productName: s.product?.name || "Es Krim Korudo",
+            batchNumber: s.batch?.batchNumber || s.batch?.batch_number || `BATCH-${s.id}`,
+            expiredDate: expDate,
+            locationCode: s.freezerLocation?.location_name ? `${loc} (${s.freezerLocation.location_name})` : `${loc} / RAK-01`,
+            initialStockDus: 0,
+            initialStockPcs: 0,
+            inflowDus: endingDus,
+            inflowPcs: endingPcs,
+            inflowDesc: "Penerimaan PO-DIS10114 (Inbound QC)",
+            outflowDus: 0,
+            outflowPcs: 0,
+            outflowDesc: "-",
+            endingStockDus: endingDus,
+            endingStockPcs: endingPcs,
+            hppPerPcs: Math.round(hpp),
+            endingValuation: endingPcs * hpp,
+          };
+        });
+        setLiveRecords(mapped);
+      } else {
+        setLiveRecords([]);
+      }
+    } catch (e) {
+      console.warn("Failed fetching stock mutation:", e);
+      setLiveRecords([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchStockMutation();
+  }, []);
+
+  const records: StockMutationRecord[] = isDemoMode ? DEMO_MUTATION_RECORDS : liveRecords;
 
   const filteredRecords = records.filter((r) => {
     const matchesSearch =
@@ -153,10 +207,19 @@ export default function StockMutationPage() {
 
         <div className="flex items-center gap-2">
           <button
+            onClick={fetchStockMutation}
+            disabled={isLoading}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition"
+            title="Sinkronisasi Data Mutasi Stok dari Database"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            Sinkron Real
+          </button>
+          <button
             onClick={() => setIsDemoMode(!isDemoMode)}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
           >
-            {isDemoMode ? "Mode: Bersih (PO Masih DRAFT)" : "Mode: Contoh Simulasi Mutasi"}
+            {isDemoMode ? "Tampilkan Data Live DB" : "Contoh Simulasi"}
           </button>
           {/* Multi-UOM Switcher */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">

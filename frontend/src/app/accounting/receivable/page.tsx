@@ -772,3 +772,4 @@ export default function AccountsReceivablePage() {
     </div>
   );
 }
+
