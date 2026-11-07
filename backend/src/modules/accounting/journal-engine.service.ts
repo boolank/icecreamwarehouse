@@ -313,11 +313,16 @@ export class JournalEngineService {
       const accSpoilageLoss = await this.getAccountByNumber("5201", runner);
       const accInventory = await this.getAccountByNumber("1130", runner);
 
+      const today = new Date().toISOString().split("T")[0];
       const journal = runner.manager.create(JournalEntry, {
         entryNumber,
+        transactionDate: today,
         referenceType: "SPOILAGE_WRITEOFF",
         referenceId: 0,
+        referenceCode: returnNumber,
         description: `Pemusnahan Es Krim Rusak / Meleleh Ref ${returnNumber}${reason ? ` (${reason})` : ""}`,
+        totalDebit: totalLossAmount,
+        totalCredit: totalLossAmount,
         isPosted: true,
         createdBy: userId || 1,
       });
@@ -398,11 +403,16 @@ export class JournalEngineService {
       const isShortage = varianceAmount < 0;
       const absoluteAmount = Math.abs(varianceAmount);
 
+      const today = new Date().toISOString().split("T")[0];
       const journal = runner.manager.create(JournalEntry, {
         entryNumber,
+        transactionDate: today,
         referenceType: "OPNAME_ADJUSTMENT",
         referenceId: 0,
+        referenceCode: opnameCode,
         description: `Penyesuaian Stock Opname ${opnameCode} (${isShortage ? "Selisih Kurang/Susut" : "Selisih Lebih/Surplus"})${notes ? ` - ${notes}` : ""}`,
+        totalDebit: absoluteAmount,
+        totalCredit: absoluteAmount,
         isPosted: true,
         createdBy: userId || 1,
       });
@@ -478,13 +488,14 @@ export class JournalEngineService {
     customerName: string;
     paymentAmount: number;
     paymentMethod: "CASH" | "BANK";
+    paymentDate?: string;
     bankAccountCode?: string;
     referenceNo?: string;
     notes?: string;
     userId?: number;
     queryRunner?: QueryRunner;
   }): Promise<JournalEntry> {
-    const { soNumber, customerName, paymentAmount, paymentMethod, bankAccountCode, referenceNo, notes, userId, queryRunner } = params;
+    const { soNumber, customerName, paymentAmount, paymentMethod, paymentDate, bankAccountCode, referenceNo, notes, userId, queryRunner } = params;
 
     const runner = queryRunner || this.dataSource.createQueryRunner();
     const isLocalRunner = !queryRunner;
@@ -502,13 +513,20 @@ export class JournalEngineService {
       );
       const accReceivable = await this.getAccountByNumber("1120", runner);
 
+      const today = paymentDate || new Date().toISOString().split("T")[0];
       const journal = runner.manager.create(JournalEntry, {
         entryNumber,
+        transactionDate: today,
         referenceType: "PAYMENT_RECEIPT",
         referenceId: 0,
+        referenceCode: soNumber,
         description: `Penerimaan Pembayaran SO ${soNumber} dari ${customerName}${referenceNo ? ` [Ref: ${referenceNo}]` : ""}${notes ? ` - ${notes}` : ""}`,
+        totalDebit: paymentAmount,
+        totalCredit: paymentAmount,
         isPosted: true,
         createdBy: userId || 1,
+        postedBy: userId || 1,
+        postedAt: new Date(),
       });
 
       const savedJournal = await runner.manager.save(journal);

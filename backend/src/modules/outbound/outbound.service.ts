@@ -673,6 +673,7 @@ export class OutboundService {
         customerName: so.customer?.name || "Pelanggan",
         paymentAmount: Number(dto.amount),
         paymentMethod: dto.paymentMethod,
+        paymentDate: dto.paymentDate,
         bankAccountCode: dto.bankAccountCode,
         referenceNo: dto.referenceNo,
         notes: dto.notes,
