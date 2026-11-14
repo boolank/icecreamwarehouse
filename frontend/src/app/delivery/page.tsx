@@ -518,7 +518,7 @@ export default function DeliveryPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                      PT FROST FLOW COLD DISTRIBUSI
+                      PT. PESAT MAJU BAERKAH
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">

@@ -187,17 +187,29 @@ export default function StockMutationPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {/* Kop Cetak Formal */}
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
+        <h2 className="text-xl font-black uppercase text-slate-900">PT. PESAT MAJU BAERKAH</h2>
+        <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
+        <p className="text-xs text-slate-600 font-bold mt-1">Laporan Mutasi Persediaan & Kartu Stok</p>
+      </div>
+
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center gap-2">
             <div className="p-2 bg-indigo-50 dark:bg-indigo-950/60 rounded-lg text-indigo-600 dark:text-indigo-400">
               <Layers className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                Laporan Mutasi Persediaan & Kartu Stok
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+                  Laporan Mutasi Persediaan &amp; Kartu Stok
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">
+                  PT. Pesat Maju Baerkah
+                </span>
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Riwayat Arus Masuk, Keluar, Saldo Akhir & Valuasi Stok Es Krim Per Batch FEFO
               </p>

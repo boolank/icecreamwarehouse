@@ -802,7 +802,7 @@ export default function AccountsPayablePage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT FROST FLOW COLD DISTRIBUSI
+                    PT. PESAT MAJU BAERKAH
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Departemen Keuangan &amp; Akuntansi

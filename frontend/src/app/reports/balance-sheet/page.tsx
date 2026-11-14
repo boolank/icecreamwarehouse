@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Landmark,
   Calendar,
@@ -12,84 +12,77 @@ import {
   CreditCard,
   Wallet,
   ShieldCheck,
+  RefreshCw,
+  Building2,
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 export default function BalanceSheetPage() {
-  const [asOfDate, setAsOfDate] = useState("2026-10-31");
-  const [isDemoMode, setIsDemoMode] = useState(false);
+  const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split("T")[0]);
+  const [loading, setLoading] = useState(true);
 
-  // Assets (Clean Starting State vs Demo)
-  const currentAssets = isDemoMode
-    ? [
-        { code: "1110", name: "Kas & Bank Operasional", amount: 145800000 },
-        { code: "1120", name: "Piutang Usaha Toko & Supermarket", amount: 48500000 },
-        { code: "1130", name: "Persediaan Barang Dagang Es Krim (Cold Storage)", amount: 82450000 },
-      ]
-    : [
-        { code: "1110", name: "Kas & Bank Operasional (Modal Pinjaman Awal)", amount: 121000000 },
-        { code: "1120", name: "Piutang Usaha Toko & Supermarket", amount: 0 },
-        { code: "1130", name: "Persediaan Barang Dagang Es Krim (Cold Storage)", amount: 0 },
-      ];
-  const totalCurrentAssets = currentAssets.reduce((s, i) => s + i.amount, 0);
+  // Live Data State
+  const [assetsData, setAssetsData] = useState<{ items: any[]; total: number }>({ items: [], total: 0 });
+  const [liabilitiesData, setLiabilitiesData] = useState<{ items: any[]; total: number }>({ items: [], total: 0 });
+  const [equityData, setEquityData] = useState<{ items: any[]; retainedEarnings?: number; total: number }>({
+    items: [],
+    retainedEarnings: 0,
+    total: 0,
+  });
+  const [totalLiabilitiesAndEquity, setTotalLiabilitiesAndEquity] = useState(0);
+  const [isBalanced, setIsBalanced] = useState(true);
 
-  const fixedAssets = isDemoMode
-    ? [
-        { code: "1210", name: "Peralatan Freezer, Cold Room & Truk Reefer", amount: 120000000 },
-        { code: "1220", name: "Akumulasi Penyusutan Peralatan Freezer", amount: -24000000 },
-      ]
-    : [
-        { code: "1210", name: "Peralatan Freezer, Cold Room & Truk Reefer", amount: 0 },
-        { code: "1220", name: "Akumulasi Penyusutan Peralatan Freezer", amount: 0 },
-      ];
-  const totalFixedAssets = fixedAssets.reduce((s, i) => s + i.amount, 0);
+  const fetchBalanceSheet = async () => {
+    setLoading(true);
+    try {
+      const res = await api.accounting.getBalanceSheet();
+      const data = res?.data || res;
+      if (data) {
+        setAssetsData(data.assets || { items: [], total: 0 });
+        setLiabilitiesData(data.liabilities || { items: [], total: 0 });
+        setEquityData(data.equity || { items: [], retainedEarnings: 0, total: 0 });
+        setTotalLiabilitiesAndEquity(Number(data.totalLiabilitiesAndEquity || 0));
+        setIsBalanced(data.isBalanced !== false);
+        if (data.asOfDate) setAsOfDate(data.asOfDate);
+      }
+    } catch (e) {
+      console.warn("Failed fetching balance sheet:", e);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const totalAssets = totalCurrentAssets + totalFixedAssets;
-
-  // Liabilities
-  const currentLiabilities = isDemoMode
-    ? [
-        { code: "2101", name: "Utang Usaha Prinsipal Pabrik Es Krim", amount: 68500000 },
-        { code: "2102", name: "Utang Beban Listrik & Cold Storage", amount: 12450000 },
-      ]
-    : [
-        { code: "2103", name: "Utang Pinjaman Pihak Ketiga / Perorangan", amount: 121000000 },
-        { code: "2101", name: "Utang Usaha Prinsipal Pabrik Es Krim", amount: 0 },
-        { code: "2102", name: "Utang Beban Listrik & Cold Storage", amount: 0 },
-      ];
-  const totalLiabilities = currentLiabilities.reduce((s, i) => s + i.amount, 0);
-
-  // Equity
-  const equityItems = isDemoMode
-    ? [
-        { code: "3101", name: "Modal Disetor Pemilik", amount: 250000000 },
-        { code: "3201", name: "Laba Ditahan Periode Lalu", amount: 28300000 },
-        { code: "3301", name: "Laba Bersih Berjalan Periode Oktober 2026", amount: 13500000 },
-      ]
-    : [
-        { code: "3101", name: "Modal Disetor Pemilik", amount: 0 },
-        { code: "3201", name: "Laba Ditahan Periode Lalu", amount: 0 },
-        { code: "3301", name: "Laba Bersih Berjalan Periode Oktober 2026", amount: 0 },
-      ];
-  const totalEquity = equityItems.reduce((s, i) => s + i.amount, 0);
-
-  const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
-  const isBalanced = Math.abs(totalAssets - totalLiabilitiesAndEquity) === 0;
+  useEffect(() => {
+    fetchBalanceSheet();
+  }, []);
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {/* Kop Cetak Formal */}
+      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
+        <h2 className="text-xl font-black uppercase text-slate-900">PT. PESAT MAJU BAERKAH</h2>
+        <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
+        <p className="text-xs text-slate-600 font-bold mt-1">Laporan Neraca Keuangan (Balance Sheet) per {asOfDate}</p>
+      </div>
+
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center gap-2">
             <div className="p-2 bg-purple-50 dark:bg-purple-950/60 rounded-lg text-purple-600 dark:text-purple-400">
               <Landmark className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                Laporan Neraca (Balance Sheet)
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl font-bold text-slate-900 dark:text-white">
+                  Laporan Neraca (Balance Sheet)
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
+                  PT. Pesat Maju Baerkah
+                </span>
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Posisi Keuangan: Total Aset, Kewajiban & Ekuitas Bersih Distributor Es Krim
+                Posisi Keuangan Nyata: Total Aset, Kewajiban & Ekuitas Bersih Distributor Es Krim
               </p>
             </div>
           </div>
@@ -97,271 +90,186 @@ export default function BalanceSheetPage() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setIsDemoMode(!isDemoMode)}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 hover:bg-purple-100 transition"
+            onClick={fetchBalanceSheet}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition"
           >
-            {isDemoMode ? "Mode: Saldo Awal Murni (SO Kosong)" : "Mode: Contoh Simulasi Penuh"}
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-purple-500" : ""}`} />
+            Segarkan
           </button>
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-300">
-            <Calendar className="w-4 h-4 text-slate-400" />
-            <span>Per Tanggal:</span>
-            <input
-              type="date"
-              value={asOfDate}
-              onChange={(e) => setAsOfDate(e.target.value)}
-              className="bg-transparent font-semibold focus:outline-none"
-            />
-          </div>
-
           <button
             onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
           >
             <Printer className="w-4 h-4" />
-            Cetak
-          </button>
-          <button
-            onClick={() => alert("Mengunduh Laporan Neraca format Excel...")}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-purple-600 text-white hover:bg-purple-700 transition"
-          >
-            <Download className="w-4 h-4" />
-            Export Excel
+            Cetak Neraca
           </button>
         </div>
       </div>
 
-      {/* Status Notice Banner */}
-      {!isDemoMode && (
-        <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span>
-              <strong>Kondisi Awal Pengujian:</strong> Total Aset (Kas Bank Rp 121.000.000) seimbang dengan Kewajiban Pinjaman Perorangan (Rp 121.000.000). Persediaan &amp; Piutang masih Rp 0 karena PO status Draft dan SO belum ada.
-            </span>
-          </div>
-          <button
-            onClick={() => setIsDemoMode(true)}
-            className="underline font-semibold hover:text-amber-900 dark:hover:text-amber-100"
-          >
-            Lihat Simulasi Demo
-          </button>
-        </div>
-      )}
-
-      {/* Balance Formula Banner */}
+      {/* Balance Verification Banner */}
       <div
-        className={`p-4 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm ${
+        className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
           isBalanced
-            ? "bg-purple-50/70 border-purple-200 dark:bg-purple-950/30 dark:border-purple-800"
-            : "bg-rose-50 border-rose-200 dark:bg-rose-950/30 dark:border-rose-800"
+            ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800/60"
+            : "bg-rose-50 border-rose-200 dark:bg-rose-950/30 dark:border-rose-800/60"
         }`}
       >
         <div className="flex items-center gap-3">
-          <div
-            className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
-              isBalanced
-                ? "bg-purple-100 text-purple-600 dark:bg-purple-900 dark:text-purple-300"
-                : "bg-rose-100 text-rose-600 dark:bg-rose-900 dark:text-rose-300"
-            }`}
-          >
-            {isBalanced ? (
-              <CheckCircle2 className="w-6 h-6" />
-            ) : (
-              <AlertCircle className="w-6 h-6" />
-            )}
-          </div>
+          {isBalanced ? (
+            <div className="p-2 bg-emerald-100 dark:bg-emerald-900/60 rounded-lg text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+          ) : (
+            <div className="p-2 bg-rose-100 dark:bg-rose-900/60 rounded-lg text-rose-600 dark:text-rose-400">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+          )}
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              PERSAMAAN DASAR AKUNTANSI: ASET = LIABILITAS + EKUITAS
-            </h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <h3
+              className={`text-sm font-bold ${
+                isBalanced
+                  ? "text-emerald-900 dark:text-emerald-200"
+                  : "text-rose-900 dark:text-rose-200"
+              }`}
+            >
               {isBalanced
-                ? "Keseimbangan sempurna terverifikasi. Nilai buku persediaan es krim disinkronisasi otomatis dengan sub-ledger stok cold storage."
-                : "Terdapat perbedaan antara total aset dengan total liabilitas dan ekuitas."}
+                ? "PERSAMAAN AKUNTANSI TEPAT & SEIMBANG"
+                : "NERACA BELUM SEIMBANG"}
+            </h3>
+            <p
+              className={`text-xs ${
+                isBalanced
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-rose-700 dark:text-rose-400"
+              }`}
+            >
+              Total Aset (Rp {assetsData.total.toLocaleString("id-ID")}) = Total Liabilitas & Ekuitas (Rp{" "}
+              {totalLiabilitiesAndEquity.toLocaleString("id-ID")})
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-4 bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200 dark:border-slate-800">
-          <div>
-            <p className="text-[10px] uppercase font-bold text-slate-400">Total Aset</p>
-            <p className="text-sm font-black font-mono text-purple-600 dark:text-purple-400">
-              Rp {totalAssets.toLocaleString("id-ID")}
-            </p>
-          </div>
-          <span className="text-slate-400 font-bold">=</span>
-          <div>
-            <p className="text-[10px] uppercase font-bold text-slate-400">Liabilitas + Ekuitas</p>
-            <p className="text-sm font-black font-mono text-indigo-600 dark:text-indigo-400">
-              Rp {totalLiabilitiesAndEquity.toLocaleString("id-ID")}
-            </p>
-          </div>
+        <div className="text-right">
+          <span className="text-xs text-slate-500 dark:text-slate-400 block">Posisi per Tanggal:</span>
+          <span className="font-mono text-sm font-bold text-slate-800 dark:text-slate-200">
+            {asOfDate}
+          </span>
         </div>
       </div>
 
-      {/* Two Column Balance Sheet Layout */}
+      {/* Two Column Layout: Assets vs Liabilities & Equity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* LEFT COLUMN: ASSETS */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
-          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Building className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                AKTIVA / ASET (ASSETS)
-              </h2>
-            </div>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
-              DEBIT BALANCE
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-6">
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+            <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Wallet className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              AKTIVA (ASSETS)
+            </h2>
+            <span className="font-mono text-base font-bold text-blue-600 dark:text-blue-400">
+              Rp {assetsData.total.toLocaleString("id-ID")}
             </span>
           </div>
 
-          <div className="p-5 space-y-6 text-xs flex-1">
-            {/* Aset Lancar */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center pb-1 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                <span className="text-[11px] uppercase">ASET LANCAR (CURRENT ASSETS)</span>
-              </div>
-              <div className="space-y-2 pl-3">
-                {currentAssets.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center py-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-slate-400 text-[10px]">{item.code}</span>
-                      <span className="text-slate-700 dark:text-slate-300">{item.name}</span>
-                    </div>
-                    <span className="font-mono font-medium tabular-nums text-slate-900 dark:text-slate-100">
-                      Rp {item.amount.toLocaleString("id-ID")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-200">
-                <span>Subtotal Aset Lancar</span>
-                <span className="font-mono tabular-nums">
-                  Rp {totalCurrentAssets.toLocaleString("id-ID")}
-                </span>
-              </div>
-            </div>
-
-            {/* Aset Tetap */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center pb-1 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                <span className="text-[11px] uppercase">ASET TETAP (FIXED ASSETS)</span>
-              </div>
-              <div className="space-y-2 pl-3">
-                {fixedAssets.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center py-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-slate-400 text-[10px]">{item.code}</span>
-                      <span className="text-slate-700 dark:text-slate-300">{item.name}</span>
-                    </div>
-                    <span
-                      className={`font-mono font-medium tabular-nums ${
-                        item.amount < 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-slate-900 dark:text-slate-100"
-                      }`}
-                    >
-                      {item.amount < 0
-                        ? `(Rp ${Math.abs(item.amount).toLocaleString("id-ID")})`
-                        : `Rp ${item.amount.toLocaleString("id-ID")}`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-200">
-                <span>Subtotal Nilai Buku Aset Tetap</span>
-                <span className="font-mono tabular-nums">
-                  Rp {totalFixedAssets.toLocaleString("id-ID")}
-                </span>
-              </div>
-            </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {assetsData.items.length === 0 ? (
+              <div className="py-4 text-slate-400 text-center">Belum ada akun aset tercatat.</div>
+            ) : (
+              assetsData.items.map((item, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center text-slate-700 dark:text-slate-300">
+                  <span className="font-medium">
+                    <span className="font-mono text-slate-400 mr-2">{item.accountCode}</span>
+                    {item.accountName}
+                  </span>
+                  <span className="font-mono font-medium text-slate-900 dark:text-white">
+                    Rp {Number(item.debit - item.credit || item.amount || 0).toLocaleString("id-ID")}
+                  </span>
+                </div>
+              ))
+            )}
           </div>
 
-          {/* Total Aset Footer */}
-          <div className="p-4 bg-slate-100 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center font-bold">
-            <span className="text-xs uppercase text-slate-900 dark:text-white">
-              TOTAL KESELURUHAN ASET
-            </span>
-            <span className="font-mono text-base font-black text-indigo-600 dark:text-indigo-400">
-              Rp {totalAssets.toLocaleString("id-ID")}
+          <div className="p-3 bg-blue-50 dark:bg-blue-950/40 rounded-xl flex justify-between items-center text-sm font-bold text-blue-900 dark:text-blue-200 border border-blue-200 dark:border-blue-900/60">
+            <span>TOTAL AKTIVA / ASET</span>
+            <span className="font-mono text-base">
+              Rp {assetsData.total.toLocaleString("id-ID")}
             </span>
           </div>
         </div>
 
         {/* RIGHT COLUMN: LIABILITIES & EQUITY */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between">
-          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">
-                PASIVA / LIABILITAS & EKUITAS
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden p-6 space-y-6">
+          {/* Liabilities Section */}
+          <div>
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <CreditCard className="w-5 h-5 text-amber-600 dark:text-amber-400" />
+                KEWAJIBAN (LIABILITIES)
               </h2>
-            </div>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300">
-              CREDIT BALANCE
-            </span>
-          </div>
-
-          <div className="p-5 space-y-6 text-xs flex-1">
-            {/* Liabilitas Lancar */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center pb-1 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                <span className="text-[11px] uppercase">LIABILITAS JANGKA PENDEK</span>
-              </div>
-              <div className="space-y-2 pl-3">
-                {currentLiabilities.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center py-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-slate-400 text-[10px]">{item.code}</span>
-                      <span className="text-slate-700 dark:text-slate-300">{item.name}</span>
-                    </div>
-                    <span className="font-mono font-medium tabular-nums text-slate-900 dark:text-slate-100">
-                      Rp {item.amount.toLocaleString("id-ID")}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-200">
-                <span>Total Liabilitas Lancar</span>
-                <span className="font-mono tabular-nums">
-                  Rp {totalLiabilities.toLocaleString("id-ID")}
-                </span>
-              </div>
+              <span className="font-mono text-base font-bold text-amber-600 dark:text-amber-400">
+                Rp {liabilitiesData.total.toLocaleString("id-ID")}
+              </span>
             </div>
 
-            {/* Ekuitas Pemilik */}
-            <div className="space-y-2">
-              <div className="flex justify-between items-center pb-1 border-b border-slate-100 dark:border-slate-800 font-bold text-slate-800 dark:text-slate-200">
-                <span className="text-[11px] uppercase">EKUITAS PEMILIK (OWNER&apos;S EQUITY)</span>
-              </div>
-              <div className="space-y-2 pl-3">
-                {equityItems.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center py-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-slate-400 text-[10px]">{item.code}</span>
-                      <span className="text-slate-700 dark:text-slate-300">{item.name}</span>
-                    </div>
-                    <span className="font-mono font-medium tabular-nums text-slate-900 dark:text-slate-100">
-                      Rp {item.amount.toLocaleString("id-ID")}
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs mt-2">
+              {liabilitiesData.items.length === 0 ? (
+                <div className="py-2 text-slate-400 text-center">Belum ada kewajiban tercatat.</div>
+              ) : (
+                liabilitiesData.items.map((item, idx) => (
+                  <div key={idx} className="py-2.5 flex justify-between items-center text-slate-700 dark:text-slate-300">
+                    <span className="font-medium">
+                      <span className="font-mono text-slate-400 mr-2">{item.accountCode}</span>
+                      {item.accountName}
+                    </span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-white">
+                      Rp {Number(item.credit - item.debit || item.amount || 0).toLocaleString("id-ID")}
                     </span>
                   </div>
-                ))}
-              </div>
-              <div className="flex justify-between items-center pt-2 border-t border-dashed border-slate-200 dark:border-slate-700 font-bold text-slate-800 dark:text-slate-200">
-                <span>Total Ekuitas Pemilik</span>
-                <span className="font-mono tabular-nums">
-                  Rp {totalEquity.toLocaleString("id-ID")}
-                </span>
-              </div>
+                ))
+              )}
             </div>
           </div>
 
-          {/* Total Pasiva Footer */}
-          <div className="p-4 bg-slate-100 dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 flex justify-between items-center font-bold">
-            <span className="text-xs uppercase text-slate-900 dark:text-white">
-              TOTAL LIABILITAS & EKUITAS
-            </span>
-            <span className="font-mono text-base font-black text-purple-600 dark:text-purple-400">
+          {/* Equity Section */}
+          <div>
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Building className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+                EKUITAS (EQUITY)
+              </h2>
+              <span className="font-mono text-base font-bold text-purple-600 dark:text-purple-400">
+                Rp {equityData.total.toLocaleString("id-ID")}
+              </span>
+            </div>
+
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs mt-2">
+              {equityData.items.map((item, idx) => (
+                <div key={idx} className="py-2.5 flex justify-between items-center text-slate-700 dark:text-slate-300">
+                  <span className="font-medium">
+                    <span className="font-mono text-slate-400 mr-2">{item.accountCode}</span>
+                    {item.accountName}
+                  </span>
+                  <span className="font-mono font-medium text-slate-900 dark:text-white">
+                    Rp {Number(item.credit - item.debit || item.amount || 0).toLocaleString("id-ID")}
+                  </span>
+                </div>
+              ))}
+              {equityData.retainedEarnings !== undefined && equityData.retainedEarnings !== 0 && (
+                <div className="py-2.5 flex justify-between items-center text-slate-700 dark:text-slate-300 font-semibold">
+                  <span className="font-medium text-purple-600 dark:text-purple-400">
+                    Laba / (Rugi) Bersih Berjalan
+                  </span>
+                  <span className="font-mono font-bold">
+                    Rp {Number(equityData.retainedEarnings).toLocaleString("id-ID")}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="p-3 bg-purple-50 dark:bg-purple-950/40 rounded-xl flex justify-between items-center text-sm font-bold text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-purple-900/60">
+            <span>TOTAL PASIVA (KEWAJIBAN &amp; EKUITAS)</span>
+            <span className="font-mono text-base">
               Rp {totalLiabilitiesAndEquity.toLocaleString("id-ID")}
             </span>
           </div>
@@ -370,4 +278,3 @@ export default function BalanceSheetPage() {
     </div>
   );
 }
-

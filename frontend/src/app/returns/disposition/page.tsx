@@ -574,7 +574,7 @@ export default function DispositionPage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT FROST FLOW COLD DISTRIBUSI
+                    PT. PESAT MAJU BAERKAH
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Komite Pengawasan Mutu Rantai Dingin &amp; Manajemen Persediaan
@@ -598,7 +598,7 @@ export default function DispositionPage() {
 
               {/* Paragraf Pembuka Hukum */}
               <p className="text-xs leading-relaxed text-slate-700 mb-6">
-                Pada hari ini, bertempat di Gudang Karantina Cold Storage PT Frost Flow Cold Distribusi, telah dilakukan pemeriksaan fisik, verifikasi integritas rantai dingin, dan tindakan disposisi pemusnahan terhadap produk es krim yang mengalami kerusakan permanen / kegagalan suhu beku sebagai berikut:
+                Pada hari ini, bertempat di Gudang Karantina Cold Storage PT. Pesat Maju Baerkah, telah dilakukan pemeriksaan fisik, verifikasi integritas rantai dingin, dan tindakan disposisi pemusnahan terhadap produk es krim yang mengalami kerusakan permanen / kegagalan suhu beku sebagai berikut:
               </p>
 
               {/* Data Produk yang Dimusnahkan */}

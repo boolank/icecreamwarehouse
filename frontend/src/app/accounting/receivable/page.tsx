@@ -704,7 +704,7 @@ export default function AccountsReceivablePage() {
               <div className="flex justify-between items-start border-b-2 border-gray-800 pb-3">
                 <div>
                   <h2 className="font-extrabold text-base tracking-wider text-blue-900">
-                    PT. COLD CHAIN LOGISTICS INDONESIA
+                    PT. PESAT MAJU BAERKAH
                   </h2>
                   <p className="text-[10px] text-gray-600">
                     Kawasan Pergudangan Rantai Dingin BSD Blok C-12, Tangerang

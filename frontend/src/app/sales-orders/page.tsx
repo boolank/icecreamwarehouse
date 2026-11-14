@@ -1354,7 +1354,7 @@ export default function SalesOrdersPage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT FROST FLOW COLD DISTRIBUSI
+                    PT. PESAT MAJU BAERKAH
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Distributor Resmi Es Krim &amp; Pengelolaan Cold Storage Modern
@@ -1481,7 +1481,7 @@ export default function SalesOrdersPage() {
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200 font-mono text-xs space-y-1">
                     <p className="text-slate-600">Bank: <strong className="text-slate-900">BANK CENTRAL ASIA (BCA)</strong></p>
                     <p className="text-slate-600">No. Rekening: <strong className="text-slate-900">872-0918-201</strong></p>
-                    <p className="text-slate-600">Atas Nama: <strong className="text-slate-900">PT FROST FLOW COLD DISTRIBUSI</strong></p>
+                    <p className="text-slate-600">Atas Nama: <strong className="text-slate-900">PT. PESAT MAJU BAERKAH</strong></p>
                   </div>
                   <p className="text-[10px] text-slate-500 italic">
                     * Harap mencantumkan nomor faktur INV/{selectedSoForInvoicePrint.soNumber} pada berita acara transfer bank.
@@ -1520,7 +1520,7 @@ export default function SalesOrdersPage() {
                 <div className="border border-slate-300 rounded p-4 flex flex-col justify-between h-32">
                   <p className="text-[11px] font-bold text-slate-600 uppercase">Bagian Keuangan / Penjualan</p>
                   <p className="text-[10px] text-slate-400">( .................................................. )</p>
-                  <p className="text-[11px] font-bold text-slate-800">PT FROST FLOW COLD DISTRIBUSI</p>
+                  <p className="text-[11px] font-bold text-slate-800">PT. Pesat Maju Baerkah</p>
                 </div>
                 <div className="border border-slate-300 rounded p-4 flex flex-col justify-between h-32">
                   <p className="text-[11px] font-bold text-slate-600 uppercase">Penerima Tagihan / Pelanggan</p>

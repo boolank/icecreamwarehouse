@@ -698,7 +698,7 @@ export default function ExpensesPage() {
               <div className="flex justify-between items-start">
                 <div>
                   <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                    PT. INDO ICECREAM COLD CHAIN LOGISTICS
+                    PT. PESAT MAJU BAERKAH
                   </h2>
                   <p className="text-xs text-slate-600">
                     Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
