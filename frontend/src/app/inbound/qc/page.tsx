@@ -39,8 +39,8 @@ interface InboundQcItem {
 }
 
 export default function InboundQcPage() {
-  const [selectedPo, setSelectedPo] = useState("PO-DIS10114");
-  const [supplierName, setSupplierName] = useState("PT. INDO VAN HOUTEN (Ice Kream Korudo)");
+  const [selectedPo, setSelectedPo] = useState("");
+  const [supplierName, setSupplierName] = useState("-");
   const [truckTemperature, setTruckTemperature] = useState<number>(-21.4);
   const [qcNotes, setQcNotes] = useState("Segel truk pendingin PT Indo Van Houten utuh, suhu kabin reefer -21.4°C prima.");
   const [isProcessed, setIsProcessed] = useState(false);
@@ -55,263 +55,24 @@ export default function InboundQcPage() {
   } | null>(null);
 
   // All 19 Items from PO-DIS10114 synchronized with Price_list.pdf (Total 560 Dus, 27.200 Pcs, DPP Rp 36.747.940)
-  const [items, setItems] = useState<InboundQcItem[]>([
-    {
-      sku: "KRD-BLU-60",
-      name: "Bluberry Ice",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 60,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-BLU-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-A/RAK-01",
-      freezerLocationId: 1,
-    },
-    {
-      sku: "KRD-MEL-60",
-      name: "Little Melon",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 60,
-      unitPriceDus: 59460,
-      batchNumber: "B-KRD-MEL-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-A/RAK-01",
-      freezerLocationId: 1,
-    },
-    {
-      sku: "KRD-PNK-60",
-      name: "Hello Pinky",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 60,
-      unitPriceDus: 59460,
-      batchNumber: "B-KRD-PNK-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-A/RAK-01",
-      freezerLocationId: 1,
-    },
-    {
-      sku: "KRD-MSY-60",
-      name: "Miss You",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 60,
-      unitPriceDus: 59460,
-      batchNumber: "B-KRD-MSY-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-A/RAK-01",
-      freezerLocationId: 1,
-    },
-    {
-      sku: "KRD-CRN-40",
-      name: "Choco Corn",
-      orderedQtyDus: 75,
-      receivedQtyDus: 75,
-      conversionRatio: 40,
-      unitPriceDus: 57658,
-      batchNumber: "B-KRD-CRN-1026",
-      productionDate: "2026-10-26",
-      expiredDate: "2027-10-26",
-      targetFreezerRack: "FRZ-A/RAK-02",
-      freezerLocationId: 2,
-    },
-    {
-      sku: "KRD-GLD-40",
-      name: "Golden Corn",
-      orderedQtyDus: 80,
-      receivedQtyDus: 80,
-      conversionRatio: 40,
-      unitPriceDus: 57658,
-      batchNumber: "B-KRD-GLD-1026",
-      productionDate: "2026-10-26",
-      expiredDate: "2027-10-26",
-      targetFreezerRack: "FRZ-B/RAK-01",
-      freezerLocationId: 3,
-    },
-    {
-      sku: "KRD-DBC-40",
-      name: "Double Crumble Cho",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 40,
-      unitPriceDus: 86487,
-      batchNumber: "B-KRD-DBC-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-B/RAK-02",
-      freezerLocationId: 4,
-    },
-    {
-      sku: "KRD-MIC-24",
-      name: "Microcone",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 24,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-MIC-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-B/RAK-02",
-      freezerLocationId: 4,
-    },
-    {
-      sku: "KRD-MAN-60",
-      name: "Big Mango",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 60,
-      unitPriceDus: 59460,
-      batchNumber: "B-KRD-MAN-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2026-11-20", // FEFO Critical: Kedaluwarsa lebih cepat untuk uji rotasi
-      targetFreezerRack: "FRZ-A/RAK-01",
-      freezerLocationId: 1,
-    },
-    {
-      sku: "KRD-RNF-50",
-      name: "Rainbow Frost",
-      orderedQtyDus: 35,
-      receivedQtyDus: 35,
-      conversionRatio: 50,
-      unitPriceDus: 49550,
-      batchNumber: "B-KRD-RNF-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-FRP-100",
-      name: "Froots Punch",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 100,
-      unitPriceDus: 49550,
-      batchNumber: "B-KRD-FRP-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-TWT-50",
-      name: "Twister Choco",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 50,
-      unitPriceDus: 59460,
-      batchNumber: "B-KRD-TWT-1026",
-      productionDate: "2026-10-25",
-      expiredDate: "2027-10-25",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-SPC-32",
-      name: "Super Cone",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 32,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-SPC-1026",
-      productionDate: "2026-10-26",
-      expiredDate: "2027-10-26",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-CVN-60",
-      name: "Chocolate Vanilla",
-      orderedQtyDus: 30,
-      receivedQtyDus: 30,
-      conversionRatio: 60,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-CVN-1026",
-      productionDate: "2026-10-26",
-      expiredDate: "2027-10-26",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-CHI-50",
-      name: "Chi Chi",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 50,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-CHI-1026",
-      productionDate: "2026-10-26",
-      expiredDate: "2027-10-26",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-CHF-60",
-      name: "Chocolate Fully",
-      orderedQtyDus: 30,
-      receivedQtyDus: 30,
-      conversionRatio: 60,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-CHF-1026",
-      productionDate: "2026-10-26",
-      expiredDate: "2027-10-26",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-SME-24",
-      name: "Soo Me",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 24,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-SME-1026",
-      productionDate: "2026-10-27",
-      expiredDate: "2027-10-27",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-RCK-24",
-      name: "Rockie",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 24,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-RCK-1026",
-      productionDate: "2026-10-27",
-      expiredDate: "2027-10-27",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-    {
-      sku: "KRD-CKS-24",
-      name: "Coklat Susu",
-      orderedQtyDus: 25,
-      receivedQtyDus: 25,
-      conversionRatio: 24,
-      unitPriceDus: 64865,
-      batchNumber: "B-KRD-CKS-1026",
-      productionDate: "2026-10-27",
-      expiredDate: "2027-10-27",
-      targetFreezerRack: "FRZ-C/RAK-01",
-      freezerLocationId: 5,
-    },
-  ]);
+  const [items, setItems] = useState<InboundQcItem[]>([]);
 
   // Periksa status database saat pertama kali halaman dimuat
   useEffect(() => {
     let mounted = true;
     api.inbound.getPurchaseOrders().then((pos) => {
-      if (!mounted || !Array.isArray(pos)) return;
+      if (!mounted) return;
+      if (!Array.isArray(pos) || pos.length === 0) {
+        setPoList([]);
+        setSelectedPo("");
+        setSupplierName("-");
+        setItems([]);
+        setIsProcessed(false);
+        setJournalResult(null);
+        return;
+      }
       setPoList(pos);
-      const targetPo = pos.find((p) => p.po_number === selectedPo || p.poNumber === selectedPo) || pos[0];
+      const targetPo = pos.find((p) => p.status !== "RECEIVED") || pos[0];
       if (targetPo) {
         const poNum = targetPo.poNumber || targetPo.po_number;
         setSelectedPo(poNum);
@@ -319,15 +80,33 @@ export default function InboundQcPage() {
         if (targetPo.status === "RECEIVED") {
           setIsProcessed(true);
           setJournalResult({
-            entryNumber: "JV-202611-0001",
-            totalAmount: Number(targetPo.total_amount || targetPo.totalAmount || 36747940),
+            entryNumber: "JV-INBOUND",
+            totalAmount: Number(targetPo.total_amount || targetPo.totalAmount || 0),
             poNumber: poNum,
             status: "RECEIVED",
-            batchesCreated: targetPo.items?.length || 19,
+            batchesCreated: targetPo.items?.length || 0,
           });
         } else {
           setIsProcessed(false);
           setJournalResult(null);
+        }
+        if (targetPo.items && targetPo.items.length > 0) {
+          const mappedItems: InboundQcItem[] = targetPo.items.map((it: any, idx: number) => ({
+            sku: it.product?.sku || it.sku || `SKU-${idx}`,
+            name: it.product?.name || it.productName || "Produk Es Krim",
+            orderedQtyDus: Number(it.ordered_qty || it.orderedQty || 0),
+            receivedQtyDus: Number(it.ordered_qty || it.orderedQty || 0),
+            conversionRatio: Number(it.product_uom?.conversion_factor || 60),
+            unitPriceDus: Number(it.unit_price || it.unitPrice || 0),
+            batchNumber: `B-${(it.product?.sku || it.sku || "PROD").slice(0, 7)}-${new Date().getMonth() + 1}${new Date().getFullYear().toString().slice(2)}`,
+            productionDate: new Date().toISOString().slice(0, 10),
+            expiredDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().slice(0, 10),
+            targetFreezerRack: `FRZ-A/RAK-0${(idx % 3) + 1}`,
+            freezerLocationId: (idx % 3) + 1,
+          }));
+          setItems(mappedItems);
+        } else {
+          setItems([]);
         }
       }
     }).catch(console.warn);
@@ -344,16 +123,38 @@ export default function InboundQcPage() {
       if (target.status === "RECEIVED") {
         setIsProcessed(true);
         setJournalResult({
-          entryNumber: "JV-202611-0001",
-          totalAmount: Number(target.total_amount || target.totalAmount || 36747940),
+          entryNumber: "JV-INBOUND",
+          totalAmount: Number(target.total_amount || target.totalAmount || 0),
           poNumber: poNumber,
           status: "RECEIVED",
-          batchesCreated: target.items?.length || 19,
+          batchesCreated: target.items?.length || 0,
         });
       } else {
         setIsProcessed(false);
         setJournalResult(null);
       }
+      if (target.items && target.items.length > 0) {
+        const mappedItems: InboundQcItem[] = target.items.map((it: any, idx: number) => ({
+          sku: it.product?.sku || it.sku || `SKU-${idx}`,
+          name: it.product?.name || it.productName || "Produk Es Krim",
+          orderedQtyDus: Number(it.ordered_qty || it.orderedQty || 0),
+          receivedQtyDus: Number(it.ordered_qty || it.orderedQty || 0),
+          conversionRatio: Number(it.product_uom?.conversion_factor || 60),
+          unitPriceDus: Number(it.unit_price || it.unitPrice || 0),
+          batchNumber: `B-${(it.product?.sku || it.sku || "PROD").slice(0, 7)}-${new Date().getMonth() + 1}${new Date().getFullYear().toString().slice(2)}`,
+          productionDate: new Date().toISOString().slice(0, 10),
+          expiredDate: new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().slice(0, 10),
+          targetFreezerRack: `FRZ-A/RAK-0${(idx % 3) + 1}`,
+          freezerLocationId: (idx % 3) + 1,
+        }));
+        setItems(mappedItems);
+      } else {
+        setItems([]);
+      }
+    } else {
+      setSelectedPo("");
+      setSupplierName("-");
+      setItems([]);
     }
   };
 
@@ -594,7 +395,7 @@ export default function InboundQcPage() {
                     );
                   })
                 ) : (
-                  <option value="PO-DIS10114">PO-DIS10114 (PT. INDO VAN HOUTEN - 560 Dus) [SUDAH DITERIMA]</option>
+                  <option value="">-- Belum ada Dokumen PO Masuk --</option>
                 )}
               </select>
             </div>

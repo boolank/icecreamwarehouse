@@ -100,7 +100,7 @@ export default function DasborFinansialPage() {
     findAccountBalance("1110") ||
     (balanceSheet?.assets?.items?.find(
       (i: any) => i.accountCode?.includes("10100") || i.accountCode?.includes("1110")
-    )?.debit ?? 121000000);
+    )?.debit ?? 0);
 
   // Persediaan Es Krim: Akun 1-10400 atau 1130
   const realInventory =
@@ -108,7 +108,7 @@ export default function DasborFinansialPage() {
     findAccountBalance("1130") ||
     (balanceSheet?.assets?.items?.find(
       (i: any) => i.accountCode?.includes("10400") || i.accountCode?.includes("1130")
-    )?.debit ?? 36747940);
+    )?.debit ?? 0);
 
   // Piutang Usaha: Akun 1-10200 atau 1120
   const realAR =
@@ -124,7 +124,7 @@ export default function DasborFinansialPage() {
     findAccountBalance("2101") ||
     (balanceSheet?.liabilities?.items?.find(
       (i: any) => i.accountCode?.includes("10200") || i.accountCode?.includes("2101")
-    )?.credit ?? 36747940);
+    )?.credit ?? 0);
 
   // Pinjaman Modal Awal: Akun 2-10100 atau 2103
   const realLoan =
@@ -132,7 +132,7 @@ export default function DasborFinansialPage() {
     findAccountBalance("2103") ||
     (balanceSheet?.liabilities?.items?.find(
       (i: any) => i.accountCode?.includes("10100") || i.accountCode?.includes("2103")
-    )?.credit ?? 121000000);
+    )?.credit ?? 0);
 
   // Total Aset & Total Kewajiban
   const realTotalAssets =
@@ -407,9 +407,11 @@ export default function DasborFinansialPage() {
           <div className="mt-2 flex items-center gap-1 text-[11px] text-cyan-700 dark:text-cyan-400 font-semibold">
             <PackageCheck className="w-3.5 h-3.5" />
             <span>Akun Persediaan (1-10400)</span>
-            <span className="text-slate-400 font-normal">
-              {isDemoMode ? "" : "• 560 Dus di Rak"}
-            </span>
+            {realInventory > 0 && (
+              <span className="text-slate-400 font-normal">
+                • {formatIDR(realInventory)}
+              </span>
+            )}
           </div>
         </div>
 
@@ -427,7 +429,7 @@ export default function DasborFinansialPage() {
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
             <span>Akun Kas (1-10100):</span>
             <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-              {isDemoMode ? "Arus Kas Kuat" : "Modal Kerja Siap"}
+              {realCash > 0 ? "Modal Kerja Siap" : "Saldo Kas Rp 0"}
             </span>
           </div>
         </div>
@@ -455,7 +457,7 @@ export default function DasborFinansialPage() {
                   {isDemoMode
                     ? `${formatIDR(DEMO_DATA.mtRevenue)} (${DEMO_DATA.mtPct}%)`
                     : `${formatIDR(segmentStats.modernTrade)} (${
-                        totalSoAmount > 0 ? mtPct : 100
+                        totalSoAmount > 0 ? mtPct : 0
                       }%)`}
                 </span>
               </div>
@@ -465,7 +467,7 @@ export default function DasborFinansialPage() {
                   style={{
                     width: isDemoMode
                       ? `${DEMO_DATA.mtPct}%`
-                      : `${totalSoAmount > 0 ? mtPct : 100}%`,
+                      : `${totalSoAmount > 0 ? mtPct : 0}%`,
                   }}
                 />
               </div>
@@ -601,7 +603,9 @@ export default function DasborFinansialPage() {
             <div className="flex justify-between items-center p-2 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300">
               <div>
                 <span className="block font-semibold">Utang Usaha Supplier (2-10200)</span>
-                <span className="text-[10px] text-rose-600 dark:text-rose-400">PT Indo Van Houten (PO Korudo)</span>
+                <span className="text-[10px] text-rose-600 dark:text-rose-400">
+                  {realAP > 0 ? "PT. INDO VAN HOUTEN" : "Tidak ada utang supplier"}
+                </span>
               </div>
               <span className="font-mono font-bold">
                 {isDemoMode ? "Rp 68.500.000" : formatIDR(realAP)}
@@ -612,7 +616,9 @@ export default function DasborFinansialPage() {
             <div className="flex justify-between items-center p-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-300">
               <div>
                 <span className="block font-semibold">Pinjaman Modal Awal (2-10100)</span>
-                <span className="text-[10px] text-indigo-600 dark:text-indigo-400">Penyertaan Modal Kerja Perorangan</span>
+                <span className="text-[10px] text-indigo-600 dark:text-indigo-400">
+                  {realLoan > 0 ? "Penyertaan Modal Kerja" : "Tidak ada pinjaman aktif"}
+                </span>
               </div>
               <span className="font-mono font-bold">
                 {isDemoMode ? "Rp 121.000.000" : formatIDR(realLoan)}
@@ -630,7 +636,11 @@ export default function DasborFinansialPage() {
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Likuiditas kas (Rp 121jt) sangat memadai untuk melunasi utang usaha supplier PO inbound (Rp 36,7jt).
+              {realTotalLiabilities > 0
+                ? realCash >= realTotalLiabilities
+                  ? `Likuiditas kas (${formatIDR(realCash)}) sangat memadai untuk melunasi kewajiban (${formatIDR(realTotalLiabilities)}).`
+                  : `Perhatian: likuiditas kas (${formatIDR(realCash)}) lebih kecil dari total kewajiban (${formatIDR(realTotalLiabilities)}).`
+                : "Tidak ada kewajiban / utang tertunda saat ini."}
             </p>
           </div>
         </div>

@@ -39,36 +39,7 @@ interface DeliveryRecord {
   items?: any[];
 }
 
-const DEMO_DELIVERIES: DeliveryRecord[] = [
-  {
-    id: 1,
-    deliveryNumber: "SJ-202610-001",
-    soNumber: "SO-202610-001",
-    customerName: "Minimarket Sumber Makmur BSD",
-    destination: "Jl. BSD Raya Utama No. 8, Tangerang Selatan",
-    driverName: "Budi Santoso",
-    vehiclePlate: "B 9124 KLD (Truk Reefer 4 Roda)",
-    dispatchTime: "2026-10-31 08:30",
-    truckTemp: -20.4,
-    isTempCompliant: true,
-    status: "TERKIRIM",
-    totalBoxes: 15,
-  },
-  {
-    id: 2,
-    deliveryNumber: "SJ-202610-002",
-    soNumber: "SO-202610-002",
-    customerName: "Toko Grosir Berkah Mandiri",
-    destination: "Kav. Pergudangan Daan Mogot Blok C-2, Jakarta Barat",
-    driverName: "Ahmad Riyadi",
-    vehiclePlate: "B 9481 JKL (Truk Reefer 6 Roda)",
-    dispatchTime: "2026-10-31 10:15",
-    truckTemp: -19.2,
-    isTempCompliant: true,
-    status: "DALAM_PENGIRIMAN",
-    totalBoxes: 28,
-  },
-];
+const DEMO_DELIVERIES: DeliveryRecord[] = [];
 
 export default function DeliveryPage() {
   const [searchTerm, setSearchTerm] = useState("");
@@ -124,14 +95,19 @@ export default function DeliveryPage() {
         });
       }
 
-      // Gabungkan dengan cache lokal jika ada DO yang baru diterbitkan dari picking
+      // Sinkronkan dengan cache lokal
       if (typeof window !== "undefined") {
         try {
-          const cached = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
-          if (Array.isArray(cached) && cached.length > 0) {
-            const existingNumbers = new Set(mapped.map((m) => m.deliveryNumber));
-            const newCached = cached.filter((c: any) => !existingNumbers.has(c.deliveryNumber));
-            mapped = [...mapped, ...newCached];
+          if (mapped.length === 0) {
+            // Jika database server telah di-reset (0 DO), bersihkan cache lama
+            localStorage.removeItem("delivery_orders_cache");
+          } else {
+            const cached = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
+            if (Array.isArray(cached) && cached.length > 0) {
+              const existingNumbers = new Set(mapped.map((m) => m.deliveryNumber));
+              const newCached = cached.filter((c: any) => !existingNumbers.has(c.deliveryNumber));
+              mapped = [...mapped, ...newCached];
+            }
           }
         } catch (cacheErr) {
           console.warn("Local cache read error:", cacheErr);

@@ -81,44 +81,10 @@ const REAL_LOAN_121M: LoanFacility = {
   payments: [],
 };
 
-const DEMO_LOANS: LoanFacility[] = [
-  REAL_LOAN_121M,
-  {
-    id: "loan-1",
-    loanCode: "LOAN-BCA-2025-01",
-    facilityName: "Kredit Modal Kerja (KMK) Operasional Gudang",
-    creditorName: "PT Bank Central Asia Tbk",
-    loanType: "KREDIT_MODAL_KERJA",
-    principalAmount: 250000000,
-    interestRatePct: 8.5,
-    tenorMonths: 24,
-    disbursementDate: "2025-06-15",
-    maturityDate: "2027-06-15",
-    monthlyPrincipal: 10416667,
-    monthlyInterest: 1770833,
-    monthlyTotal: 12187500,
-    remainingPrincipal: 156250000,
-    liabilityAccount: "2201 Utang Bank Jangka Panjang",
-    status: "AKTIF",
-    payments: [
-      {
-        id: "pay-l-1",
-        paymentDate: "2026-10-15",
-        installmentNo: 16,
-        principalAmount: 10416667,
-        interestAmount: 1770833,
-        totalPaid: 12187500,
-        bankAccount: "1103 Bank BCA — Rekening Operasional",
-        referenceNo: "AUTODEBIT-BCA-0016",
-        paidBy: "Autodebit Sistem Bank",
-        notes: "Angsuran ke-16 KMK Operasional.",
-      },
-    ],
-  },
-];
+const DEMO_LOANS: LoanFacility[] = [];
 
 export default function ExternalLoansPage() {
-  const [loans, setLoans] = useState<LoanFacility[]>([REAL_LOAN_121M]);
+  const [loans, setLoans] = useState<LoanFacility[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("Semua");
   const [toastMsg, setToastMsg] = useState<string | null>(null);

@@ -45,172 +45,7 @@ interface PurchaseOrderData {
   notes?: string;
 }
 
-const INITIAL_POS: PurchaseOrderData[] = [
-  {
-    id: "po-ivh-01",
-    poNumber: "PO-DIS10114",
-    supplierName: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
-    orderDate: "2026-10-29",
-    expectedDate: "2026-10-29",
-    status: "DRAFT",
-    totalAmount: 40790214,
-    items: [
-      {
-        sku: "KRD-BLU-60",
-        productName: "Bluberry Ice",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "KRD-MEL-60",
-        productName: "Little Melon",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 59460,
-        totalPrice: 1486500,
-      },
-      {
-        sku: "KRD-PNK-60",
-        productName: "Hello Pinky",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 59460,
-        totalPrice: 1486500,
-      },
-      {
-        sku: "KRD-MSY-60",
-        productName: "Miss You",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 59460,
-        totalPrice: 1486500,
-      },
-      {
-        sku: "KRD-CRN-40",
-        productName: "Choco Corn",
-        uom: "DUS (40 Pcs)",
-        orderedQty: 75,
-        unitPrice: 57658,
-        totalPrice: 4324350,
-      },
-      {
-        sku: "KRD-GLD-40",
-        productName: "Golden Corn",
-        uom: "DUS (40 Pcs)",
-        orderedQty: 80,
-        unitPrice: 57658,
-        totalPrice: 4612640,
-      },
-      {
-        sku: "KRD-DBC-40",
-        productName: "Double Crumble Cho",
-        uom: "DUS (40 Pcs)",
-        orderedQty: 25,
-        unitPrice: 86487,
-        totalPrice: 2162175,
-      },
-      {
-        sku: "KRD-MIC-24",
-        productName: "Microcone",
-        uom: "DUS (24 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "KRD-MAN-60",
-        productName: "Big Mango",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 59460,
-        totalPrice: 1486500,
-      },
-      {
-        sku: "KRD-RNF-50",
-        productName: "Rainbow Frost",
-        uom: "DUS (50 Pcs)",
-        orderedQty: 35,
-        unitPrice: 49550,
-        totalPrice: 1734250,
-      },
-      {
-        sku: "KRD-FRP-100",
-        productName: "Froots Punch",
-        uom: "DUS (100 Pcs)",
-        orderedQty: 25,
-        unitPrice: 49550,
-        totalPrice: 1238750,
-      },
-      {
-        sku: "KRD-CHM-60",
-        productName: "Chocolate Milk",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 59460,
-        totalPrice: 1486500,
-      },
-      {
-        sku: "KRD-MNG-60",
-        productName: "Mung Mung",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "KRD-CVN-60",
-        productName: "Chocolate Vanilla",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 30,
-        unitPrice: 64865,
-        totalPrice: 1945950,
-      },
-      {
-        sku: "KRD-CHI-50",
-        productName: "Chi Chi",
-        uom: "DUS (50 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "KRD-CHF-60",
-        productName: "Chocolate Fully",
-        uom: "DUS (60 Pcs)",
-        orderedQty: 30,
-        unitPrice: 64865,
-        totalPrice: 1945950,
-      },
-      {
-        sku: "KRD-SME-24",
-        productName: "Soo Me",
-        uom: "DUS (24 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "KRD-RCK-24",
-        productName: "Rockie",
-        uom: "DUS (24 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-      {
-        sku: "KRD-CKS-24",
-        productName: "Coklat Susu",
-        uom: "DUS (24 Pcs)",
-        orderedQty: 25,
-        unitPrice: 64865,
-        totalPrice: 1621625,
-      },
-    ],
-    notes: "Total 560 Dus es krim Korudo. DPP: Rp 36.747.940 + PPN 11%: Rp 4.042.274. Syarat: Tunai / COD 0 Hari.",
-  },
-];
+const INITIAL_POS: PurchaseOrderData[] = [];
 
 export default function PurchaseOrdersPage() {
   const [poList, setPoList] = useState<PurchaseOrderData[]>(INITIAL_POS);
@@ -229,7 +64,11 @@ export default function PurchaseOrdersPage() {
     api.inbound
       .getPurchaseOrders()
       .then((data) => {
-        if (!mounted || !Array.isArray(data) || data.length === 0) return;
+        if (!mounted) return;
+        if (!Array.isArray(data) || data.length === 0) {
+          setPoList([]);
+          return;
+        }
         const mapped: PurchaseOrderData[] = data.map((dbPo: any) => {
           const items: PoItem[] = (dbPo.items || []).map((it: any) => ({
             sku: it.product?.sku || it.sku || "KRD-SKU",

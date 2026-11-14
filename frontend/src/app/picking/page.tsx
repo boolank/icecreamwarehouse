@@ -56,70 +56,7 @@ interface PickingListRecord {
   items: PickingItem[];
 }
 
-const DEMO_PICKING_LISTS: PickingListRecord[] = [
-  {
-    id: 1,
-    plNumber: "PL-202610-001",
-    soNumber: "SO-202610-001",
-    customerName: "Minimarket Sumber Makmur BSD",
-    customerCategory: "General Trade / Minimarket",
-    date: "2026-10-31 09:30",
-    status: "DIPROSES",
-    pickerName: "Budi Santoso",
-    totalItems: 3,
-    pickedItems: 2,
-    items: [
-      {
-        id: 101,
-        productCode: "MIA-DUR-60",
-        productName: "King Durian 60 (Miami)",
-        batchNumber: "B-IVH-DUR-1026",
-        expiryDate: "2026-11-20",
-        daysToExpiry: 16,
-        locationCode: "FRZ-A / RAK-03 / A-01",
-        requestedQty: 10,
-        uomName: "DUS (60 Pcs)",
-        baseQtyPcs: 600,
-        pickedQty: 10,
-        isPicked: true,
-        unitCost: 59460,
-        sellingPrice: 110000,
-      },
-      {
-        id: 102,
-        productCode: "MIA-BLU-60",
-        productName: "Blueberry Ice 60/114 (Miami)",
-        batchNumber: "B-IVH-BLU-1026",
-        expiryDate: "2027-10-25",
-        daysToExpiry: 355,
-        locationCode: "FRZ-A / RAK-01 / A-01",
-        requestedQty: 8,
-        uomName: "DUS (60 Pcs)",
-        baseQtyPcs: 480,
-        pickedQty: 8,
-        isPicked: true,
-        unitCost: 64865,
-        sellingPrice: 110000,
-      },
-      {
-        id: 103,
-        productCode: "MIA-CRN-40",
-        productName: "Choco Corn 40/140 (Miami)",
-        batchNumber: "B-IVH-CRN-1026",
-        expiryDate: "2027-10-26",
-        daysToExpiry: 356,
-        locationCode: "FRZ-A / RAK-02 / B-01",
-        requestedQty: 5,
-        uomName: "DUS (40 Pcs)",
-        baseQtyPcs: 200,
-        pickedQty: 0,
-        isPicked: false,
-        unitCost: 57658,
-        sellingPrice: 110000,
-      },
-    ],
-  },
-];
+const DEMO_PICKING_LISTS: PickingListRecord[] = [];
 
 export default function PickingListPage() {
   const [activeTab, setActiveTab] = useState<string>("ALL");
@@ -176,9 +113,14 @@ export default function PickingListPage() {
         }));
         setPickingLists(mapped);
         setSelectedPL(mapped[0]);
+      } else {
+        setPickingLists([]);
+        setSelectedPL(null);
       }
     } catch (e) {
       console.warn("Gagal memuat picking lists dari server:", e);
+      setPickingLists([]);
+      setSelectedPL(null);
     }
   };
 
