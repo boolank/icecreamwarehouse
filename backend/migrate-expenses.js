@@ -50,7 +50,9 @@ async function run() {
       created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       created_by              INT,
       updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_by              INT
+      updated_by              INT,
+      deleted_at              TIMESTAMP,
+      deleted_by              INT
     );
   `);
   console.log('Table expense_categories checked/created.');
@@ -76,7 +78,9 @@ async function run() {
       created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
       created_by              INT,
       updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-      updated_by              INT
+      updated_by              INT,
+      deleted_at              TIMESTAMP,
+      deleted_by              INT
     );
   `);
   console.log('Table operational_expenses checked/created.');

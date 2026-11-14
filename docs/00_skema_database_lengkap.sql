@@ -1081,7 +1081,9 @@ CREATE TABLE IF NOT EXISTS expense_categories (
     created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     created_by              INT REFERENCES users(id) ON DELETE SET NULL,
     updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_by              INT REFERENCES users(id) ON DELETE SET NULL
+    updated_by              INT REFERENCES users(id) ON DELETE SET NULL,
+    deleted_at              TIMESTAMP,
+    deleted_by              INT REFERENCES users(id) ON DELETE SET NULL
 );
 
 -- ============================================================================
@@ -1107,7 +1109,9 @@ CREATE TABLE IF NOT EXISTS operational_expenses (
     created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     created_by              INT REFERENCES users(id) ON DELETE SET NULL,
     updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_by              INT REFERENCES users(id) ON DELETE SET NULL
+    updated_by              INT REFERENCES users(id) ON DELETE SET NULL,
+    deleted_at              TIMESTAMP,
+    deleted_by              INT REFERENCES users(id) ON DELETE SET NULL
 );
 
 -- ============================================================================
