@@ -42,9 +42,20 @@ interface ExpenseCategoryItem {
   };
 }
 
+const DEFAULT_EXPENSE_COAS = [
+  { account_code: "6-10100", account_name: "Beban Listrik Cold Storage", account_type: "EXPENSE" },
+  { account_code: "6-10200", account_name: "Beban Gaji Karyawan", account_type: "EXPENSE" },
+  { account_code: "6-10300", account_name: "Beban Transportasi & Bahan Bakar", account_type: "EXPENSE" },
+  { account_code: "6-10400", account_name: "Beban Pemeliharaan & Servis Freezer", account_type: "EXPENSE" },
+  { account_code: "6-10500", account_name: "Beban Kerusakan / Spoilage Barang", account_type: "EXPENSE" },
+  { account_code: "6-10600", account_name: "Beban Perlengkapan & Dry Ice Pengiriman", account_type: "EXPENSE" },
+  { account_code: "6-10700", account_name: "Beban Tol, Parkir & Retribusi Delivery", account_type: "EXPENSE" },
+  { account_code: "6-10800", account_name: "Beban Operasional Kantor & Konsumsi", account_type: "EXPENSE" },
+];
+
 export default function MasterExpensesPage() {
   const [categories, setCategories] = useState<ExpenseCategoryItem[]>([]);
-  const [coaList, setCoaList] = useState<any[]>([]);
+  const [coaList, setCoaList] = useState<any[]>(DEFAULT_EXPENSE_COAS);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string>("ALL");
@@ -71,16 +82,30 @@ export default function MasterExpensesPage() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [cats, coas] = await Promise.all([
+      const [cats, expAccounts] = await Promise.all([
         api.accounting.getExpenseCategories(),
-        api.accounting.getCoa("flat"),
+        api.accounting.getExpenseAccounts(),
       ]);
       setCategories(cats || []);
-      // Filter hanya akun bertipe EXPENSE
-      const expenseCoas = (coas || []).filter((c: any) => c.account_type === "EXPENSE" || c.account_code?.startsWith("6"));
-      setCoaList(expenseCoas);
+
+      if (Array.isArray(expAccounts) && expAccounts.length > 0) {
+        setCoaList(expAccounts.filter((c: any) => !c.is_header));
+      } else {
+        const coas = await api.accounting.getCoa("flat");
+        const list = Array.isArray(coas) ? coas : (coas?.data || []);
+        const expenseCoas = list.filter(
+          (c: any) =>
+            !c.is_header && (c.account_type === "EXPENSE" || c.account_code?.startsWith("6"))
+        );
+        if (expenseCoas.length > 0) {
+          setCoaList(expenseCoas);
+        } else {
+          setCoaList(DEFAULT_EXPENSE_COAS);
+        }
+      }
     } catch (err) {
       console.error("Gagal memuat master expense:", err);
+      setCoaList(DEFAULT_EXPENSE_COAS);
     } finally {
       setLoading(false);
     }

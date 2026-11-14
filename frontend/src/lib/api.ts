@@ -416,6 +416,14 @@ export const api = {
       }
     },
     // Master Pos Biaya / Kategori Pengeluaran
+    getExpenseAccounts: async () => {
+      try {
+        const res = await apiClient.get("/accounting/expense-accounts");
+        return res.data?.data || res.data || [];
+      } catch (e) {
+        return [];
+      }
+    },
     getExpenseCategories: async () => {
       try {
         const res = await apiClient.get("/accounting/expense-categories");

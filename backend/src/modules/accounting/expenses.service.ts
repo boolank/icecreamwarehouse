@@ -20,8 +20,15 @@ export class ExpensesService {
   ) {}
 
   // ==========================================
-  // 1. MASTER DATA EXPENSE CATEGORIES
+  // 1. MASTER DATA EXPENSE CATEGORIES & COA
   // ==========================================
+
+  async getExpenseAccounts() {
+    return this.coaRepo.find({
+      where: { account_type: 'EXPENSE', is_deleted: false, is_header: false },
+      order: { account_code: 'ASC' },
+    });
+  }
 
   async findAllCategories() {
     return this.categoryRepo.find({

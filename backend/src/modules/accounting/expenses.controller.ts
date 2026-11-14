@@ -21,6 +21,11 @@ export class ExpensesController {
   // ----------------------------------------------------
   // KATEGORI PENGELUARAN (MASTER DATA EXPENSE)
   // ----------------------------------------------------
+  @Get('expense-accounts')
+  async getExpenseAccounts() {
+    return this.expensesService.getExpenseAccounts();
+  }
+
   @Get('expense-categories')
   async getAllCategories() {
     return this.expensesService.findAllCategories();
