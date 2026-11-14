@@ -53,24 +53,7 @@ interface PayableInvoice {
   payments: PaymentRecord[];
 }
 
-const INITIAL_PAYABLES: PayableInvoice[] = [
-  {
-    id: "ap-ivh",
-    invoiceNo: "JR-2610/K011",
-    poNumber: "PO-DIS10114",
-    supplierName: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
-    supplierCategory: "Pabrik Es Krim",
-    invoiceDate: "2026-10-29",
-    dueDate: "2026-10-29",
-    termDays: 0,
-    daysRemaining: 0,
-    totalAmount: 40790214,
-    paidAmount: 0,
-    balanceDue: 40790214,
-    status: "MENDEKATI_JATUH_TEMPO",
-    payments: [],
-  },
-];
+const INITIAL_PAYABLES: PayableInvoice[] = [];
 
 export default function AccountsPayablePage() {
   const [payables, setPayables] = useState<PayableInvoice[]>(INITIAL_PAYABLES);
