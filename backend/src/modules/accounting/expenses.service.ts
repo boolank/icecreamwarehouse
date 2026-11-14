@@ -1,0 +1,294 @@
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, DataSource, Between } from 'typeorm';
+import { ExpenseCategory } from './entities/expense-category.entity';
+import { OperationalExpense } from './entities/operational-expense.entity';
+import { ChartOfAccount } from './entities/chart-of-account.entity';
+import { JournalEngineService } from './journal-engine.service';
+
+@Injectable()
+export class ExpensesService {
+  constructor(
+    @InjectRepository(ExpenseCategory)
+    private readonly categoryRepo: Repository<ExpenseCategory>,
+    @InjectRepository(OperationalExpense)
+    private readonly expenseRepo: Repository<OperationalExpense>,
+    @InjectRepository(ChartOfAccount)
+    private readonly coaRepo: Repository<ChartOfAccount>,
+    private readonly journalEngine: JournalEngineService,
+    private readonly dataSource: DataSource
+  ) {}
+
+  // ==========================================
+  // 1. MASTER DATA EXPENSE CATEGORIES
+  // ==========================================
+
+  async findAllCategories() {
+    return this.categoryRepo.find({
+      where: { is_deleted: false },
+      relations: ['account'],
+      order: { category_group: 'ASC', name: 'ASC' },
+    });
+  }
+
+  async findOneCategory(id: number) {
+    const cat = await this.categoryRepo.findOne({
+      where: { id, is_deleted: false },
+      relations: ['account'],
+    });
+    if (!cat) {
+      throw new NotFoundException(`Kategori pengeluaran ID ${id} tidak ditemukan.`);
+    }
+    return cat;
+  }
+
+  async createCategory(
+    data: {
+      code: string;
+      name: string;
+      category_group: string;
+      account_code: string;
+      default_payment_method?: 'CASH' | 'BANK';
+      requires_vehicle?: boolean;
+      requires_freezer?: boolean;
+      description?: string;
+    },
+    userId?: number
+  ) {
+    const acc = await this.coaRepo.findOne({
+      where: { account_code: data.account_code, is_deleted: false },
+    });
+    if (!acc) {
+      throw new BadRequestException(`Akun COA '${data.account_code}' tidak ditemukan.`);
+    }
+
+    const existing = await this.categoryRepo.findOne({
+      where: { code: data.code, is_deleted: false },
+    });
+    if (existing) {
+      throw new BadRequestException(`Kode kategori '${data.code}' sudah terdaftar.`);
+    }
+
+    const cat = this.categoryRepo.create({
+      ...data,
+      account_id: acc.id,
+      created_by: userId || 1,
+      updated_by: userId || 1,
+    });
+    return this.categoryRepo.save(cat);
+  }
+
+  async updateCategory(
+    id: number,
+    data: Partial<{
+      name: string;
+      category_group: string;
+      account_code: string;
+      default_payment_method: 'CASH' | 'BANK';
+      requires_vehicle: boolean;
+      requires_freezer: boolean;
+      is_active: boolean;
+      description: string;
+    }>,
+    userId?: number
+  ) {
+    const cat = await this.findOneCategory(id);
+
+    if (data.account_code && data.account_code !== cat.account_code) {
+      const acc = await this.coaRepo.findOne({
+        where: { account_code: data.account_code, is_deleted: false },
+      });
+      if (!acc) {
+        throw new BadRequestException(`Akun COA '${data.account_code}' tidak ditemukan.`);
+      }
+      cat.account_id = acc.id;
+      cat.account_code = data.account_code;
+    }
+
+    Object.assign(cat, data);
+    cat.updated_by = userId || 1;
+    return this.categoryRepo.save(cat);
+  }
+
+  async deleteCategory(id: number, userId?: number) {
+    const cat = await this.findOneCategory(id);
+    cat.is_deleted = true;
+    cat.updated_by = userId || 1;
+    return this.categoryRepo.save(cat);
+  }
+
+  // ==========================================
+  // 2. OPERATIONAL EXPENSES (TRANSAKSI KAS KELUAR)
+  // ==========================================
+
+  private async generateExpenseNumber(): Promise<string> {
+    const now = new Date();
+    const yearMonth = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const prefix = `BKK-${yearMonth}-`;
+
+    const last = await this.expenseRepo
+      .createQueryBuilder('e')
+      .where('e.expense_number LIKE :prefix', { prefix: `${prefix}%` })
+      .orderBy('e.id', 'DESC')
+      .getOne();
+
+    let seq = 1;
+    if (last) {
+      const parts = last.expense_number.split('-');
+      if (parts.length === 3) {
+        seq = parseInt(parts[2], 10) + 1;
+      }
+    }
+    return `${prefix}${String(seq).padStart(4, '0')}`;
+  }
+
+  async findAllExpenses(params?: {
+    startDate?: string;
+    endDate?: string;
+    categoryId?: number;
+    paymentMethod?: string;
+  }) {
+    let qb = this.expenseRepo
+      .createQueryBuilder('e')
+      .leftJoinAndSelect('e.category', 'cat')
+      .leftJoinAndSelect('cat.account', 'acc')
+      .leftJoinAndSelect('e.freezer_location', 'frz')
+      .leftJoinAndSelect('e.journal_entry', 'je')
+      .where('e.is_deleted = FALSE')
+      .orderBy('e.expense_date', 'DESC')
+      .addOrderBy('e.id', 'DESC');
+
+    if (params?.startDate && params?.endDate) {
+      qb = qb.andWhere('e.expense_date BETWEEN :start AND :end', {
+        start: params.startDate,
+        end: params.endDate,
+      });
+    }
+
+    if (params?.categoryId) {
+      qb = qb.andWhere('e.category_id = :catId', { catId: params.categoryId });
+    }
+
+    if (params?.paymentMethod) {
+      qb = qb.andWhere('e.payment_method = :pm', { pm: params.paymentMethod });
+    }
+
+    return qb.getMany();
+  }
+
+  async createExpense(
+    data: {
+      expenseDate?: string;
+      categoryId: number;
+      amount: number;
+      paymentMethod: 'CASH' | 'BANK';
+      cashBankAccountCode?: string;
+      payee: string;
+      vehicleNumber?: string;
+      freezerLocationId?: number;
+      referenceNo?: string;
+      notes?: string;
+    },
+    userId?: number
+  ) {
+    if (!data.amount || Number(data.amount) <= 0) {
+      throw new BadRequestException('Jumlah pengeluaran harus lebih besar dari 0.');
+    }
+
+    const category = await this.findOneCategory(data.categoryId);
+    if (!category.is_active) {
+      throw new BadRequestException(`Kategori biaya '${category.name}' berstatus non-aktif.`);
+    }
+
+    const expenseNumber = await this.generateExpenseNumber();
+    const expenseDate = data.expenseDate || new Date().toISOString().split('T')[0];
+    const cashBankCode = data.cashBankAccountCode || (data.paymentMethod === 'CASH' ? '1-10100' : '1-10200');
+
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+
+    try {
+      // 1. Buat Jurnal Umum Otomatis (Debit Beban, Kredit Kas/Bank)
+      const journal = await this.journalEngine.createExpenseJournal({
+        expenseNumber,
+        expenseDate,
+        expenseCategoryName: category.name,
+        expenseAccountCode: category.account_code,
+        amount: Number(data.amount),
+        paymentMethod: data.paymentMethod,
+        cashBankAccountCode: cashBankCode,
+        payee: data.payee,
+        referenceNo: data.referenceNo,
+        notes: data.notes,
+        userId: userId || 1,
+        queryRunner: runner,
+      });
+
+      // 2. Simpan Bukti Pengeluaran Kas Keluar (BKK)
+      const expense = runner.manager.create(OperationalExpense, {
+        expense_number: expenseNumber,
+        expense_date: expenseDate,
+        category_id: category.id,
+        amount: Number(data.amount),
+        payment_method: data.paymentMethod,
+        cash_bank_account_code: cashBankCode,
+        payee: data.payee,
+        vehicle_number: data.vehicleNumber || null,
+        freezer_location_id: data.freezerLocationId || null,
+        reference_no: data.referenceNo || null,
+        notes: data.notes || null,
+        journal_entry_id: journal.id,
+        status: 'CONFIRMED',
+        created_by: userId || 1,
+        updated_by: userId || 1,
+      });
+
+      const savedExpense = await runner.manager.save(expense);
+      await runner.commitTransaction();
+
+      return {
+        success: true,
+        message: `Pengeluaran ${expenseNumber} senilai Rp ${Number(data.amount).toLocaleString('id-ID')} berhasil dicatat & dibukukan ke jurnal.`,
+        data: savedExpense,
+        journalNumber: journal.entryNumber,
+      };
+    } catch (err) {
+      await runner.rollbackTransaction();
+      throw err;
+    } finally {
+      await runner.release();
+    }
+  }
+
+  async getExpenseSummary() {
+    const all = await this.expenseRepo
+      .createQueryBuilder('e')
+      .leftJoinAndSelect('e.category', 'cat')
+      .where('e.is_deleted = FALSE AND e.status = :status', { status: 'CONFIRMED' })
+      .getMany();
+
+    const totalExpense = all.reduce((sum, e) => sum + Number(e.amount), 0);
+    const coldStorageEnergy = all
+      .filter((e) => e.category?.category_group === 'COLD_CHAIN_ENERGY')
+      .reduce((sum, e) => sum + Number(e.amount), 0);
+    const logisticsFleet = all
+      .filter((e) => e.category?.category_group === 'LOGISTICS_FLEET')
+      .reduce((sum, e) => sum + Number(e.amount), 0);
+    const maintenance = all
+      .filter((e) => e.category?.category_group === 'MAINTENANCE')
+      .reduce((sum, e) => sum + Number(e.amount), 0);
+    const general = all
+      .filter((e) => e.category?.category_group === 'GENERAL' || e.category?.category_group === 'SUPPLIES')
+      .reduce((sum, e) => sum + Number(e.amount), 0);
+
+    return {
+      totalExpense,
+      coldStorageEnergy,
+      logisticsFleet,
+      maintenance,
+      general,
+      totalCount: all.length,
+    };
+  }
+}

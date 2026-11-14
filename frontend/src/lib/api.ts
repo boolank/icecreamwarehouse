@@ -415,6 +415,54 @@ export const api = {
         return null;
       }
     },
+    // Master Pos Biaya / Kategori Pengeluaran
+    getExpenseCategories: async () => {
+      try {
+        const res = await apiClient.get("/accounting/expense-categories");
+        return res.data?.data || res.data || [];
+      } catch (e) {
+        return [];
+      }
+    },
+    createExpenseCategory: async (data: any) => {
+      const res = await apiClient.post("/accounting/expense-categories", data);
+      return res.data?.data || res.data;
+    },
+    updateExpenseCategory: async (id: number, data: any) => {
+      const res = await apiClient.put(`/accounting/expense-categories/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    deleteExpenseCategory: async (id: number) => {
+      const res = await apiClient.delete(`/accounting/expense-categories/${id}`);
+      return res.data?.data || res.data;
+    },
+
+    // Transaksi Kas Keluar & Pengeluaran Operasional
+    getExpenses: async (params?: {
+      startDate?: string;
+      endDate?: string;
+      categoryId?: number;
+      paymentMethod?: string;
+    }) => {
+      try {
+        const res = await apiClient.get("/accounting/expenses", { params });
+        return res.data?.data || res.data || [];
+      } catch (e) {
+        return [];
+      }
+    },
+    getExpenseSummary: async () => {
+      try {
+        const res = await apiClient.get("/accounting/expenses/summary");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
+    createExpense: async (data: any) => {
+      const res = await apiClient.post("/accounting/expenses", data);
+      return res.data?.data || res.data;
+    },
   },
 };
 

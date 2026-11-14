@@ -3,11 +3,15 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ChartOfAccount } from './entities/chart-of-account.entity';
 import { JournalEntry } from './entities/journal-entry.entity';
 import { JournalLine } from './entities/journal-line.entity';
+import { ExpenseCategory } from './entities/expense-category.entity';
+import { OperationalExpense } from './entities/operational-expense.entity';
 import { CoaService } from './coa.service';
 import { CoaController } from './coa.controller';
 import { JournalEngineService } from './journal-engine.service';
 import { AccountingReportsService } from './reports.service';
 import { AccountingReportsController } from './reports.controller';
+import { ExpensesService } from './expenses.service';
+import { ExpensesController } from './expenses.controller';
 import { InventoryStock } from '../inbound/entities/inventory-stock.entity';
 import { InventoryTransaction } from '../inbound/entities/inventory-transaction.entity';
 import { DataChangeLog } from '../users/entities/data-change-log.entity';
@@ -18,13 +22,15 @@ import { DataChangeLog } from '../users/entities/data-change-log.entity';
       ChartOfAccount,
       JournalEntry,
       JournalLine,
+      ExpenseCategory,
+      OperationalExpense,
       InventoryStock,
       InventoryTransaction,
       DataChangeLog,
     ]),
   ],
-  controllers: [CoaController, AccountingReportsController],
-  providers: [CoaService, JournalEngineService, AccountingReportsService],
-  exports: [CoaService, JournalEngineService, AccountingReportsService],
+  controllers: [CoaController, AccountingReportsController, ExpensesController],
+  providers: [CoaService, JournalEngineService, AccountingReportsService, ExpensesService],
+  exports: [CoaService, JournalEngineService, AccountingReportsService, ExpensesService],
 })
 export class AccountingModule {}

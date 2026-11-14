@@ -483,7 +483,7 @@ export default function AccountsReceivablePage() {
                               journalNumber: "JV-202611-LUNAS",
                               paidAmount: item.totalAmount,
                               paymentDate: item.paidAt ? new Date(item.paidAt).toISOString().split("T")[0] : item.orderDate,
-                              method: item.paymentType === "BANK" ? "Transfer Bank BCA" : "Kas Tunai",
+                              method: (item.paymentType as string) === "BANK" ? "Transfer Bank BCA" : "Kas Tunai",
                               referenceNo: "PAID-VERIFIED",
                             });
                           }}

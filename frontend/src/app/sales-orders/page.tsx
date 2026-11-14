@@ -72,7 +72,7 @@ interface SalesOrderData {
   customerName: string;
   category: "Modern Trade" | "General Trade" | "Horeka" | "Agen / Grosir";
   orderDate: string;
-  status: "DRAFT" | "CONFIRMED" | "PICKING" | "PACKED" | "DELIVERED";
+  status: "DRAFT" | "CONFIRMED" | "PICKING" | "PACKED" | "DELIVERED" | "PAID";
   paymentType: "CASH" | "CREDIT";
   grossAmount: number;
   itemDiscountTotal: number;

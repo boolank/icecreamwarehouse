@@ -32,6 +32,8 @@ import { ProductCustomerPrice } from './modules/pricing/entities/product-custome
 import { ChartOfAccount } from './modules/accounting/entities/chart-of-account.entity';
 import { JournalEntry } from './modules/accounting/entities/journal-entry.entity';
 import { JournalLine } from './modules/accounting/entities/journal-line.entity';
+import { ExpenseCategory } from './modules/accounting/entities/expense-category.entity';
+import { OperationalExpense } from './modules/accounting/entities/operational-expense.entity';
 import { PurchaseOrder } from './modules/inbound/entities/purchase-order.entity';
 import { PurchaseOrderItem } from './modules/inbound/entities/purchase-order-item.entity';
 import { ProductBatch } from './modules/inbound/entities/product-batch.entity';
@@ -82,6 +84,8 @@ import { StockOpnameItem } from './modules/opname/entities/stock-opname-item.ent
           ChartOfAccount,
           JournalEntry,
           JournalLine,
+          ExpenseCategory,
+          OperationalExpense,
           PurchaseOrder,
           PurchaseOrderItem,
           ProductBatch,

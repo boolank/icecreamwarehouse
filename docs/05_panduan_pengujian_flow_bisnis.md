@@ -251,7 +251,9 @@ Buka aplikasi pada peramban web: **`http://localhost:3000/login`**
 | 7 | Picking List FEFO | `/picking` | Prioritas batch $\le 30$ hari & cetak lembar kerja cold room | [x] LULUS |
 | 8 | Pelepasan Pengiriman | `/delivery` | Verifikasi pre-cooling $\le -18^\circ\text{C}$ & cetak Surat Jalan (DO) | [x] LULUS |
 | 9 | Disposisi Spoilage | `/returns/disposition` | Pemusnahan es krim meleleh & cetak Berita Acara (BAP) | [x] LULUS |
-| 10 | Pelaporan Keuangan | `/reports/*` | Keseimbangan Jurnal Umum, Laba Rugi, Neraca, & Mutasi Stok | [x] LULUS |
+| 10 | Master Pos Biaya | `/master-data/expenses` | Standardisasi pos beban cold storage, armada logistik & mapping COA | [x] LULUS |
+| 11 | Beban Ops & Kas Keluar | `/accounting/expenses` | Pencatatan listrik/BBM, cetak Bukti Kas Keluar (BKK) & auto-journal | [x] LULUS |
+| 12 | Pelaporan Keuangan | `/reports/*` | Keseimbangan Jurnal Umum, Laba Rugi, Neraca, & Mutasi Stok | [x] LULUS |
 
 ---
 *Dokumen ini merupakan standar operasional prosedur pengetesan resmi untuk distributor es krim sistem FROST/FLOW.*

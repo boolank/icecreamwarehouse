@@ -1062,5 +1062,54 @@ INSERT INTO customer_categories (category_code, category_name, description, disc
 ('AGEN',   'Agen / Grosir', 'Agen distributor dan grosir wilayah',           5.00);
 
 -- ============================================================================
+-- 7.4. Master Pos Biaya Pengeluaran (Expense Categories)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS expense_categories (
+    id                      SERIAL PRIMARY KEY,
+    code                    VARCHAR(50) UNIQUE NOT NULL,
+    name                    VARCHAR(150) NOT NULL,
+    category_group          VARCHAR(50) NOT NULL, -- 'COLD_CHAIN_ENERGY' | 'LOGISTICS_FLEET' | 'MAINTENANCE' | 'SUPPLIES' | 'GENERAL'
+    account_id              INT REFERENCES chart_of_accounts(id) ON DELETE RESTRICT,
+    account_code            VARCHAR(20) NOT NULL,
+    default_payment_method  VARCHAR(10) DEFAULT 'CASH', -- 'CASH' | 'BANK'
+    requires_vehicle        BOOLEAN DEFAULT FALSE,
+    requires_freezer        BOOLEAN DEFAULT FALSE,
+    is_active               BOOLEAN DEFAULT TRUE,
+    is_deleted              BOOLEAN DEFAULT FALSE,
+    description             TEXT,
+    created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_by              INT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_by              INT REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- ============================================================================
+-- 7.5. Transaksi Kas Keluar & Beban Operasional (Operational Expenses)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS operational_expenses (
+    id                      SERIAL PRIMARY KEY,
+    expense_number          VARCHAR(50) UNIQUE NOT NULL, -- Contoh: BKK-202611-0001
+    expense_date            DATE NOT NULL,
+    category_id             INT REFERENCES expense_categories(id) ON DELETE RESTRICT,
+    amount                  DECIMAL(15,2) NOT NULL CHECK (amount > 0),
+    payment_method          VARCHAR(10) NOT NULL, -- 'CASH' | 'BANK'
+    cash_bank_account_code  VARCHAR(20) NOT NULL, -- '1-10100' | '1-10200'
+    payee                   VARCHAR(150) NOT NULL,
+    vehicle_number          VARCHAR(50),
+    freezer_location_id     INT REFERENCES freezer_locations(id) ON DELETE SET NULL,
+    reference_no            VARCHAR(100),
+    notes                   TEXT,
+    journal_entry_id        INT REFERENCES journal_entries(id) ON DELETE SET NULL,
+    status                  VARCHAR(20) DEFAULT 'CONFIRMED', -- 'CONFIRMED' | 'VOID'
+    is_deleted              BOOLEAN DEFAULT FALSE,
+    created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_by              INT REFERENCES users(id) ON DELETE SET NULL,
+    updated_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_by              INT REFERENCES users(id) ON DELETE SET NULL
+);
+
+-- ============================================================================
 -- AKHIR SKEMA
 -- ============================================================================

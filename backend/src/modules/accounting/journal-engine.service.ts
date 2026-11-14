@@ -570,6 +570,115 @@ export class JournalEngineService {
   }
 
   /**
+   * Otomasi Jurnal Pengeluaran Operasional / Kas Keluar:
+   * Debit: Akun Beban (6xxx) dari kategori beban
+   * Kredit: Akun Kas (1-10100) atau Bank (1-10200)
+   */
+  async createExpenseJournal(params: {
+    expenseNumber: string;
+    expenseDate: string;
+    expenseCategoryName: string;
+    expenseAccountCode: string;
+    amount: number;
+    paymentMethod: "CASH" | "BANK";
+    cashBankAccountCode?: string;
+    payee: string;
+    referenceNo?: string;
+    notes?: string;
+    userId?: number;
+    queryRunner?: QueryRunner;
+  }): Promise<JournalEntry> {
+    const {
+      expenseNumber,
+      expenseDate,
+      expenseCategoryName,
+      expenseAccountCode,
+      amount,
+      paymentMethod,
+      cashBankAccountCode,
+      payee,
+      referenceNo,
+      notes,
+      userId,
+      queryRunner,
+    } = params;
+
+    if (amount <= 0) {
+      throw new BadRequestException("Nominal pengeluaran operasional harus lebih dari nol.");
+    }
+
+    const runner = queryRunner || this.dataSource.createQueryRunner();
+    const isLocalRunner = !queryRunner;
+
+    if (isLocalRunner) {
+      await runner.connect();
+      await runner.startTransaction();
+    }
+
+    try {
+      const entryNumber = await this.generateEntryNumber(runner);
+      const accExpense = await this.getAccountByNumber(expenseAccountCode, runner);
+      const accCashOrBank = await this.getAccountByNumber(
+        cashBankAccountCode || (paymentMethod === "CASH" ? "1-10100" : "1-10200"),
+        runner
+      );
+
+      const journal = runner.manager.create(JournalEntry, {
+        entryNumber,
+        transactionDate: expenseDate || new Date().toISOString().split("T")[0],
+        referenceType: "EXPENSE",
+        referenceId: 0,
+        referenceCode: expenseNumber,
+        description: `Pengeluaran Operasional: ${expenseCategoryName} kpd ${payee}${referenceNo ? ` [Ref: ${referenceNo}]` : ""}${notes ? ` - ${notes}` : ""}`,
+        totalDebit: amount,
+        totalCredit: amount,
+        isPosted: true,
+        createdBy: userId || 1,
+        postedBy: userId || 1,
+        postedAt: new Date(),
+      });
+
+      const savedJournal = await runner.manager.save(journal);
+
+      // Debit Beban Operasional (Beban Bertambah di sisi Debit)
+      const lineDebit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accExpense.id,
+        description: `Beban ${expenseCategoryName} - ${payee}`,
+        debitAmount: amount,
+        creditAmount: 0,
+      });
+
+      // Kredit Kas / Bank (Aset Berkurang di sisi Kredit)
+      const lineCredit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accCashOrBank.id,
+        description: `Pembayaran ${paymentMethod} Pengeluaran ${expenseNumber}`,
+        debitAmount: 0,
+        creditAmount: amount,
+      });
+
+      await runner.manager.save([lineDebit, lineCredit]);
+      savedJournal.lines = [lineDebit, lineCredit];
+
+      if (isLocalRunner) {
+        await runner.commitTransaction();
+      }
+
+      return savedJournal;
+    } catch (err) {
+      if (isLocalRunner) {
+        await runner.rollbackTransaction();
+      }
+      throw err;
+    } finally {
+      if (isLocalRunner) {
+        await runner.release();
+      }
+    }
+  }
+
+  /**
    * Mengambil daftar seluruh jurnal beserta baris akunnya
    */
   async findAllJournals(): Promise<JournalEntry[]> {

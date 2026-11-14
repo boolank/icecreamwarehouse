@@ -33,7 +33,9 @@ import {
   Snowflake,
   UserCheck,
   LogOut,
-  Shield
+  Shield,
+  Wallet,
+  Tags,
 } from "lucide-react";
 
 interface MenuItem {
@@ -63,6 +65,7 @@ const menuGroups: MenuGroup[] = [
       { title: "Kategori & Pelanggan", href: "/master-data/customers", icon: Users },
       { title: "Price List Matrix", href: "/master-data/prices", icon: BadgeDollarSign },
       { title: "Freezer & Rak Gudang", href: "/master-data/freezers", icon: Warehouse },
+      { title: "Master Pos Biaya", href: "/master-data/expenses", icon: Tags },
       { title: "Chart of Accounts/COA", href: "/accounting/coa", icon: BookOpen },
     ],
   },
@@ -98,8 +101,9 @@ const menuGroups: MenuGroup[] = [
     ],
   },
   {
-    groupName: "HUTANG & PIUTANG USAHA",
+    groupName: "HUTANG, PIUTANG & KAS KELUAR",
     items: [
+      { title: "Beban Operasional & Kas Keluar", href: "/accounting/expenses", icon: Wallet },
       { title: "Piutang Usaha Konsumen", href: "/accounting/receivable", icon: CreditCard },
       { title: "Hutang Usaha Supplier", href: "/accounting/payable", icon: Receipt },
       { title: "Pinjaman Eksternal (Loans)", href: "/accounting/loans", icon: Landmark },
