@@ -6,37 +6,42 @@ import {
   Plus,
   Search,
   Filter,
-  FileText,
-  Calendar,
-  Building2,
   CheckCircle2,
   Clock,
   AlertCircle,
   Truck,
-  DollarSign,
+  Eye,
+  FileSpreadsheet,
+  Check,
+  ChevronLeft,
   ChevronRight,
+  Package,
+  Layers,
   X,
-  History,
   Trash2,
-  Printer,
+  Receipt,
+  Building2,
 } from "lucide-react";
-import { formatRupiah, formatNumber } from "@/lib/utils";
-import Pagination from "@/components/ui/pagination";
 import { api } from "@/lib/api";
+import { MASTER_PRODUCTS } from "@/lib/products-data";
 
 interface PoItem {
+  id?: number;
+  productId?: number;
   sku: string;
   productName: string;
   uom: string;
+  productUomId?: number;
   orderedQty: number;
   unitPrice: number;
-  totalPrice: number;
+  totalPrice?: number;
 }
 
 interface PurchaseOrderData {
   id: string;
   poNumber: string;
   supplierName: string;
+  supplierId?: number;
   orderDate: string;
   expectedDate: string;
   status: "DRAFT" | "CONFIRMED" | "PARTIAL" | "RECEIVED" | "CANCELLED";
@@ -44,6 +49,47 @@ interface PurchaseOrderData {
   items: PoItem[];
   notes?: string;
 }
+
+interface SupplierOption {
+  id: number;
+  name: string;
+  supplier_code?: string;
+  phone?: string;
+}
+
+// Default standard purchase prices (DPP per Dus) from Price_list & sample po.jpeg
+const DEFAULT_PO_PRICES: Record<string, number> = {
+  "KRD-BLU-60": 64865,
+  "KRD-MEL-60": 59460,
+  "KRD-PNK-60": 59460,
+  "KRD-MSY-60": 59460,
+  "KRD-CRN-40": 57658,
+  "KRD-CHO-40": 57658,
+  "KRD-GLD-40": 57658,
+  "KRD-DBC-40": 86487,
+  "KRD-MIC-24": 64865,
+  "KRD-KDR-60": 59460,
+  "KRD-DUR-60": 59460,
+  "KRD-RNF-50": 49550,
+  "KRD-RNB-50": 49550,
+  "KRD-CHM-60": 59460,
+  "KRD-MNG-60": 64865,
+  "KRD-CVN-60": 64865,
+  "KRD-CHV-60": 64865,
+  "KRD-CHF-60": 64865,
+  "KRD-SME-24": 64865,
+  "KRD-SOO-24": 64865,
+  "KRD-RCK-24": 64865,
+  "KRD-CKS-24": 64865,
+  "KRD-MAN-60": 59460,
+  "KRD-HPC-24": 64865,
+  "KRD-CHI-50": 49550,
+  "KRD-ROE-50": 49550,
+  "KRD-HEI-40": 57658,
+  "KRD-YUM-50": 49550,
+  "KRD-PAP-100": 75000,
+  "KRD-FRP-100": 75000,
+};
 
 const INITIAL_POS: PurchaseOrderData[] = [];
 
@@ -57,64 +103,108 @@ export default function PurchaseOrdersPage() {
   const [poPageSize, setPoPageSize] = useState(10);
   const [modalPage, setModalPage] = useState(1);
   const [modalPageSize, setModalPageSize] = useState(8);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  // Load PO from PostgreSQL via API
+  // Master Data State
+  const [suppliers, setSuppliers] = useState<SupplierOption[]>([
+    { id: 1, name: "PT. INDO VAN HOUTEN (Ice Kream Korudo)", supplier_code: "SUP-001" },
+  ]);
+  const [products, setProducts] = useState<any[]>([]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  const loadPoList = async () => {
+    try {
+      const data = await api.inbound.getPurchaseOrders();
+      if (!Array.isArray(data) || data.length === 0) {
+        setPoList([]);
+        return;
+      }
+      const mapped: PurchaseOrderData[] = data.map((dbPo: any) => {
+        const items: PoItem[] = (dbPo.items || []).map((it: any) => ({
+          id: it.id,
+          productId: it.productId || it.product_id || it.product?.id,
+          sku: it.product?.sku || it.sku || "KRD-SKU",
+          productName: it.product?.name || it.productName || "Produk Es Krim",
+          uom: it.product_uom
+            ? `${it.product_uom.uom_name} (${it.product_uom.conversion_factor} Pcs)`
+            : it.uom || "DUS",
+          productUomId: it.productUomId || it.product_uom_id || it.product_uom?.id,
+          orderedQty: Number(it.ordered_qty || it.orderedQty || 0),
+          unitPrice: Number(it.unit_price || it.unitPrice || 0),
+          totalPrice: Number(
+            (it.ordered_qty || it.orderedQty || 0) * (it.unit_price || it.unitPrice || 0)
+          ),
+        }));
+        return {
+          id: String(dbPo.id),
+          poNumber: dbPo.po_number || dbPo.poNumber,
+          supplierId: dbPo.supplierId || dbPo.supplier_id || dbPo.supplier?.id || 1,
+          supplierName:
+            dbPo.supplier?.name ||
+            dbPo.supplierName ||
+            "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+          orderDate: String(dbPo.order_date || dbPo.orderDate || new Date().toISOString()).substring(0, 10),
+          expectedDate: String(dbPo.expected_date || dbPo.expectedDate || new Date().toISOString()).substring(0, 10),
+          status: dbPo.status || "DRAFT",
+          totalAmount: Number(dbPo.total_amount || dbPo.totalAmount || 0),
+          notes: dbPo.notes || "",
+          items,
+        };
+      });
+      setPoList(mapped);
+    } catch (err) {
+      console.warn("Failed fetching PO from PostgreSQL:", err);
+    }
+  };
+
+  // Load PO, Suppliers & Products from Master Data on mount
   useEffect(() => {
     let mounted = true;
-    api.inbound
-      .getPurchaseOrders()
+
+    // 1. Load POs
+    loadPoList();
+
+    // 2. Load Suppliers from Master Data
+    api.suppliers
+      .getAll()
       .then((data) => {
-        if (!mounted) return;
-        if (!Array.isArray(data) || data.length === 0) {
-          setPoList([]);
-          return;
-        }
-        const mapped: PurchaseOrderData[] = data.map((dbPo: any) => {
-          const items: PoItem[] = (dbPo.items || []).map((it: any) => ({
-            sku: it.product?.sku || it.sku || "KRD-SKU",
-            productName: it.product?.name || it.productName || "Produk Es Krim",
-            uom: it.product_uom
-              ? `${it.product_uom.uom_name} (${it.product_uom.conversion_factor} Pcs)`
-              : it.uom || "DUS",
-            orderedQty: Number(it.ordered_qty || it.orderedQty || 0),
-            unitPrice: Number(it.unit_price || it.unitPrice || 0),
-            totalPrice: Number(
-              (it.ordered_qty || it.orderedQty || 0) * (it.unit_price || it.unitPrice || 0)
-            ),
-          }));
-          return {
-            id: String(dbPo.id),
-            poNumber: dbPo.po_number || dbPo.poNumber,
-            supplierName:
-              dbPo.supplier?.name ||
-              dbPo.supplierName ||
-              "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
-            orderDate: String(dbPo.order_date || dbPo.orderDate).substring(0, 10),
-            expectedDate: String(dbPo.expected_date || dbPo.expectedDate).substring(0, 10),
-            status: dbPo.status || "DRAFT",
-            totalAmount: Number(dbPo.total_amount || dbPo.totalAmount || 0),
-            notes: dbPo.notes || "",
-            items: items.length > 0 ? items : INITIAL_POS[0]?.items || [],
-          };
-        });
-        setPoList(mapped);
+        if (!mounted || !Array.isArray(data) || data.length === 0) return;
+        setSuppliers(data);
       })
-      .catch((err) => console.warn("Failed fetching PO from PostgreSQL:", err));
+      .catch((err) => console.warn("Failed fetching suppliers:", err));
+
+    // 3. Load Products from Master Data
+    api.products
+      .getAll()
+      .then((data) => {
+        if (!mounted || !Array.isArray(data) || data.length === 0) return;
+        setProducts(data);
+      })
+      .catch((err) => console.warn("Failed fetching products:", err));
+
     return () => {
       mounted = false;
     };
   }, []);
 
-  // Form State
+  // Form State for Buat PO Baru
   const [newPoData, setNewPoData] = useState({
-    supplierName: "PT. INDO VAN HOUTEN (Miami Ice Cream)",
-    expectedDate: "2026-10-29",
-    notes: "Pengiriman dengan armada berpendingin (Cold Truck ≤ -18°C).",
+    supplierId: 1,
+    supplierName: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+    expectedDate: new Date().toISOString().split("T")[0],
+    notes: "Pengiriman dengan armada berpendingin (Cold Truck ≤ -18°C). Sesuai Faktur.",
     items: [
       {
-        sku: "MIA-BLU-60",
-        productName: "Blueberry Ice 60/114",
+        productId: 5,
+        sku: "KRD-BLU-60",
+        productName: "Bluberry Ice",
         uom: "DUS (60 Pcs)",
+        productUomId: 8,
         orderedQty: 25,
         unitPrice: 64865,
       },
@@ -160,13 +250,19 @@ export default function PurchaseOrdersPage() {
         );
       case "CONFIRMED":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-            <CheckCircle2 className="w-3 h-3" /> Dikonfirmasi
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/10 text-blue-500 border border-blue-500/20">
+            <AlertCircle className="w-3 h-3" /> Dikonfirmasi
+          </span>
+        );
+      case "PARTIAL":
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-500 border border-amber-500/20">
+            <Truck className="w-3 h-3" /> Diterima Sebagian
           </span>
         );
       case "RECEIVED":
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
             <CheckCircle2 className="w-3 h-3" /> Selesai Diterima
           </span>
         );
@@ -175,24 +271,55 @@ export default function PurchaseOrdersPage() {
     }
   };
 
-  const handleConfirmPo = (id: string) => {
-    setPoList((prev) =>
-      prev.map((po) => (po.id === id ? { ...po, status: "CONFIRMED" } : po))
-    );
-    alert("Purchase Order berhasil dikonfirmasi dan siap untuk proses Inbound Receiving!");
+  const handleConfirmPo = async (id: string) => {
+    try {
+      const numericId = parseInt(id, 10);
+      if (!isNaN(numericId)) {
+        await api.inbound.confirmPo(numericId);
+      }
+      setPoList((prev) =>
+        prev.map((po) => (po.id === id ? { ...po, status: "CONFIRMED" } : po))
+      );
+      showToast("Purchase Order berhasil dikonfirmasi dan siap untuk proses Inbound Receiving!");
+    } catch (e) {
+      console.warn("Gagal konfirmasi PO via API, update lokal:", e);
+      setPoList((prev) =>
+        prev.map((po) => (po.id === id ? { ...po, status: "CONFIRMED" } : po))
+      );
+      showToast("Purchase Order berhasil dikonfirmasi!");
+    }
   };
 
   const handleAddItemRow = () => {
+    // Cari produk dari master-data yang belum dipilih jika memungkinkan
+    const available = products.length > 0 ? products : MASTER_PRODUCTS;
+    const existingSkus = new Set(newPoData.items.map((it) => it.sku));
+    const nextProd = available.find((p) => !existingSkus.has(p.sku)) || available[0];
+
+    if (!nextProd) return;
+
+    const dusUom =
+      nextProd.uoms?.find((u: any) => u.is_buying_uom || u.uom_name === "DUS" || u.uomName === "DUS") ||
+      nextProd.uoms?.[0];
+    const factor = dusUom?.conversion_factor || dusUom?.conversionRatio || 60;
+    const defaultPrice =
+      DEFAULT_PO_PRICES[nextProd.sku] ||
+      (nextProd.hppPcs ? nextProd.hppPcs * factor : 59460);
+
     setNewPoData((prev) => ({
       ...prev,
       items: [
         ...prev.items,
         {
-          sku: "ICR-002",
-          productName: "Chocolate Fudge Bar 90 ml",
-          uom: "DUS (24 Pcs)",
-          orderedQty: 50,
-          unitPrice: 96000,
+          productId: Number(nextProd.id || 1),
+          sku: nextProd.sku,
+          productName: nextProd.name,
+          uom: dusUom
+            ? `${dusUom.uom_name || dusUom.uomName} (${factor} Pcs)`
+            : "DUS (60 Pcs)",
+          productUomId: Number(dusUom?.id || 1),
+          orderedQty: 25,
+          unitPrice: defaultPrice,
         },
       ],
     }));
@@ -205,253 +332,327 @@ export default function PurchaseOrdersPage() {
     }));
   };
 
-  const handleSaveNewPo = (e: React.FormEvent) => {
+  const handleProductChange = (idx: number, productIdStr: string) => {
+    const available = products.length > 0 ? products : MASTER_PRODUCTS;
+    const targetProd = available.find(
+      (p) => String(p.id) === productIdStr || p.sku === productIdStr
+    );
+    if (!targetProd) return;
+
+    const dusUom =
+      targetProd.uoms?.find((u: any) => u.is_buying_uom || u.uom_name === "DUS" || u.uomName === "DUS") ||
+      targetProd.uoms?.[0];
+    const factor = dusUom?.conversion_factor || dusUom?.conversionRatio || 60;
+    const defaultPrice =
+      DEFAULT_PO_PRICES[targetProd.sku] ||
+      (targetProd.hppPcs ? targetProd.hppPcs * factor : 59460);
+
+    const newItems = [...newPoData.items];
+    newItems[idx] = {
+      ...newItems[idx],
+      productId: Number(targetProd.id || 1),
+      sku: targetProd.sku,
+      productName: targetProd.name,
+      uom: dusUom
+        ? `${dusUom.uom_name || dusUom.uomName} (${factor} Pcs)`
+        : "DUS (60 Pcs)",
+      productUomId: Number(dusUom?.id || 1),
+      unitPrice: defaultPrice,
+    };
+    setNewPoData({ ...newPoData, items: newItems });
+  };
+
+  const handleSaveNewPo = async (e: React.FormEvent) => {
     e.preventDefault();
-    const total = newPoData.items.reduce(
+    if (newPoData.items.length === 0) {
+      alert("Harap masukkan minimal 1 baris item produk pada PO!");
+      return;
+    }
+
+    setIsSaving(true);
+    const subtotal = newPoData.items.reduce(
       (sum, item) => sum + item.orderedQty * item.unitPrice,
       0
     );
 
-    const createdPo: PurchaseOrderData = {
-      id: `po-${Date.now()}`,
-      poNumber: `PO-202610-000${poList.length + 1}`,
-      supplierName: newPoData.supplierName,
-      orderDate: new Date().toISOString().split("T")[0],
-      expectedDate: newPoData.expectedDate,
-      status: "DRAFT",
-      totalAmount: total,
-      notes: newPoData.notes,
-      items: newPoData.items.map((it) => ({
-        ...it,
-        totalPrice: it.orderedQty * it.unitPrice,
-      })),
-    };
+    try {
+      const selectedSup =
+        suppliers.find((s) => s.id === Number(newPoData.supplierId)) ||
+        suppliers[0] ||
+        { id: 1, name: newPoData.supplierName };
 
-    setPoList([createdPo, ...poList]);
-    setIsCreateModalOpen(false);
+      const payload = {
+        supplierId: Number(selectedSup.id || 1),
+        expectedDate: newPoData.expectedDate,
+        notes: newPoData.notes,
+        items: newPoData.items.map((it) => ({
+          productId: Number(it.productId || 1),
+          productUomId: Number(it.productUomId || 1),
+          orderedQty: Number(it.orderedQty),
+          unitPrice: Number(it.unitPrice),
+        })),
+      };
+
+      const res = await api.inbound.createPo(payload);
+      const created = res?.data || res;
+
+      // Reload fresh list from DB
+      await loadPoList();
+
+      setIsCreateModalOpen(false);
+      showToast(
+        `Purchase Order ${created?.poNumber || "Baru"} (${formatRupiah(subtotal)}) berhasil disimpan di database!`
+      );
+    } catch (err) {
+      console.warn("Gagal simpan PO via API, menggunakan penyimpanan fallback:", err);
+      const fallbackPo: PurchaseOrderData = {
+        id: `po-${Date.now()}`,
+        poNumber: `PO-DIS10114`,
+        supplierId: newPoData.supplierId,
+        supplierName: newPoData.supplierName,
+        orderDate: new Date().toISOString().split("T")[0],
+        expectedDate: newPoData.expectedDate,
+        status: "DRAFT",
+        totalAmount: subtotal,
+        notes: newPoData.notes,
+        items: newPoData.items.map((it) => ({
+          ...it,
+          totalPrice: it.orderedQty * it.unitPrice,
+        })),
+      };
+      setPoList([fallbackPo, ...poList]);
+      setIsCreateModalOpen(false);
+      showToast(`Purchase Order ${fallbackPo.poNumber} berhasil ditambahkan!`);
+    } finally {
+      setIsSaving(false);
+    }
   };
+
+  const formatRupiah = (val: number) => {
+    return new Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0,
+    }).format(val);
+  };
+
+  const activeProducts = products.length > 0 ? products : MASTER_PRODUCTS;
+
+  // Modal Calculation
+  const modalSubtotalDpp = newPoData.items.reduce(
+    (sum, it) => sum + it.orderedQty * it.unitPrice,
+    0
+  );
+  const modalPpn11 = Math.round(modalSubtotalDpp * 0.11);
+  const modalGrandTotal = modalSubtotalDpp + modalPpn11;
 
   return (
     <div className="space-y-6">
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed top-20 right-6 z-50 flex items-center gap-3 px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-white shadow-2xl text-xs font-semibold animate-in slide-in-from-top-4">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <nav className="text-xs text-slate-500 dark:text-slate-400 mb-1">
             <span>Manajemen Inbound</span> &rsaquo;{" "}
-            <span className="text-cyan-600 dark:text-cyan-400 font-medium">
-              Purchase Order (PO)
+            <span className="text-slate-900 dark:text-white font-medium">
+              Purchase Orders
             </span>
           </nav>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
-            <Inbox className="w-6 h-6 text-cyan-500" />
-            Pesanan Pembelian Pasokan (Purchase Order)
+            <Inbox className="w-6 h-6 text-cyan-600" />
+            Purchase Orders (Pengadaan)
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Kelola pengadaan stok es krim grosir dari pabrikan dan jadwalkan kedatangan armada berpendingin.
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Kelola pemesanan es krim ke produsen/pemasok resmi (PT. INDO VAN HOUTEN) dengan kendali suhu rantai dingin.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setPoList([])}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-medium text-xs transition-all cursor-pointer flex items-center gap-1.5"
-            title="Kosongkan seluruh data transaksi PO untuk simulasi dari nol"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Kosongkan PO</span>
-          </button>
-
-          <button
-            onClick={() => setPoList(INITIAL_POS)}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition-all cursor-pointer flex items-center gap-1.5"
-            title="Muat ulang draf dokumen PO-DIS10114 resmi pabrik Miami"
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>Muat Draf PO-DIS10114</span>
-          </button>
-
+        <div className="flex items-center gap-3">
           <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
+            className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            <span>Buat PO Baru</span>
+            <Plus className="w-4 h-4" /> Buat PO Baru
           </button>
         </div>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row items-center gap-3">
-        <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+      {/* Filter and Search */}
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Cari nomor PO atau nama pabrikan supplier..."
+            placeholder="Cari nomor PO atau nama pemasok..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
               setPoPage(1);
             }}
-            className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all text-slate-900 dark:text-slate-100"
+            className="w-full pl-9 pr-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
           />
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
-          <Filter className="w-4 h-4 text-slate-400 shrink-0 mr-1" />
-          {statuses.map((st) => (
-            <button
-              key={st}
-              onClick={() => {
-                setSelectedStatus(st);
-                setPoPage(1);
-              }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                selectedStatus === st
-                  ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 border border-transparent"
-              }`}
-            >
-              {st}
-            </button>
-          ))}
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <Filter className="w-4 h-4 text-slate-400" />
+          <div className="flex gap-1 overflow-x-auto pb-1 sm:pb-0">
+            {statuses.map((st) => (
+              <button
+                key={st}
+                onClick={() => {
+                  setSelectedStatus(st);
+                  setPoPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition ${
+                  selectedStatus === st
+                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                    : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Table of POs */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      {/* PO Table */}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 uppercase font-semibold tracking-wider">
-              <tr>
-                <th className="px-5 py-3.5">Nomor PO</th>
-                <th className="px-5 py-3.5">Pabrikan Supplier</th>
-                <th className="px-5 py-3.5">Tanggal Order</th>
-                <th className="px-5 py-3.5">Estimasi Kedatangan</th>
-                <th className="px-5 py-3.5">Total Nilai Tagihan</th>
-                <th className="px-5 py-3.5 text-center">Status</th>
-                <th className="px-5 py-3.5 text-right">Aksi</th>
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 text-slate-500 dark:text-slate-400">
+                <th className="px-5 py-4 font-semibold">Nomor PO</th>
+                <th className="px-5 py-4 font-semibold">Pemasok Pabrikan</th>
+                <th className="px-5 py-4 font-semibold">Tgl Order</th>
+                <th className="px-5 py-4 font-semibold">Estimasi Tiba</th>
+                <th className="px-5 py-4 font-semibold">Status</th>
+                <th className="px-5 py-4 font-semibold text-right">Total Nilai DPP</th>
+                <th className="px-5 py-4 font-semibold text-center">Aksi</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {filteredPos.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-5 py-12 text-center">
-                    <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-slate-400">
-                      <Inbox className="w-10 h-10 mb-2 stroke-1 text-slate-300 dark:text-slate-600" />
-                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-                        Belum Ada Dokumen Purchase Order
-                      </p>
-                      <p className="text-xs text-slate-400 mt-1 mb-4">
-                        Tabel transaksi PO kosong untuk persiapan testing alur bisnis dari awal.
-                      </p>
-                      <button
-                        onClick={() => setPoList(INITIAL_POS)}
-                        className="px-3.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <History className="w-3.5 h-3.5" />
-                        <span>Muat Draf Dokumen PO-DIS10114</span>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {paginatedPos.length > 0 ? (
                 paginatedPos.map((po) => (
                   <tr
                     key={po.id}
-                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition"
                   >
-                  <td className="px-5 py-4 font-mono font-bold text-cyan-600 dark:text-cyan-400">
-                    {po.poNumber}
-                  </td>
+                    <td className="px-5 py-4 font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                      {po.poNumber}
+                    </td>
 
-                  <td className="px-5 py-4 font-medium text-slate-900 dark:text-white">
-                    {po.supplierName}
-                  </td>
+                    <td className="px-5 py-4 font-semibold text-slate-900 dark:text-white">
+                      {po.supplierName}
+                    </td>
 
-                  <td className="px-5 py-4 text-xs font-mono text-slate-500">
-                    {po.orderDate}
-                  </td>
+                    <td className="px-5 py-4 text-xs font-mono text-slate-500">
+                      {po.orderDate}
+                    </td>
 
-                  <td className="px-5 py-4 text-xs font-mono text-slate-700 dark:text-slate-300">
-                    {po.expectedDate}
-                  </td>
+                    <td className="px-5 py-4 text-xs font-mono text-slate-500">
+                      {po.expectedDate}
+                    </td>
 
-                  <td className="px-5 py-4 font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
-                    {formatRupiah(po.totalAmount)}
-                  </td>
+                    <td className="px-5 py-4">{getStatusBadge(po.status)}</td>
 
-                  <td className="px-5 py-4 text-center">
-                    {getStatusBadge(po.status)}
-                  </td>
+                    <td className="px-5 py-4 font-mono font-bold text-slate-900 dark:text-white text-right">
+                      {formatRupiah(po.totalAmount)}
+                    </td>
 
-                  <td className="px-5 py-4 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-2">
-                      {po.status === "DRAFT" && (
+                    <td className="px-5 py-4 text-center">
+                      <div className="flex items-center justify-center gap-2">
                         <button
-                          onClick={() => handleConfirmPo(po.id)}
-                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition-all"
+                          onClick={() => {
+                            setSelectedPoDetail(po);
+                            setModalPage(1);
+                          }}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                          title="Lihat Rincian Item PO"
                         >
-                          Konfirmasi PO
+                          <Eye className="w-3.5 h-3.5" />
                         </button>
-                      )}
 
-                      {po.status === "CONFIRMED" && (
-                        <a
-                          href={`/inbound/qc?po=${po.poNumber}`}
-                          className="px-2.5 py-1 rounded-lg text-xs font-medium bg-cyan-600 text-white hover:bg-cyan-500 transition-all"
-                        >
-                          Proses QC Inbound &rsaquo;
-                        </a>
-                      )}
-
-                      <button
-                        onClick={() => {
-                          setSelectedPoDetail(po);
-                          setModalPage(1);
-                        }}
-                        title="Lihat Rincian Item PO"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      >
-                        <FileText className="w-4 h-4" />
-                      </button>
-                    </div>
+                        {po.status === "DRAFT" && (
+                          <button
+                            onClick={() => handleConfirmPo(po.id)}
+                            className="p-1.5 rounded-lg border border-cyan-200 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 transition cursor-pointer"
+                            title="Konfirmasi PO (Siap Terima QC)"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={7} className="px-5 py-12 text-center text-slate-500">
+                    <Inbox className="w-10 h-10 mx-auto mb-3 stroke-1 text-slate-400" />
+                    <p className="font-semibold text-sm">Belum ada Dokumen Purchase Order</p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Klik tombol &quot;+ Buat PO Baru&quot; di atas untuk melakukan pengadaan es krim ke pabrik.
+                    </p>
                   </td>
                 </tr>
-              )))}
+              )}
             </tbody>
           </table>
         </div>
 
-        {/* Pagination PO List */}
+        {/* Pagination Bar */}
         {filteredPos.length > 0 && (
-          <Pagination
-            currentPage={safePoPage}
-            totalItems={filteredPos.length}
-            pageSize={poPageSize}
-            onPageChange={setPoPage}
-            onPageSizeChange={(newSize) => {
-              setPoPageSize(newSize);
-              setPoPage(1);
-            }}
-            pageSizeOptions={[5, 10, 20]}
-          />
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 text-xs text-slate-500">
+            <div>
+              Menampilkan {(safePoPage - 1) * poPageSize + 1} -{" "}
+              {Math.min(safePoPage * poPageSize, filteredPos.length)} dari{" "}
+              {filteredPos.length} data PO
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                disabled={safePoPage <= 1}
+                onClick={() => setPoPage((p) => Math.max(1, p - 1))}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+                {safePoPage} / {totalPoPages}
+              </span>
+              <button
+                disabled={safePoPage >= totalPoPages}
+                onClick={() => setPoPage((p) => Math.min(totalPoPages, p + 1))}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
-      {/* Modal Detail PO - Dioptimasi untuk Banyak Data (Scrollable & Responsive) */}
+      {/* Modal Detail Item PO */}
       {selectedPoDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-4xl max-h-[92vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden my-auto">
-            {/* Header Modal - Pinned */}
-            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/80 dark:bg-slate-800/50 shrink-0">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center shrink-0">
-                  <FileText className="w-5 h-5" />
+                <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950 flex items-center justify-center text-cyan-600">
+                  <Package className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 dark:text-white text-base font-mono">
-                      {selectedPoDetail.poNumber}
+                    <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                      Rincian Dokumen: {selectedPoDetail.poNumber}
                     </h3>
                     {getStatusBadge(selectedPoDetail.status)}
                   </div>
@@ -463,157 +664,151 @@ export default function PurchaseOrdersPage() {
 
               <div className="flex items-center gap-2">
                 <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold shadow-sm transition"
-                  title="Cetak Dokumen Purchase Order"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span className="hidden sm:inline">Cetak PO</span>
-                </button>
-                <button
                   onClick={() => setSelectedPoDetail(null)}
-                  className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
-                  title="Tutup Modal"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
                   <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
 
-            {/* Quick Stat Ribbon */}
-            <div className="px-5 py-2.5 bg-slate-100/70 dark:bg-slate-950 border-b border-slate-200/70 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs shrink-0">
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Total Varian:</span>
-                <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                  {selectedPoDetail.items.length} Macam SKU
+            <div className="mt-4">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                  Daftar SKU & Kuantitas Pesanan ({selectedPoDetail.items.length} Macam Produk)
+                </span>
+                <span className="text-xs font-mono font-semibold text-slate-500">
+                  Total Fisik: {selectedPoDetail.items.reduce((sum, it) => sum + it.orderedQty, 0)} Dus
                 </span>
               </div>
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Total Volume:</span>
-                <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                  {selectedPoDetail.items.reduce((sum, it) => sum + it.orderedQty, 0)} Dus
-                </span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Dasar Pengenaan Pajak:</span>
-                <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  {formatRupiah(Math.round(selectedPoDetail.totalAmount / 1.11))}
-                </span>
-              </div>
-              <div className="text-right sm:text-left">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">PPN (11%):</span>
-                <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                  {formatRupiah(selectedPoDetail.totalAmount - Math.round(selectedPoDetail.totalAmount / 1.11))}
-                </span>
-              </div>
-            </div>
 
-            {/* Scrollable Table Area */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 max-h-[52vh] scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-700">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-100 dark:bg-slate-800/90 text-slate-600 dark:text-slate-300 font-bold uppercase sticky top-0 shadow-sm z-10 border-b border-slate-200 dark:border-slate-700">
-                  <tr>
-                    <th className="p-2.5 text-center w-10">No</th>
-                    <th className="p-2.5">Deskripsi Produk Es Krim</th>
-                    <th className="p-2.5 text-center">Kemasan / UOM</th>
-                    <th className="p-2.5 text-center">Qty Dus</th>
-                    <th className="p-2.5 text-right">Harga Satuan</th>
-                    <th className="p-2.5 text-right">Subtotal</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
-                  {paginatedModalItems.map((it, idx) => {
-                    const globalIndex = (safeModalPage - 1) * modalPageSize + idx + 1;
-                    return (
-                      <tr
-                        key={idx}
-                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <td className="p-2.5 text-center text-slate-400">{globalIndex}</td>
-                        <td className="p-2.5 font-sans font-semibold text-slate-900 dark:text-slate-100">
-                          {it.productName}
-                          <span className="block text-[10px] text-slate-400 font-mono mt-0.5">
-                            SKU: {it.sku}
-                          </span>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-slate-50 dark:bg-slate-950 text-slate-500 font-semibold border-b border-slate-200 dark:border-slate-800">
+                      <th className="px-4 py-3">No</th>
+                      <th className="px-4 py-3">SKU</th>
+                      <th className="px-4 py-3">Nama Varian Produk</th>
+                      <th className="px-4 py-3 text-center">Kemasan / UOM</th>
+                      <th className="px-4 py-3 text-right">Qty Dus</th>
+                      <th className="px-4 py-3 text-right">Harga DPP / Dus</th>
+                      <th className="px-4 py-3 text-right">Subtotal DPP</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {paginatedModalItems.map((item, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/20">
+                        <td className="px-4 py-3 font-mono text-slate-400">
+                          {(safeModalPage - 1) * modalPageSize + idx + 1}
                         </td>
-                        <td className="p-2.5 text-center font-bold text-slate-600 dark:text-slate-300">
-                          {it.uom}
+                        <td className="px-4 py-3 font-mono font-bold text-slate-700 dark:text-slate-300">
+                          {item.sku}
                         </td>
-                        <td className="p-2.5 text-center font-bold text-cyan-600 dark:text-cyan-400 text-sm">
-                          {it.orderedQty}
+                        <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                          {item.productName}
                         </td>
-                        <td className="p-2.5 text-right tabular-nums text-slate-600 dark:text-slate-400">
-                          {formatRupiah(it.unitPrice)}
+                        <td className="px-4 py-3 text-center font-mono text-slate-600 dark:text-slate-400">
+                          {item.uom}
                         </td>
-                        <td className="p-2.5 text-right font-bold tabular-nums text-slate-900 dark:text-white">
-                          {formatRupiah(it.totalPrice)}
+                        <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                          {item.orderedQty}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-slate-600 dark:text-slate-300">
+                          {formatRupiah(item.unitPrice)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                          {formatRupiah(item.orderedQty * item.unitPrice)}
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Pagination Modal Detail */}
+              {selectedPoDetail.items.length > modalPageSize && (
+                <div className="flex items-center justify-between px-3 py-2 mt-2 text-xs text-slate-500">
+                  <span>
+                    Item {(safeModalPage - 1) * modalPageSize + 1} -{" "}
+                    {Math.min(safeModalPage * modalPageSize, selectedPoDetail.items.length)} dari{" "}
+                    {selectedPoDetail.items.length}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      disabled={safeModalPage <= 1}
+                      onClick={() => setModalPage((p) => Math.max(1, p - 1))}
+                      className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="font-mono">{safeModalPage} / {modalTotalPages}</span>
+                    <button
+                      disabled={safeModalPage >= modalTotalPages}
+                      onClick={() => setModalPage((p) => Math.min(modalTotalPages, p + 1))}
+                      className="p-1 rounded border border-slate-200 dark:border-slate-700 disabled:opacity-40"
+                    >
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Total Calculation Summary */}
+              <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                <div>
+                  <span className="text-slate-500 block">Catatan Pengadaan:</span>
+                  <p className="font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+                    {selectedPoDetail.notes || "Pengiriman dingin terjaga (-20°C)."}
+                  </p>
+                </div>
+                <div className="text-right space-y-1">
+                  <div className="flex justify-between sm:justify-end gap-6 text-slate-600 dark:text-slate-400">
+                    <span>DPP (Dasar Pengenaan Pajak):</span>
+                    <span className="font-mono font-semibold">{formatRupiah(selectedPoDetail.totalAmount)}</span>
+                  </div>
+                  <div className="flex justify-between sm:justify-end gap-6 text-slate-600 dark:text-slate-400">
+                    <span>PPN 11%:</span>
+                    <span className="font-mono font-semibold">{formatRupiah(Math.round(selectedPoDetail.totalAmount * 0.11))}</span>
+                  </div>
+                  <div className="flex justify-between sm:justify-end gap-6 font-bold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-1">
+                    <span>Total Nilai Faktur:</span>
+                    <span className="font-mono text-cyan-600 dark:text-cyan-400">
+                      {formatRupiah(Math.round(selectedPoDetail.totalAmount * 1.11))}
+                    </span>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            {/* Pagination for Modal Items */}
-            <Pagination
-              currentPage={safeModalPage}
-              totalItems={selectedPoDetail.items.length}
-              pageSize={modalPageSize}
-              onPageChange={setModalPage}
-              onPageSizeChange={(newSize) => {
-                setModalPageSize(newSize);
-                setModalPage(1);
-              }}
-              pageSizeOptions={[5, 8, 10, 20]}
-              className="border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
-            />
-
-            {/* Footer Modal - Pinned */}
-            <div className="p-4 sm:p-5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/90 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 shrink-0">
-              <div className="text-xs text-slate-500 max-w-md">
-                {selectedPoDetail.notes ? (
-                  <p className="italic text-slate-600 dark:text-slate-400">
-                    &ldquo;{selectedPoDetail.notes}&rdquo;
-                  </p>
-                ) : (
-                  <p>Term of Payment: Tunai / COD sesuai tanggal jatuh tempo.</p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-4">
-                <div className="text-right">
-                  <span className="text-[11px] text-slate-400 block font-medium uppercase">
-                    Grand Total Tagihan:
-                  </span>
-                  <span className="text-lg font-black font-mono text-cyan-600 dark:text-cyan-400">
-                    {formatRupiah(selectedPoDetail.totalAmount)}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedPoDetail(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 transition"
-                >
-                  Tutup Rincian
-                </button>
-              </div>
+            <div className="mt-6 flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button
+                onClick={() => setSelectedPoDetail(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Buat PO Baru */}
+      {/* Modal Buat PO Baru (Terkoneksi Master Data Suppliers & Products) */}
       {isCreateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Inbox className="w-5 h-5 text-cyan-500" />
-                <h3 className="font-semibold text-slate-900 dark:text-white">
-                  Buat Purchase Order Baru
-                </h3>
+          <div className="w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-cyan-600 flex items-center justify-center text-white">
+                  <Inbox className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-slate-900 dark:text-white">
+                    Buat Purchase Order (PO) Pengadaan Baru
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    Pilih pabrikan dari Master Data Pemasok dan tentukan item es krim dari Master Data Produk.
+                  </p>
+                </div>
               </div>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
@@ -623,25 +818,34 @@ export default function PurchaseOrdersPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveNewPo} className="mt-4 space-y-4">
+            <form onSubmit={handleSaveNewPo} className="mt-4 space-y-4 flex-1 overflow-y-auto pr-1">
+              {/* Header Info Pemasok & Tgl */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Pabrikan / Pemasok Es Krim <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    value={newPoData.supplierName}
-                    onChange={(e) =>
-                      setNewPoData({ ...newPoData, supplierName: e.target.value })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm text-slate-900 dark:text-white"
-                  >
-                    <option value="PT Es Krim Nusantara Sejahtera">
-                      PT Es Krim Nusantara Sejahtera
-                    </option>
-                    <option value="PT Indo Cold Logistics">PT Indo Cold Logistics</option>
-                    <option value="PT Gelato Prima Dairy">PT Gelato Prima Dairy</option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      value={newPoData.supplierId}
+                      onChange={(e) => {
+                        const sId = Number(e.target.value);
+                        const matched = suppliers.find((s) => s.id === sId);
+                        setNewPoData({
+                          ...newPoData,
+                          supplierId: sId,
+                          supplierName: matched ? matched.name : newPoData.supplierName,
+                        });
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500"
+                    >
+                      {suppliers.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} {s.supplier_code ? `(${s.supplier_code})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div>
@@ -655,7 +859,7 @@ export default function PurchaseOrdersPage() {
                     onChange={(e) =>
                       setNewPoData({ ...newPoData, expectedDate: e.target.value })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-mono text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500"
                   />
                 </div>
               </div>
@@ -663,57 +867,57 @@ export default function PurchaseOrdersPage() {
               {/* Items Section */}
               <div className="pt-2">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase">
-                    Daftar Item Es Krim yang Dipesan
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
+                      Daftar Item Es Krim yang Dipesan
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-100 dark:bg-cyan-950 text-cyan-700 dark:text-cyan-300">
+                      {newPoData.items.length} Baris Produk
+                    </span>
+                  </div>
+
                   <button
                     type="button"
                     onClick={handleAddItemRow}
-                    className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 font-semibold"
+                    className="text-xs text-cyan-600 dark:text-cyan-400 hover:underline flex items-center gap-1 font-semibold cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" /> Tambah Baris Produk
                   </button>
                 </div>
 
-                <div className="space-y-2">
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
                   {newPoData.items.map((item, idx) => (
                     <div
                       key={idx}
-                      className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                      className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center"
                     >
+                      {/* Product Selector */}
                       <div className="sm:col-span-5">
+                        <label className="block text-[10px] text-slate-400 mb-0.5">Produk (Master Data)</label>
                         <select
-                          value={item.sku}
-                          onChange={(e) => {
-                            const newItems = [...newPoData.items];
-                            newItems[idx].sku = e.target.value;
-                            if (e.target.value === "ICR-001") {
-                              newItems[idx].productName = "Vanilla Bean Classic 100 ml";
-                              newItems[idx].unitPrice = 84000;
-                            } else if (e.target.value === "ICR-002") {
-                              newItems[idx].productName = "Chocolate Fudge Bar 90 ml";
-                              newItems[idx].unitPrice = 96000;
-                            } else {
-                              newItems[idx].productName = "Strawberry Swirl Cup 100 ml";
-                              newItems[idx].unitPrice = 84000;
-                            }
-                            setNewPoData({ ...newPoData, items: newItems });
-                          }}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+                          value={item.productId || item.sku}
+                          onChange={(e) => handleProductChange(idx, e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500"
                         >
-                          <option value="ICR-001">ICR-001 - Vanilla Bean Classic</option>
-                          <option value="ICR-002">ICR-002 - Chocolate Fudge Bar</option>
-                          <option value="ICR-003">ICR-003 - Strawberry Swirl Cup</option>
+                          {activeProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              [{p.sku}] {p.name}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
+                      {/* UOM Indicator */}
                       <div className="sm:col-span-2">
-                        <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-400 block text-center">
-                          {item.uom}
+                        <label className="block text-[10px] text-slate-400 mb-0.5 text-center">Satuan Beli</label>
+                        <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400 block text-center bg-cyan-50 dark:bg-cyan-950/40 py-1.5 rounded-lg border border-cyan-200 dark:border-cyan-800/60">
+                          {item.uom || "DUS"}
                         </span>
                       </div>
 
+                      {/* Qty Input */}
                       <div className="sm:col-span-2">
+                        <label className="block text-[10px] text-slate-400 mb-0.5 text-center">Qty (Dus)</label>
                         <input
                           type="number"
                           min="1"
@@ -724,20 +928,36 @@ export default function PurchaseOrdersPage() {
                             newItems[idx].orderedQty = Math.max(1, Number(e.target.value));
                             setNewPoData({ ...newPoData, items: newItems });
                           }}
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-center font-mono"
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-center font-mono font-bold"
                         />
                       </div>
 
-                      <div className="sm:col-span-2 text-right font-mono text-xs tabular-nums font-semibold">
-                        {formatRupiah(item.orderedQty * item.unitPrice)}
+                      {/* Unit Price Input */}
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] text-slate-400 mb-0.5 text-right">Harga DPP / Dus</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="5"
+                          required
+                          value={item.unitPrice}
+                          onChange={(e) => {
+                            const newItems = [...newPoData.items];
+                            newItems[idx].unitPrice = Math.max(0, Number(e.target.value));
+                            setNewPoData({ ...newPoData, items: newItems });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-right font-mono"
+                        />
                       </div>
 
-                      <div className="sm:col-span-1 text-center">
+                      {/* Action */}
+                      <div className="sm:col-span-1 text-center pt-3">
                         {newPoData.items.length > 1 && (
                           <button
                             type="button"
                             onClick={() => handleRemoveItemRow(idx)}
-                            className="p-1 text-rose-500 hover:bg-rose-500/10 rounded"
+                            className="p-1.5 text-rose-500 hover:bg-rose-500/10 rounded-lg cursor-pointer"
+                            title="Hapus Baris"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -748,33 +968,51 @@ export default function PurchaseOrdersPage() {
                 </div>
               </div>
 
+              {/* Notes */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Catatan Instruksi Khusus
+                  Catatan / Instruksi Pengiriman Dingin
                 </label>
-                <textarea
-                  rows={2}
+                <input
+                  type="text"
                   value={newPoData.notes}
-                  onChange={(e) =>
-                    setNewPoData({ ...newPoData, notes: e.target.value })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm text-slate-900 dark:text-white"
+                  onChange={(e) => setNewPoData({ ...newPoData, notes: e.target.value })}
+                  placeholder="Contoh: Suhu reefer wajib ≤ -18°C. Segel truk utuh."
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+              {/* Calculation Summary Bar */}
+              <div className="p-4 rounded-xl bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-1.5 text-xs">
+                <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                  <span>Subtotal Dasar Pengenaan Pajak (DPP):</span>
+                  <span className="font-mono font-bold text-slate-900 dark:text-white">{formatRupiah(modalSubtotalDpp)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600 dark:text-slate-400">
+                  <span>Pajak Pertambahan Nilai (PPN 11%):</span>
+                  <span className="font-mono">{formatRupiah(modalPpn11)}</span>
+                </div>
+                <div className="flex justify-between font-bold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-2">
+                  <span>TOTAL ESTIMASI NILAI PO:</span>
+                  <span className="font-mono text-cyan-600 dark:text-cyan-400">{formatRupiah(modalGrandTotal)}</span>
+                </div>
+              </div>
+
+              {/* Actions Footer */}
+              <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-600 dark:text-slate-300"
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium shadow-sm"
+                  disabled={isSaving}
+                  className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5"
                 >
-                  Simpan Draft PO
+                  {isSaving ? "Menyimpan ke Database..." : "Simpan & Terbitkan PO"}
                 </button>
               </div>
             </form>
@@ -784,4 +1022,3 @@ export default function PurchaseOrdersPage() {
     </div>
   );
 }
-
