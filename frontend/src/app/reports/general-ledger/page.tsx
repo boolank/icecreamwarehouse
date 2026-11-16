@@ -15,6 +15,7 @@ import {
   Building2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface LedgerRow {
   id: number | string;
@@ -169,17 +170,20 @@ export default function GeneralLedgerPage() {
           <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
             Pilih Akun Buku Besar:
           </label>
-          <select
+          <SearchableSelect
+            options={accounts.map((a) => ({
+              value: a.code,
+              label: `${a.code} - ${a.name}`,
+              sublabel: a.normal ? `Saldo Normal: ${a.normal}` : undefined,
+              badge: a.type,
+              data: a,
+            }))}
             value={selectedAccount}
-            onChange={(e) => setSelectedAccount(e.target.value)}
-            className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white font-mono font-bold outline-none focus:ring-2 focus:ring-blue-500"
-          >
-            {accounts.map((a) => (
-              <option key={a.code} value={a.code}>
-                {a.code} - {a.name} ({a.type})
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setSelectedAccount(String(val || ""))}
+            placeholder="-- Pilih Akun Buku Besar --"
+            searchPlaceholder="Cari nomor atau nama akun COA..."
+            className="w-full text-xs font-mono font-bold"
+          />
         </div>
 
         <div className="flex items-center gap-6 text-xs">

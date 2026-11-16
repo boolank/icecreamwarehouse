@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface InboundQcItem {
   sku: string;
@@ -37,6 +38,14 @@ interface InboundQcItem {
   targetFreezerRack: string;
   freezerLocationId?: number;
 }
+
+const FREEZER_RACK_OPTIONS: SelectOption[] = [
+  { value: "FRZ-A/RAK-01", label: "FRZ-A / RAK-01", badge: "-21.4°C", sublabel: "Freezer Room A", data: { id: 1 } },
+  { value: "FRZ-A/RAK-02", label: "FRZ-A / RAK-02", badge: "-21.2°C", sublabel: "Freezer Room A", data: { id: 2 } },
+  { value: "FRZ-B/RAK-01", label: "FRZ-B / RAK-01", badge: "-20.8°C", sublabel: "Freezer Room B", data: { id: 3 } },
+  { value: "FRZ-B/RAK-02", label: "FRZ-B / RAK-02", badge: "-20.6°C", sublabel: "Freezer Room B", data: { id: 4 } },
+  { value: "FRZ-C/RAK-01", label: "FRZ-C / RAK-01", badge: "-21.0°C", sublabel: "Freezer Room C", data: { id: 5 } },
+];
 
 export default function InboundQcPage() {
   const [selectedPo, setSelectedPo] = useState("");
@@ -379,25 +388,23 @@ export default function InboundQcPage() {
             </div>
             <div>
               <label className="block text-xs text-slate-400 mb-1">Pilih Dokumen PO</label>
-              <select
+              <SearchableSelect
+                options={poList.map((p) => {
+                  const num = p.poNumber || p.po_number;
+                  const isRec = p.status === "RECEIVED";
+                  return {
+                    value: num,
+                    label: num,
+                    sublabel: p.supplier?.name || "Supplier",
+                    badge: isRec ? "SUDAH SELESAI QC" : p.status,
+                  };
+                })}
                 value={selectedPo}
-                onChange={(e) => handleSelectPo(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-mono font-bold text-slate-900 dark:text-white"
-              >
-                {poList.length > 0 ? (
-                  poList.map((p) => {
-                    const num = p.poNumber || p.po_number;
-                    const isRec = p.status === "RECEIVED";
-                    return (
-                      <option key={p.id} value={num}>
-                        {num} ({p.supplier?.name?.slice(0, 20) || "Supplier"}) {isRec ? " — [SUDAH DITERIMA & SELESAI QC]" : ` — [${p.status}]`}
-                      </option>
-                    );
-                  })
-                ) : (
-                  <option value="">-- Belum ada Dokumen PO Masuk --</option>
-                )}
-              </select>
+                onChange={(val) => handleSelectPo(String(val || ""))}
+                placeholder="-- Pilih Dokumen PO Masuk --"
+                searchPlaceholder="Cari nomor PO atau supplier..."
+                className="w-full"
+              />
             </div>
             <div>
               <span className="text-xs text-slate-400 block">Pabrikan / Pemasok:</span>
@@ -576,27 +583,20 @@ export default function InboundQcPage() {
                           className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-xs text-slate-900 dark:text-white"
                         />
                       </td>
-                      <td className="px-4 py-3">
-                        <select
+                      <td className="px-4 py-3 min-w-[210px]">
+                        <SearchableSelect
+                          options={FREEZER_RACK_OPTIONS}
                           value={it.targetFreezerRack}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            let locId = 1;
-                            if (val.includes("FRZ-A/RAK-02")) locId = 2;
-                            else if (val.includes("FRZ-B/RAK-01")) locId = 3;
-                            else if (val.includes("FRZ-B/RAK-02")) locId = 4;
-                            else if (val.includes("FRZ-C")) locId = 5;
-                            handleUpdateItem(idx, "targetFreezerRack", val);
+                          onChange={(val, opt) => {
+                            const strVal = String(val || "FRZ-A/RAK-01");
+                            const locId = opt?.data?.id || 1;
+                            handleUpdateItem(idx, "targetFreezerRack", strVal);
                             handleUpdateItem(idx, "freezerLocationId", locId);
                           }}
-                          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-mono text-slate-900 dark:text-white"
-                        >
-                          <option value="FRZ-A/RAK-01">FRZ-A / RAK-01 (-21.4°C)</option>
-                          <option value="FRZ-A/RAK-02">FRZ-A / RAK-02 (-21.2°C)</option>
-                          <option value="FRZ-B/RAK-01">FRZ-B / RAK-01 (-20.8°C)</option>
-                          <option value="FRZ-B/RAK-02">FRZ-B / RAK-02 (-20.6°C)</option>
-                          <option value="FRZ-C/RAK-01">FRZ-C / RAK-01 (-21.0°C)</option>
-                        </select>
+                          placeholder="Pilih Rak Freezer"
+                          className="w-full text-xs"
+                          dropdownClassName="w-64"
+                        />
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-bold text-slate-900 dark:text-white">
                         {formatRupiah(subtotal)}

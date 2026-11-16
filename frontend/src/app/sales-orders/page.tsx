@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface SoItemRow {
   sku: string;
@@ -788,10 +789,17 @@ export default function SalesOrdersPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Mitra Pelanggan (Database) <span className="text-rose-500">*</span>
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={customerList.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      sublabel: c.code,
+                      badge: c.categoryName,
+                      data: c,
+                    }))}
                     value={selectedCustomerId}
-                    onChange={(e) => {
-                      const custId = Number(e.target.value);
+                    onChange={(val) => {
+                      const custId = Number(val);
                       setSelectedCustomerId(custId);
                       const chosen = customerList.find((c) => c.id === custId);
                       if (chosen) {
@@ -812,14 +820,10 @@ export default function SalesOrdersPage() {
                         });
                       }
                     }}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
-                  >
-                    {customerList.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} - {c.name} ({c.categoryName})
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="-- Pilih Mitra Pelanggan --"
+                    searchPlaceholder="Cari nama toko atau kode..."
+                    className="w-full text-xs"
+                  />
                 </div>
 
                 <div>
@@ -910,10 +914,17 @@ export default function SalesOrdersPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
                           <div className="sm:col-span-5">
                             <label className="block text-[10px] text-slate-400 mb-0.5">Pilih Produk Berstok:</label>
-                            <select
+                            <SearchableSelect
+                              options={availableProducts.map((p) => ({
+                                value: p.sku,
+                                label: p.name,
+                                sublabel: `${p.sku} • Rak: ${p.racks.join(", ")}`,
+                                badge: `${p.availableDus} Dus (${p.availablePcs} Pcs)`,
+                                data: p,
+                              }))}
                               value={it.sku}
-                              onChange={(e) => {
-                                const selectedSku = e.target.value;
+                              onChange={(val) => {
+                                const selectedSku = String(val || "");
                                 const avail = availableProducts.find((p) => p.sku === selectedSku);
                                 if (avail) {
                                   const newItems = [...formData.items];
@@ -935,14 +946,10 @@ export default function SalesOrdersPage() {
                                   setFormData({ ...formData, items: newItems });
                                 }
                               }}
-                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-                            >
-                              {availableProducts.map((p) => (
-                                <option key={p.sku} value={p.sku}>
-                                  {p.sku} - {p.name} (Stok: {p.availableDus} Dus / {p.availablePcs} Pcs di {p.racks.join(", ")})
-                                </option>
-                              ))}
-                            </select>
+                              placeholder="-- Pilih Produk Es Krim --"
+                              searchPlaceholder="Cari es krim, SKU, atau rak..."
+                              className="w-full text-xs"
+                            />
                           </div>
 
                           <div className="sm:col-span-2 text-center">

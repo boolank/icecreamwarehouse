@@ -24,6 +24,7 @@ import {
   Truck,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface PickingItem {
   id: number;
@@ -894,18 +895,20 @@ export default function PickingListPage() {
                   <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
                     Pilih Sales Order (Approved)
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={availableSos.map((so) => ({
+                      value: so.id,
+                      label: `${so.soNumber} - ${so.customerName}`,
+                      sublabel: `Volume: ${so.totalQty} Dus`,
+                      badge: "APPROVED",
+                      data: so,
+                    }))}
                     value={selectedSoId}
-                    onChange={(e) => setSelectedSoId(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
-                  >
-                    <option value="">-- Pilih Sales Order --</option>
-                    {availableSos.map((so) => (
-                      <option key={so.id} value={so.id}>
-                        {so.soNumber} - {so.customerName} ({so.totalQty} Dus)
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setSelectedSoId(String(val || ""))}
+                    placeholder="-- Pilih Sales Order --"
+                    searchPlaceholder="Cari nomor SO atau nama pelanggan..."
+                    className="w-full text-xs"
+                  />
                 </div>
 
                 <div>

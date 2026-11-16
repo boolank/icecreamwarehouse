@@ -22,6 +22,7 @@ import {
   Info,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface ExpenseCategoryItem {
   id: number;
@@ -553,17 +554,20 @@ export default function MasterExpensesPage() {
                   <label className="block text-xs font-medium text-slate-300 mb-1">
                     Mapping Akun Beban (COA) *
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={coaList.map((c) => ({
+                      value: c.account_code,
+                      label: `${c.account_code} - ${c.account_name}`,
+                      sublabel: c.account_type || "Beban Operasional",
+                      badge: c.account_code,
+                      data: c,
+                    }))}
                     value={formData.account_code}
-                    onChange={(e) => setFormData({ ...formData, account_code: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:border-blue-500 focus:outline-none"
-                  >
-                    {coaList.map((c) => (
-                      <option key={c.account_code} value={c.account_code}>
-                        {c.account_code} - {c.account_name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, account_code: String(val || "") })}
+                    placeholder="-- Pilih Akun Beban (COA) --"
+                    searchPlaceholder="Cari nomor atau nama akun COA..."
+                    className="w-full text-sm"
+                  />
                 </div>
 
                 <div>

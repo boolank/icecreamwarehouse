@@ -28,6 +28,7 @@ import {
   Info,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface ExpenseItem {
   id: number;
@@ -516,18 +517,20 @@ export default function ExpensesPage() {
                   <label className="block text-xs font-medium text-slate-300 mb-1">
                     Pos Biaya (Master Expense) *
                   </label>
-                  <select
-                    required
+                  <SearchableSelect
+                    options={categories.map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                      sublabel: `${c.category_code} • ${c.account_code}`,
+                      badge: c.category_group,
+                      data: c,
+                    }))}
                     value={formData.categoryId}
-                    onChange={(e) => handleCategoryChange(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:border-emerald-500 focus:outline-none"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => handleCategoryChange(Number(val))}
+                    placeholder="-- Pilih Pos Biaya --"
+                    searchPlaceholder="Cari nama pos biaya atau kode COA..."
+                    className="w-full text-sm"
+                  />
                 </div>
               </div>
 
@@ -618,18 +621,20 @@ export default function ExpensesPage() {
                   <label className="block text-xs font-medium text-slate-300 mb-1">
                     Unit / Lokasi Freezer {selectedCategoryObj?.requires_freezer && <span className="text-amber-400">*</span>}
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={freezers.map((f) => ({
+                      value: String(f.id),
+                      label: f.name,
+                      sublabel: f.code,
+                      badge: f.current_temperature_celsius ? `${f.current_temperature_celsius}°C` : undefined,
+                    }))}
                     value={formData.freezerLocationId}
-                    onChange={(e) => setFormData({ ...formData, freezerLocationId: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:border-emerald-500 focus:outline-none"
-                  >
-                    <option value="">-- Pilih Freezer (Opsional) --</option>
-                    {freezers.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} ({f.code})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setFormData({ ...formData, freezerLocationId: String(val || "") })}
+                    placeholder="-- Pilih Freezer (Opsional) --"
+                    searchPlaceholder="Cari nama freezer / kode..."
+                    isClearable={true}
+                    className="w-full text-sm"
+                  />
                 </div>
               </div>
 

@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { MASTER_PRODUCTS } from "@/lib/products-data";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface PoItem {
   id?: number;
@@ -437,6 +438,23 @@ export default function PurchaseOrdersPage() {
   };
 
   const activeProducts = products.length > 0 ? products : MASTER_PRODUCTS;
+  const supplierOptions: SelectOption[] = React.useMemo(() => {
+    return suppliers.map((s) => ({
+      value: s.id,
+      label: s.name,
+      badge: s.supplier_code || "SUP",
+    }));
+  }, [suppliers]);
+
+  const productOptions: SelectOption[] = React.useMemo(() => {
+    return activeProducts.map((p) => ({
+      value: p.id,
+      label: p.name,
+      badge: p.sku,
+      sublabel: p.category ? `Kategori: ${p.category}` : undefined,
+    }));
+  }, [activeProducts]);
+
 
   // Modal Calculation
   const modalSubtotalDpp = newPoData.items.reduce(
@@ -825,27 +843,21 @@ export default function PurchaseOrdersPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Pabrikan / Pemasok Es Krim <span className="text-rose-500">*</span>
                   </label>
-                  <div className="relative">
-                    <select
-                      value={newPoData.supplierId}
-                      onChange={(e) => {
-                        const sId = Number(e.target.value);
-                        const matched = suppliers.find((s) => s.id === sId);
-                        setNewPoData({
-                          ...newPoData,
-                          supplierId: sId,
-                          supplierName: matched ? matched.name : newPoData.supplierName,
-                        });
-                      }}
-                      className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-semibold text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500"
-                    >
-                      {suppliers.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name} {s.supplier_code ? `(${s.supplier_code})` : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  <SearchableSelect
+                    options={supplierOptions}
+                    value={newPoData.supplierId}
+                    onChange={(val) => {
+                      const sId = Number(val);
+                      const matched = suppliers.find((s) => s.id === sId);
+                      setNewPoData({
+                        ...newPoData,
+                        supplierId: sId,
+                        supplierName: matched ? matched.name : newPoData.supplierName,
+                      });
+                    }}
+                    placeholder="-- Pilih Pabrikan / Pemasok --"
+                    searchPlaceholder="Ketik nama atau kode supplier..."
+                  />
                 </div>
 
                 <div>
@@ -894,17 +906,13 @@ export default function PurchaseOrdersPage() {
                       {/* Product Selector */}
                       <div className="sm:col-span-5">
                         <label className="block text-[10px] text-slate-400 mb-0.5">Produk (Master Data)</label>
-                        <select
+                        <SearchableSelect
+                          options={productOptions}
                           value={item.productId || item.sku}
-                          onChange={(e) => handleProductChange(idx, e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500"
-                        >
-                          {activeProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              [{p.sku}] {p.name}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(val) => handleProductChange(idx, String(val))}
+                          placeholder="-- Pilih Varian Es Krim --"
+                          searchPlaceholder="Ketik SKU atau nama es krim..."
+                        />
                       </div>
 
                       {/* UOM Indicator */}
