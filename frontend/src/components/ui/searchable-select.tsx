@@ -141,7 +141,7 @@ export function SearchableSelect({
   return (
     <div
       ref={containerRef}
-      className={`relative w-full ${className}`}
+      className={`relative w-full ${isOpen ? "z-40" : "z-10"} ${className}`}
       onKeyDown={handleKeyDown}
     >
       {/* Hidden input for HTML form validation if required */}
@@ -179,8 +179,8 @@ export function SearchableSelect({
                 {selectedOption.label}
               </span>
               {selectedOption.sublabel && (
-                <span className="text-[11px] text-slate-400 truncate">
-                  ({selectedOption.sublabel})
+                <span className="text-[10px] text-slate-400 shrink-0 hidden md:inline">
+                  • {selectedOption.sublabel}
                 </span>
               )}
             </div>
