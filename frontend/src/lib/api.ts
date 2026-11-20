@@ -211,8 +211,30 @@ export const api = {
       const res = await apiClient.post("/inbound/po", data);
       return res.data?.data || res.data;
     },
+    updatePo: async (id: number, data: any) => {
+      const res = await apiClient.put(`/inbound/po/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    deletePo: async (id: number) => {
+      const res = await apiClient.delete(`/inbound/po/${id}`);
+      return res.data?.data || res.data;
+    },
     confirmPo: async (id: number) => {
       const res = await apiClient.patch(`/inbound/po/${id}/confirm`);
+      return res.data?.data || res.data;
+    },
+    recordPayment: async (
+      poId: number,
+      data: {
+        paymentDate: string;
+        amount: number;
+        paymentMethod: "CASH" | "BANK";
+        bankAccountCode?: string;
+        referenceNo?: string;
+        notes?: string;
+      }
+    ) => {
+      const res = await apiClient.post(`/inbound/po/${poId}/payment`, data);
       return res.data?.data || res.data;
     },
     receiveQc: async (data: any) => {

@@ -146,6 +146,90 @@ export class InboundService {
   }
 
   /**
+   * 3b. Update PO (Hanya untuk status DRAFT)
+   */
+  async updatePo(id: number, dto: CreatePoDto, userId?: number): Promise<PurchaseOrder> {
+    const po = await this.findPoById(id);
+    if (po.status !== "DRAFT") {
+      throw new BadRequestException(
+        `PO ${po.poNumber} berstatus '${po.status}'. Hanya PO dengan status DRAFT yang dapat diedit.`
+      );
+    }
+
+    if (dto.supplierId && dto.supplierId !== po.supplierId) {
+      const supplier = await this.supplierRepo.findOne({ where: { id: dto.supplierId } });
+      if (!supplier) {
+        throw new NotFoundException(`Pemasok dengan ID ${dto.supplierId} tidak ditemukan.`);
+      }
+      po.supplierId = dto.supplierId;
+      po.supplier = supplier;
+    }
+
+    if (dto.expectedDate) {
+      po.expectedDate = dto.expectedDate;
+    }
+    if (dto.notes !== undefined) {
+      po.notes = dto.notes;
+    }
+
+    if (dto.items && dto.items.length > 0) {
+      // Hapus item lama
+      await this.poItemRepo.delete({ purchaseOrder: { id } });
+
+      let totalAmount = 0;
+      const poItems: PurchaseOrderItem[] = [];
+      for (const item of dto.items) {
+        const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+        if (!uom) {
+          throw new NotFoundException(`Satuan UOM ID ${item.productUomId} tidak ditemukan.`);
+        }
+
+        const lineTotal = Number(item.orderedQty) * Number(item.unitPrice);
+        totalAmount += lineTotal;
+
+        const poItem = this.poItemRepo.create({
+          purchaseOrder: po,
+          productId: item.productId,
+          productUomId: item.productUomId,
+          orderedQty: item.orderedQty,
+          receivedQty: 0,
+          unitPrice: item.unitPrice,
+          totalPrice: lineTotal,
+          createdBy: userId,
+        });
+        poItems.push(poItem);
+      }
+      await this.poItemRepo.save(poItems);
+      po.totalAmount = totalAmount;
+      po.items = poItems;
+    }
+
+    po.updatedBy = userId;
+    po.updatedAt = new Date();
+    return this.poRepo.save(po);
+  }
+
+  /**
+   * 3c. Hapus PO (Hanya untuk status DRAFT)
+   */
+  async deletePo(id: number, userId?: number): Promise<{ success: boolean; message: string }> {
+    const po = await this.findPoById(id);
+    if (po.status !== "DRAFT") {
+      throw new BadRequestException(
+        `PO ${po.poNumber} berstatus '${po.status}'. Hanya PO dengan status DRAFT yang dapat dihapus.`
+      );
+    }
+
+    await this.poItemRepo.delete({ purchaseOrder: { id } });
+    await this.poRepo.delete(id);
+
+    return {
+      success: true,
+      message: `Purchase Order ${po.poNumber} berhasil dihapus.`,
+    };
+  }
+
+  /**
    * 4. Konfirmasi PO
    */
   async confirmPo(id: number, userId?: number): Promise<PurchaseOrder> {
@@ -371,5 +455,98 @@ export class InboundService {
       relations: ["product", "product.uoms", "batch", "freezerLocation"],
       order: { id: "ASC" },
     });
+  }
+
+  /**
+   * 9. Input Pembayaran Hutang Usaha Supplier (Pelunasan PO)
+   */
+  async recordSupplierPayment(
+    poId: number,
+    dto: {
+      paymentDate: string;
+      amount: number;
+      paymentMethod: "CASH" | "BANK";
+      bankAccountCode?: string;
+      referenceNo?: string;
+      notes?: string;
+    },
+    userId?: number
+  ) {
+    const po = await this.findPoById(poId);
+
+    const payAmount = Number(dto.amount);
+    if (isNaN(payAmount) || payAmount <= 0) {
+      throw new BadRequestException("Nominal pembayaran harus lebih besar dari 0.");
+    }
+
+    const currentPaid = Number(po.paidAmount || 0);
+    const balanceDue = Number(po.totalAmount) - currentPaid;
+
+    if (payAmount > balanceDue + 0.5) {
+      throw new BadRequestException(
+        `Nominal pembayaran (Rp ${payAmount.toLocaleString("id-ID")}) melebihi sisa hutang (Rp ${balanceDue.toLocaleString("id-ID")}).`
+      );
+    }
+
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+
+    try {
+      const journal = await this.journalEngine.createSupplierPaymentJournal({
+        poNumber: po.poNumber,
+        supplierName: po.supplier?.name || "Supplier",
+        paymentAmount: payAmount,
+        paymentMethod: dto.paymentMethod,
+        paymentDate: dto.paymentDate,
+        bankAccountCode: dto.bankAccountCode,
+        referenceNo: dto.referenceNo,
+        notes: dto.notes,
+        userId,
+        queryRunner: runner,
+      });
+
+      const nextPaid = currentPaid + payAmount;
+      po.paidAmount = nextPaid;
+      po.paymentStatus =
+        nextPaid >= Number(po.totalAmount) - 0.5 ? "PAID" : "PARTIAL";
+      po.updatedBy = userId;
+      const updatedPo = await runner.manager.save(po);
+
+      // Catat di tabel supplier_payments
+      const paymentNumber = `PAY-SUP-${Date.now()}-${Math.floor(
+        100 + Math.random() * 900
+      )}`;
+      await runner.query(
+        `INSERT INTO supplier_payments 
+          (po_id, payment_number, payment_date, amount, payment_method, bank_account_code, reference_no, notes, journal_entry_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [
+          po.id,
+          paymentNumber,
+          dto.paymentDate || new Date().toISOString().split("T")[0],
+          payAmount,
+          dto.paymentMethod,
+          dto.bankAccountCode || "1103",
+          dto.referenceNo || null,
+          dto.notes || null,
+          journal.id,
+          userId || 1,
+        ]
+      );
+
+      await runner.commitTransaction();
+
+      return {
+        message: `Pembayaran hutang PO ${po.poNumber} senilai Rp ${payAmount.toLocaleString("id-ID")} berhasil dibukukan dan diposting ke Buku Besar.`,
+        purchaseOrder: updatedPo,
+        journalNumber: journal.entryNumber,
+      };
+    } catch (err) {
+      await runner.rollbackTransaction();
+      throw err;
+    } finally {
+      await runner.release();
+    }
   }
 }

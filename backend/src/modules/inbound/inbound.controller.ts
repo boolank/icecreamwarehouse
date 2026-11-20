@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Put,
+  Delete,
   Body,
   Param,
   Patch,
@@ -38,6 +40,25 @@ export class InboundController {
     return this.inboundService.findPoById(id);
   }
 
+  @Put("po/:id")
+  @Roles("ADMIN_SISTEM", "STAF_GUDANG", "MANAJER_OPERASIONAL")
+  async updatePo(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: CreatePoDto,
+    @CurrentUser() user: any
+  ) {
+    return this.inboundService.updatePo(id, dto, user?.userId);
+  }
+
+  @Delete("po/:id")
+  @Roles("ADMIN_SISTEM", "MANAJER_OPERASIONAL")
+  async deletePo(
+    @Param("id", ParseIntPipe) id: number,
+    @CurrentUser() user: any
+  ) {
+    return this.inboundService.deletePo(id, user?.userId);
+  }
+
   @Patch("po/:id/confirm")
   @Roles("ADMIN_SISTEM", "MANAJER_OPERASIONAL")
   async confirmPo(
@@ -45,6 +66,24 @@ export class InboundController {
     @CurrentUser() user: any
   ) {
     return this.inboundService.confirmPo(id, user?.userId);
+  }
+
+  @Post("po/:id/payment")
+  @Roles("ADMIN_SISTEM", "STAF_FINANCE", "MANAJER_OPERASIONAL")
+  async recordSupplierPayment(
+    @Param("id", ParseIntPipe) id: number,
+    @Body()
+    dto: {
+      paymentDate: string;
+      amount: number;
+      paymentMethod: "CASH" | "BANK";
+      bankAccountCode?: string;
+      referenceNo?: string;
+      notes?: string;
+    },
+    @CurrentUser() user: any
+  ) {
+    return this.inboundService.recordSupplierPayment(id, dto, user?.userId);
   }
 
   @Post("receive")

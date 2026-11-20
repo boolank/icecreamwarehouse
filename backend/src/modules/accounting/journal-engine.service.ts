@@ -48,15 +48,22 @@ export class JournalEngineService {
   async getAccountByNumber(accountNumber: string, queryRunner?: QueryRunner): Promise<ChartOfAccount> {
     const repo = queryRunner ? queryRunner.manager.getRepository(ChartOfAccount) : this.coaRepo;
     const aliases: Record<string, string[]> = {
-      "1130": ["1130", "1-10400", "1104"],
-      "2101": ["2101", "2-10200", "2100"],
-      "1110": ["1110", "1-10100", "1101"],
-      "1112": ["1112", "1-10200", "1102"],
-      "1120": ["1120", "1-10300", "1103"],
-      "5101": ["5101", "5-10100", "5000"],
-      "4101": ["4101", "4-10100", "4000"],
-      "5201": ["5201", "6-10500"],
-      "5203": ["5203", "6-10500"],
+      "1130": ["1-10400", "1130", "1104"],
+      "2101": ["2-10200", "2101", "2100"],
+      "2-10200": ["2-10200", "2101", "2100"],
+      "1110": ["1-10100", "1110", "1101"],
+      "1112": ["1-10200", "1112", "1102", "1103"],
+      "1101": ["1-10100", "1101", "1110"],
+      "1102": ["1-10200", "1102", "1112", "1103"],
+      "1103": ["1-10200", "1103", "1102", "1112"],
+      "1-10100": ["1-10100", "1101", "1110"],
+      "1-10200": ["1-10200", "1102", "1103", "1112"],
+      "1120": ["1-10300", "1120", "1103"],
+      "1-10300": ["1-10300", "1120", "1103"],
+      "5101": ["5-10100", "5101", "5000"],
+      "4101": ["4-10100", "4101", "4000"],
+      "5201": ["6-10500", "5201"],
+      "5203": ["6-10500", "5203"],
     };
     const candidates = aliases[accountNumber] || [accountNumber];
     for (const code of candidates) {
@@ -545,6 +552,112 @@ export class JournalEngineService {
         journalId: savedJournal.id,
         accountId: accReceivable.id,
         description: `Pelunasan Piutang Usaha atas SO ${soNumber}`,
+        debitAmount: 0,
+        creditAmount: paymentAmount,
+      });
+
+      await runner.manager.save([lineDebit, lineCredit]);
+      savedJournal.lines = [lineDebit, lineCredit];
+
+      if (isLocalRunner) {
+        await runner.commitTransaction();
+      }
+
+      return savedJournal;
+    } catch (err) {
+      if (isLocalRunner) {
+        await runner.rollbackTransaction();
+      }
+      throw err;
+    } finally {
+      if (isLocalRunner) {
+        await runner.release();
+      }
+    }
+  }
+
+  /**
+   * Otomasi Jurnal Pelunasan Hutang Usaha Supplier (Accounts Payable):
+   * Debit: 2-10200 / 2101 Utang Usaha (Liabilitas berkurang)
+   * Kredit: 1-10100 (Kas) atau 1-10200 (Bank BCA) (Aset berkurang)
+   */
+  async createSupplierPaymentJournal(params: {
+    poNumber: string;
+    supplierName: string;
+    paymentAmount: number;
+    paymentMethod: "CASH" | "BANK";
+    paymentDate?: string;
+    bankAccountCode?: string;
+    referenceNo?: string;
+    notes?: string;
+    userId?: number;
+    queryRunner?: QueryRunner;
+  }): Promise<JournalEntry> {
+    const {
+      poNumber,
+      supplierName,
+      paymentAmount,
+      paymentMethod,
+      paymentDate,
+      bankAccountCode,
+      referenceNo,
+      notes,
+      userId,
+      queryRunner,
+    } = params;
+
+    const runner = queryRunner || this.dataSource.createQueryRunner();
+    const isLocalRunner = !queryRunner;
+
+    if (isLocalRunner) {
+      await runner.connect();
+      await runner.startTransaction();
+    }
+
+    try {
+      const entryNumber = await this.generateEntryNumber(runner);
+      // Utang Usaha (Liabilitas berkurang di Debit)
+      const accPayable = await this.getAccountByNumber("2101", runner);
+
+      // Kas / Bank (Aset berkurang di Kredit)
+      const cashOrBankCode =
+        bankAccountCode || (paymentMethod === "CASH" ? "1-10100" : "1-10200");
+      const accCashOrBank = await this.getAccountByNumber(cashOrBankCode, runner);
+
+      const today = paymentDate || new Date().toISOString().split("T")[0];
+      const journal = runner.manager.create(JournalEntry, {
+        entryNumber,
+        transactionDate: today,
+        referenceType: "SUPPLIER_PAYMENT",
+        referenceId: 0,
+        referenceCode: poNumber,
+        description: `Pelunasan Utang Usaha PO ${poNumber} kepada ${supplierName}${
+          referenceNo ? ` [Ref: ${referenceNo}]` : ""
+        }${notes ? ` - ${notes}` : ""}`,
+        totalDebit: paymentAmount,
+        totalCredit: paymentAmount,
+        isPosted: true,
+        createdBy: userId || 1,
+        postedBy: userId || 1,
+        postedAt: new Date(),
+      });
+
+      const savedJournal = await runner.manager.save(journal);
+
+      // Debit Utang Usaha (Liabilitas Berkurang)
+      const lineDebit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accPayable.id,
+        description: `Pelunasan Utang Usaha Supplier ${supplierName} atas PO ${poNumber}`,
+        debitAmount: paymentAmount,
+        creditAmount: 0,
+      });
+
+      // Kredit Kas / Bank (Kas/Bank Berkurang)
+      const lineCredit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accCashOrBank.id,
+        description: `Pengeluaran ${accCashOrBank.account_name} untuk pembayaran PO ${poNumber}`,
         debitAmount: 0,
         creditAmount: paymentAmount,
       });

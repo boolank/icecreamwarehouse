@@ -47,6 +47,18 @@ export class PurchaseOrder {
   })
   totalAmount: number;
 
+  @Column({
+    name: "paid_amount",
+    type: "decimal",
+    precision: 15,
+    scale: 2,
+    default: 0.0,
+  })
+  paidAmount: number;
+
+  @Column({ name: "payment_status", length: 20, default: "UNPAID" })
+  paymentStatus: string; // 'UNPAID' | 'PARTIAL' | 'PAID'
+
   @CreateDateColumn({ name: "created_at" })
   createdAt: Date;
 

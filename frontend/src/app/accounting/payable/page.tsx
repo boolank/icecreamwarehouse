@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Receipt,
   Plus,
@@ -21,9 +21,11 @@ import {
   ShieldCheck,
   Check,
   Coins,
-  Wallet
+  Wallet,
+  RefreshCw,
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
+import { api } from "@/lib/api";
 
 interface PaymentRecord {
   id: string;
@@ -57,9 +59,86 @@ const INITIAL_PAYABLES: PayableInvoice[] = [];
 
 export default function AccountsPayablePage() {
   const [payables, setPayables] = useState<PayableInvoice[]>(INITIAL_PAYABLES);
+  const [isLoading, setIsLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const loadPayables = async () => {
+    setIsLoading(true);
+    try {
+      const pos = await api.inbound.getPurchaseOrders();
+      if (Array.isArray(pos) && pos.length > 0) {
+        const mapped: PayableInvoice[] = pos.map((po: any) => {
+          const totalAmount = Number(po.totalAmount || po.total_amount || 0);
+          const paidAmount = Number(po.paidAmount || po.paid_amount || 0);
+          const balanceDue = Math.max(0, totalAmount - paidAmount);
+          const orderDate =
+            po.orderDate || po.order_date || new Date().toISOString().split("T")[0];
+          const dueDate = po.expectedDate || po.expected_date || orderDate;
+
+          const orderTime = new Date(orderDate).getTime();
+          const dueTime = new Date(dueDate).getTime();
+          const nowTime = new Date().getTime();
+
+          const termDays =
+            Math.max(1, Math.round((dueTime - orderTime) / (1000 * 3600 * 24))) || 30;
+          const daysRemaining = Math.round((dueTime - nowTime) / (1000 * 3600 * 24));
+
+          let status: PayableInvoice["status"] = "LANCAR";
+          if (balanceDue === 0 || po.paymentStatus === "PAID") {
+            status = "LUNAS";
+          } else if (daysRemaining < 0) {
+            status = "LEWAT_JATUH_TEMPO";
+          } else if (daysRemaining <= 7) {
+            status = "MENDEKATI_JATUH_TEMPO";
+          }
+
+          return {
+            id: String(po.id),
+            invoiceNo: `INV-${po.poNumber || po.po_number}`,
+            poNumber: po.poNumber || po.po_number,
+            supplierName: po.supplier?.name || "PT. INDO VAN HOUTEN",
+            supplierCategory: "Pabrik Es Krim",
+            invoiceDate: orderDate,
+            dueDate: dueDate,
+            termDays,
+            daysRemaining,
+            totalAmount,
+            paidAmount,
+            balanceDue,
+            status,
+            payments:
+              paidAmount > 0
+                ? [
+                    {
+                      id: `pay-${po.id}`,
+                      paymentDate: orderDate,
+                      amount: paidAmount,
+                      paymentMethod: "Transfer Bank",
+                      bankAccount: "1-10200 Bank BCA",
+                      referenceNo: `TRF-${po.poNumber || po.po_number}`,
+                      paidBy: "Staf Finance",
+                      notes: `Pelunasan PO ${po.poNumber || po.po_number}`,
+                    },
+                  ]
+                : [],
+          };
+        });
+        setPayables(mapped);
+      } else {
+        setPayables([]);
+      }
+    } catch (err) {
+      console.error("Gagal mengambil data PO untuk Hutang Usaha:", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadPayables();
+  }, []);
 
   // Modals
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
@@ -156,7 +235,7 @@ export default function AccountsPayablePage() {
   };
 
   // Submit Payment
-  const handleSubmitPayment = (e: React.FormEvent) => {
+  const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedPayable) return;
 
@@ -165,43 +244,38 @@ export default function AccountsPayablePage() {
       alert("Nominal pembayaran harus lebih besar dari 0!");
       return;
     }
-    if (payAmount > selectedPayable.balanceDue) {
+    if (payAmount > selectedPayable.balanceDue + 0.5) {
       alert("Nominal pembayaran tidak boleh melebihi sisa saldo hutang!");
       return;
     }
 
-    const newPayment: PaymentRecord = {
-      id: `pay-${Date.now()}`,
-      paymentDate: payFormData.paymentDate,
-      amount: payAmount,
-      paymentMethod: payFormData.paymentMethod,
-      bankAccount: payFormData.bankAccount,
-      referenceNo: payFormData.referenceNo || "-",
-      paidBy: "Hendra Wijaya (Finance Gudang)",
-      notes: payFormData.notes,
-    };
+    try {
+      const isCash =
+        payFormData.paymentMethod === "Kas Tunai" ||
+        payFormData.bankAccount.includes("Kas");
+      const bankCode = isCash ? "1-10100" : "1-10200";
 
-    const updatedPayables = payables.map((item) => {
-      if (item.id === selectedPayable.id) {
-        const nextPaid = item.paidAmount + payAmount;
-        const nextBalance = item.totalAmount - nextPaid;
-        const nextStatus = nextBalance === 0 ? ("LUNAS" as const) : item.status;
-        return {
-          ...item,
-          paidAmount: nextPaid,
-          balanceDue: nextBalance,
-          status: nextStatus,
-          payments: [newPayment, ...item.payments],
-        };
-      }
-      return item;
-    });
+      await api.inbound.recordPayment(Number(selectedPayable.id), {
+        paymentDate: payFormData.paymentDate,
+        amount: payAmount,
+        paymentMethod: isCash ? "CASH" : "BANK",
+        bankAccountCode: bankCode,
+        referenceNo: payFormData.referenceNo || "-",
+        notes: payFormData.notes,
+      });
 
-    setPayables(updatedPayables);
-    setIsPayModalOpen(false);
-    showToast(
-      `Pembayaran hutang ${formatRupiah(payAmount)} ke ${selectedPayable.supplierName} berhasil dibukukan!`
-    );
+      await loadPayables();
+      setIsPayModalOpen(false);
+      showToast(
+        `Pembayaran hutang ${formatRupiah(payAmount)} ke ${selectedPayable.supplierName} berhasil dibukukan dan diposting ke Buku Besar!`
+      );
+    } catch (err: any) {
+      console.error("Gagal memproses pembayaran hutang:", err);
+      alert(
+        err?.response?.data?.message ||
+          "Gagal memproses pembayaran hutang supplier. Pastikan status PO valid."
+      );
+    }
   };
 
   return (
@@ -232,20 +306,19 @@ export default function AccountsPayablePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            Live Database PO
+          </span>
           <button
-            onClick={() => setPayables([])}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
-            title="Kosongkan daftar hutang supplier untuk simulasi dari nol"
+            onClick={loadPayables}
+            disabled={isLoading}
+            className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition cursor-pointer disabled:opacity-50"
+            title="Sinkronkan data hutang usaha langsung dari PostgreSQL"
           >
-            Kosongkan AP
-          </button>
-          <button
-            onClick={() => setPayables(INITIAL_PAYABLES)}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition cursor-pointer"
-            title="Muat tagihan PO-DIS10114 PT. Indo Van Houten (Rp 40.790.214)"
-          >
-            Muat Tagihan PO-DIS10114
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            Sinkron Database
           </button>
         </div>
       </div>

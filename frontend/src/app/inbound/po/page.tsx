@@ -19,6 +19,7 @@ import {
   Layers,
   X,
   Trash2,
+  Pencil,
   Receipt,
   Building2,
 } from "lucide-react";
@@ -99,6 +100,7 @@ export default function PurchaseOrdersPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingPo, setEditingPo] = useState<PurchaseOrderData | null>(null);
   const [selectedPoDetail, setSelectedPoDetail] = useState<PurchaseOrderData | null>(null);
   const [poPage, setPoPage] = useState(1);
   const [poPageSize, setPoPageSize] = useState(10);
@@ -272,6 +274,83 @@ export default function PurchaseOrdersPage() {
     }
   };
 
+  const handleOpenCreatePo = () => {
+    setEditingPo(null);
+    setNewPoData({
+      supplierId: suppliers[0]?.id || 1,
+      supplierName: suppliers[0]?.name || "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+      expectedDate: new Date().toISOString().split("T")[0],
+      notes: "Pengiriman dengan armada berpendingin (Cold Truck ≤ -18°C). Sesuai Faktur.",
+      items: [
+        {
+          productId: 5,
+          sku: "KRD-BLU-60",
+          productName: "Bluberry Ice",
+          uom: "DUS (60 Pcs)",
+          productUomId: 8,
+          orderedQty: 25,
+          unitPrice: 64865,
+        },
+      ],
+    });
+    setIsCreateModalOpen(true);
+  };
+
+  const handleOpenEditPo = (po: PurchaseOrderData) => {
+    setEditingPo(po);
+    setNewPoData({
+      supplierId: po.supplierId || 1,
+      supplierName: po.supplierName,
+      expectedDate: po.expectedDate || new Date().toISOString().split("T")[0],
+      notes: po.notes || "",
+      items:
+        po.items && po.items.length > 0
+          ? po.items.map((it) => ({
+              productId: it.productId || 1,
+              sku: it.sku,
+              productName: it.productName,
+              uom: it.uom || "DUS",
+              productUomId: it.productUomId || 1,
+              orderedQty: it.orderedQty,
+              unitPrice: it.unitPrice,
+            }))
+          : [
+              {
+                productId: 1,
+                sku: "KRD-PNK-60",
+                productName: "Hello Pinky",
+                uom: "DUS (60 Pcs)",
+                productUomId: 1,
+                orderedQty: 25,
+                unitPrice: 59460,
+              },
+            ],
+    });
+    setIsCreateModalOpen(true);
+  };
+
+  const handleDeletePo = async (id: string, poNumber: string) => {
+    const isConfirmed = window.confirm(
+      `Apakah Anda yakin ingin menghapus Purchase Order ${poNumber}? Tindakan ini akan menghapus dokumen draf secara permanen.`
+    );
+    if (!isConfirmed) return;
+
+    try {
+      const numericId = parseInt(id, 10);
+      if (!isNaN(numericId)) {
+        await api.inbound.deletePo(numericId);
+      }
+      setPoList((prev) => prev.filter((p) => p.id !== id));
+      showToast(`Purchase Order ${poNumber} berhasil dihapus dari sistem!`);
+    } catch (err: any) {
+      console.error("Gagal menghapus PO:", err);
+      alert(
+        err?.response?.data?.message ||
+          `Gagal menghapus PO ${poNumber}. Pastikan status PO masih DRAFT.`
+      );
+    }
+  };
+
   const handleConfirmPo = async (id: string) => {
     try {
       const numericId = parseInt(id, 10);
@@ -394,24 +473,34 @@ export default function PurchaseOrdersPage() {
         })),
       };
 
-      const res = await api.inbound.createPo(payload);
-      const created = res?.data || res;
-
-      // Reload fresh list from DB
-      await loadPoList();
-
-      setIsCreateModalOpen(false);
-      showToast(
-        `Purchase Order ${created?.poNumber || "Baru"} (${formatRupiah(subtotal)}) berhasil disimpan di database!`
-      );
-    } catch (err) {
+      if (editingPo) {
+        const numericId = parseInt(editingPo.id, 10);
+        if (!isNaN(numericId)) {
+          await api.inbound.updatePo(numericId, payload);
+        }
+        await loadPoList();
+        setIsCreateModalOpen(false);
+        setEditingPo(null);
+        showToast(
+          `Purchase Order ${editingPo.poNumber} (${formatRupiah(subtotal)}) berhasil diperbarui!`
+        );
+      } else {
+        const res = await api.inbound.createPo(payload);
+        const created = res?.data || res;
+        await loadPoList();
+        setIsCreateModalOpen(false);
+        showToast(
+          `Purchase Order ${created?.poNumber || "Baru"} (${formatRupiah(subtotal)}) berhasil disimpan di database!`
+        );
+      }
+    } catch (err: any) {
       console.warn("Gagal simpan PO via API, menggunakan penyimpanan fallback:", err);
       const fallbackPo: PurchaseOrderData = {
-        id: `po-${Date.now()}`,
-        poNumber: `PO-DIS10114`,
+        id: editingPo ? editingPo.id : `po-${Date.now()}`,
+        poNumber: editingPo ? editingPo.poNumber : `PO-DIS10114`,
         supplierId: newPoData.supplierId,
         supplierName: newPoData.supplierName,
-        orderDate: new Date().toISOString().split("T")[0],
+        orderDate: editingPo ? editingPo.orderDate : new Date().toISOString().split("T")[0],
         expectedDate: newPoData.expectedDate,
         status: "DRAFT",
         totalAmount: subtotal,
@@ -421,9 +510,15 @@ export default function PurchaseOrdersPage() {
           totalPrice: it.orderedQty * it.unitPrice,
         })),
       };
-      setPoList([fallbackPo, ...poList]);
+      if (editingPo) {
+        setPoList((prev) => prev.map((p) => (p.id === editingPo.id ? fallbackPo : p)));
+        showToast(`Purchase Order ${fallbackPo.poNumber} berhasil diperbarui!`);
+      } else {
+        setPoList([fallbackPo, ...poList]);
+        showToast(`Purchase Order ${fallbackPo.poNumber} berhasil ditambahkan!`);
+      }
       setIsCreateModalOpen(false);
-      showToast(`Purchase Order ${fallbackPo.poNumber} berhasil ditambahkan!`);
+      setEditingPo(null);
     } finally {
       setIsSaving(false);
     }
@@ -433,7 +528,7 @@ export default function PurchaseOrdersPage() {
     return new Intl.NumberFormat("id-ID", {
       style: "currency",
       currency: "IDR",
-      maximumFractionDigits: 0,
+      maximumFractionDigits: 2,
     }).format(val);
   };
 
@@ -471,7 +566,7 @@ export default function PurchaseOrdersPage() {
     (sum, it) => sum + it.orderedQty * it.unitPrice,
     0
   );
-  const modalPpn11 = Math.round(modalSubtotalDpp * 0.11);
+  const modalPpn11 = Number((modalSubtotalDpp * 0.11).toFixed(2));
   const modalGrandTotal = modalSubtotalDpp + modalPpn11;
 
   return (
@@ -504,7 +599,7 @@ export default function PurchaseOrdersPage() {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={() => setIsCreateModalOpen(true)}
+            onClick={handleOpenCreatePo}
             className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
           >
             <Plus className="w-4 h-4" /> Buat PO Baru
@@ -596,7 +691,7 @@ export default function PurchaseOrdersPage() {
                     </td>
 
                     <td className="px-5 py-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
+                      <div className="flex items-center justify-center gap-1.5">
                         <button
                           onClick={() => {
                             setSelectedPoDetail(po);
@@ -609,13 +704,31 @@ export default function PurchaseOrdersPage() {
                         </button>
 
                         {po.status === "DRAFT" && (
-                          <button
-                            onClick={() => handleConfirmPo(po.id)}
-                            className="p-1.5 rounded-lg border border-cyan-200 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 transition cursor-pointer"
-                            title="Konfirmasi PO (Siap Terima QC)"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleOpenEditPo(po)}
+                              className="p-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition cursor-pointer"
+                              title="Edit Purchase Order (Draf)"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              onClick={() => handleDeletePo(po.id, po.poNumber)}
+                              className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition cursor-pointer"
+                              title="Hapus Purchase Order (Draf)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              onClick={() => handleConfirmPo(po.id)}
+                              className="p-1.5 rounded-lg border border-cyan-200 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/40 text-cyan-600 dark:text-cyan-400 hover:bg-cyan-100 dark:hover:bg-cyan-900/60 transition cursor-pointer"
+                              title="Konfirmasi PO (Siap Terima QC)"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -831,10 +944,14 @@ export default function PurchaseOrdersPage() {
                 </div>
                 <div>
                   <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                    Buat Purchase Order (PO) Pengadaan Baru
+                    {editingPo
+                      ? `Edit Purchase Order (${editingPo.poNumber})`
+                      : "Buat Purchase Order (PO) Pengadaan Baru"}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Pilih pabrikan dari Master Data Pemasok dan tentukan item es krim dari Master Data Produk.
+                    {editingPo
+                      ? `Perbarui rincian item atau data pengadaan untuk ${editingPo.poNumber}.`
+                      : "Pilih pabrikan dari Master Data Pemasok dan tentukan item es krim dari Master Data Produk."}
                   </p>
                 </div>
               </div>
@@ -938,12 +1055,13 @@ export default function PurchaseOrdersPage() {
                         <label className="block text-[10px] text-slate-400 mb-0.5 text-center">Qty (Dus)</label>
                         <input
                           type="number"
-                          min="1"
+                          min="0.01"
+                          step="any"
                           required
                           value={item.orderedQty}
                           onChange={(e) => {
                             const newItems = [...newPoData.items];
-                            newItems[idx].orderedQty = Math.max(1, Number(e.target.value));
+                            newItems[idx].orderedQty = Number(e.target.value);
                             setNewPoData({ ...newPoData, items: newItems });
                           }}
                           className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-center font-mono font-bold"
@@ -956,12 +1074,12 @@ export default function PurchaseOrdersPage() {
                         <input
                           type="number"
                           min="0"
-                          step="5"
+                          step="any"
                           required
                           value={item.unitPrice}
                           onChange={(e) => {
                             const newItems = [...newPoData.items];
-                            newItems[idx].unitPrice = Math.max(0, Number(e.target.value));
+                            newItems[idx].unitPrice = Number(e.target.value);
                             setNewPoData({ ...newPoData, items: newItems });
                           }}
                           className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-right font-mono"
@@ -1040,7 +1158,11 @@ export default function PurchaseOrdersPage() {
                   disabled={isSaving}
                   className="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 disabled:opacity-50 text-white text-xs font-bold shadow-md cursor-pointer flex items-center gap-1.5"
                 >
-                  {isSaving ? "Menyimpan ke Database..." : "Simpan & Terbitkan PO"}
+                  {isSaving
+                    ? "Menyimpan ke Database..."
+                    : editingPo
+                    ? "Simpan Perubahan PO"
+                    : "Simpan & Terbitkan PO"}
                 </button>
               </div>
             </form>
