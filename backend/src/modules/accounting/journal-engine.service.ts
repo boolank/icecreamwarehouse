@@ -49,6 +49,8 @@ export class JournalEngineService {
     const repo = queryRunner ? queryRunner.manager.getRepository(ChartOfAccount) : this.coaRepo;
     const aliases: Record<string, string[]> = {
       "1130": ["1-10400", "1130", "1104"],
+      "1-10600": ["1-10600", "1160"],
+      "1160": ["1-10600", "1160"],
       "2101": ["2-10200", "2101", "2100"],
       "2-10200": ["2-10200", "2101", "2100"],
       "1110": ["1-10100", "1110", "1101"],
@@ -103,15 +105,26 @@ export class JournalEngineService {
       const entryNumber = await this.generateEntryNumber(runner);
       const accInventory = await this.getAccountByNumber("1130", runner); // Persediaan Es Krim
       const accPayable = await this.getAccountByNumber("2101", runner);   // Utang Usaha
+      let accPpn: ChartOfAccount | null = null;
+      try {
+        accPpn = await this.getAccountByNumber("1-10600", runner); // PPN Masukan
+      } catch {
+        accPpn = null;
+      }
+
+      // Hitung DPP dan PPN Masukan 11%
+      const dppAmount = totalAmount;
+      const ppnAmount = Math.round(dppAmount * 0.11);
+      const invoiceTotal = accPpn ? dppAmount + ppnAmount : dppAmount;
 
       const journal = runner.manager.create(JournalEntry, {
         entryNumber,
         transactionDate: new Date().toISOString().split("T")[0],
         referenceType: "INBOUND",
         referenceCode: poNumber,
-        description: `Penerimaan Pasokan PO ${poNumber} dari ${supplierName} (Suhu Valid ≤ -18°C)`,
-        totalDebit: totalAmount,
-        totalCredit: totalAmount,
+        description: `Penerimaan Pasokan PO ${poNumber} dari ${supplierName} (Faktur termasuk PPN 11%)`,
+        totalDebit: invoiceTotal,
+        totalCredit: invoiceTotal,
         isPosted: true,
         createdBy: userId,
         postedBy: userId,
@@ -119,32 +132,50 @@ export class JournalEngineService {
       });
 
       const savedJournal = await runner.manager.save(journal);
+      const lines: JournalLine[] = [];
 
-      // Line 1: Debit Persediaan
-      const lineDebit = runner.manager.create(JournalLine, {
-        journalId: savedJournal.id,
-        accountId: accInventory.id,
-        description: `Persediaan Es Krim - Inbound PO ${poNumber}`,
-        debitAmount: totalAmount,
-        creditAmount: 0,
-      });
+      // Line 1: Debit Persediaan (DPP)
+      lines.push(
+        runner.manager.create(JournalLine, {
+          journalId: savedJournal.id,
+          accountId: accInventory.id,
+          description: `Persediaan Es Krim (DPP) - Inbound PO ${poNumber}`,
+          debitAmount: dppAmount,
+          creditAmount: 0,
+        })
+      );
 
-      // Line 2: Kredit Utang Usaha
-      const lineCredit = runner.manager.create(JournalLine, {
-        journalId: savedJournal.id,
-        accountId: accPayable.id,
-        description: `Utang Pembelian Pasokan kepada ${supplierName}`,
-        debitAmount: 0,
-        creditAmount: totalAmount,
-      });
+      // Line 2: Debit PPN Masukan (PPN 11%) jika akun tersedia
+      if (accPpn && ppnAmount > 0) {
+        lines.push(
+          runner.manager.create(JournalLine, {
+            journalId: savedJournal.id,
+            accountId: accPpn.id,
+            description: `PPN Masukan 11% - Inbound PO ${poNumber}`,
+            debitAmount: ppnAmount,
+            creditAmount: 0,
+          })
+        );
+      }
 
-      await runner.manager.save([lineDebit, lineCredit]);
+      // Line 3: Kredit Utang Usaha (Total Faktur Tagihan Supplier)
+      lines.push(
+        runner.manager.create(JournalLine, {
+          journalId: savedJournal.id,
+          accountId: accPayable.id,
+          description: `Utang Tagihan Pembelian (DPP + PPN) kepada ${supplierName}`,
+          debitAmount: 0,
+          creditAmount: invoiceTotal,
+        })
+      );
+
+      await runner.manager.save(lines);
 
       if (isLocalRunner) {
         await runner.commitTransaction();
       }
 
-      savedJournal.lines = [lineDebit, lineCredit];
+      savedJournal.lines = lines;
       return savedJournal;
     } catch (err) {
       if (isLocalRunner) {

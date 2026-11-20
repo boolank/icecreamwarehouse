@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import { CurrencyInput } from "@/components/ui/currency-input";
 
 interface ExpenseItem {
   id: number;
@@ -555,14 +556,12 @@ export default function ExpensesPage() {
                   <label className="block text-xs font-medium text-slate-300 mb-1">
                     Jumlah Pengeluaran (Rp) *
                   </label>
-                  <input
-                    type="number"
-                    min="1"
+                  <CurrencyInput
+                    value={Number(formData.amount) || 0}
                     required
-                    placeholder="Contoh: 350000"
-                    value={formData.amount}
-                    onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white font-mono font-semibold focus:border-emerald-500 focus:outline-none"
+                    placeholder="Contoh: 350.000"
+                    onChange={(val) => setFormData({ ...formData, amount: String(val) })}
+                    className="text-sm font-semibold"
                   />
                 </div>
 

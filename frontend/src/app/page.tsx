@@ -16,6 +16,8 @@ import {
   Warehouse,
   CheckCircle2,
   RefreshCw,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -169,6 +171,15 @@ export default function DashboardPage() {
   }, [stocks]);
 
   const criticalCount = fefoItems.filter((i) => i.statusLevel === "danger").length;
+
+  // Pagination untuk tabel FEFO Watchlist
+  const [fefoPage, setFefoPage] = useState(1);
+  const fefoPageSize = 5;
+  const totalFefoPages = Math.ceil(fefoItems.length / fefoPageSize) || 1;
+  const paginatedFefoItems = useMemo(() => {
+    const start = (fefoPage - 1) * fefoPageSize;
+    return fefoItems.slice(start, start + fefoPageSize);
+  }, [fefoItems, fefoPage, fefoPageSize]);
 
   // Data telemetri suhu riil
   const chartTempData = useMemo(() => {
@@ -576,8 +587,8 @@ export default function DashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-              {fefoItems.length > 0 ? (
-                fefoItems.map((row) => (
+              {paginatedFefoItems.length > 0 ? (
+                paginatedFefoItems.map((row) => (
                   <tr
                     key={`${row.sku}-${row.batch}`}
                     className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition"
@@ -642,6 +653,39 @@ export default function DashboardPage() {
             </tbody>
           </table>
         </div>
+
+        {/* FEFO Table Pagination Controls */}
+        {fefoItems.length > fefoPageSize && (
+          <div className="p-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
+            <span>
+              Menampilkan {Math.min((fefoPage - 1) * fefoPageSize + 1, fefoItems.length)} -{" "}
+              {Math.min(fefoPage * fefoPageSize, fefoItems.length)} dari {fefoItems.length} batch
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={fefoPage <= 1}
+                onClick={() => setFefoPage((prev) => Math.max(1, prev - 1))}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                title="Halaman Sebelumnya"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="px-2 font-mono font-semibold text-slate-700 dark:text-slate-300">
+                {fefoPage} / {totalFefoPages}
+              </span>
+              <button
+                type="button"
+                disabled={fefoPage >= totalFefoPages}
+                onClick={() => setFefoPage((prev) => Math.min(totalFefoPages, prev + 1))}
+                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                title="Halaman Berikutnya"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

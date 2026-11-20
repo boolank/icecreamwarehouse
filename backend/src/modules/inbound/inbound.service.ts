@@ -106,6 +106,10 @@ export class InboundService {
       poItems.push(poItem);
     }
 
+    const subtotalDpp = totalAmount;
+    const ppn11 = Math.round(subtotalDpp * 0.11);
+    const invoiceGrandTotal = subtotalDpp + ppn11;
+
     const po = this.poRepo.create({
       poNumber,
       supplierId: dto.supplierId,
@@ -113,7 +117,7 @@ export class InboundService {
       expectedDate: dto.expectedDate,
       status: "DRAFT",
       notes: dto.notes,
-      totalAmount,
+      totalAmount: invoiceGrandTotal,
       createdBy: userId,
       items: poItems,
     });
@@ -200,7 +204,10 @@ export class InboundService {
         poItems.push(poItem);
       }
       await this.poItemRepo.save(poItems);
-      po.totalAmount = totalAmount;
+      const subtotalDpp = totalAmount;
+      const ppn11 = Math.round(subtotalDpp * 0.11);
+      const invoiceGrandTotal = subtotalDpp + ppn11;
+      po.totalAmount = invoiceGrandTotal;
       po.items = poItems;
     }
 

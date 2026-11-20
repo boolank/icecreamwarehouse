@@ -32,6 +32,7 @@ import {
 import { formatRupiah } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import { CurrencyInput } from "@/components/ui/currency-input";
 
 interface LoanPaymentRecord {
   id: string | number;
@@ -735,16 +736,14 @@ export default function ExternalLoansPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Plafon Pokok (Rp)
                   </label>
-                  <input
-                    type="number"
-                    min="10000000"
-                    step="10000000"
-                    required
+                  <CurrencyInput
                     value={newLoanData.principalAmount}
-                    onChange={(e) =>
-                      setNewLoanData({ ...newLoanData, principalAmount: Number(e.target.value) })
+                    onChange={(val) =>
+                      setNewLoanData({ ...newLoanData, principalAmount: val })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+                    placeholder="Contoh: 400.000.000"
+                    required
+                    className="font-bold"
                   />
                 </div>
 
@@ -920,19 +919,17 @@ export default function ExternalLoansPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Porsi Angsuran Pokok (Rp) <span className="text-rose-500">*</span>
                   </label>
-                  <input
-                    type="number"
-                    min="1"
+                  <CurrencyInput
+                    value={payInstallmentData.principalAmount}
                     max={selectedLoan.remainingPrincipal}
                     required
-                    value={payInstallmentData.principalAmount}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setPayInstallmentData({
                         ...payInstallmentData,
-                        principalAmount: Number(e.target.value),
+                        principalAmount: val,
                       })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+                    className="font-bold"
                   />
                   <p className="text-[10px] text-slate-400 mt-1">Mengurangi Liabilitas ({selectedLoan.liabilityAccount.split(" ")[0]})</p>
                 </div>
@@ -941,18 +938,16 @@ export default function ExternalLoansPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Porsi Bunga Pinjaman (Rp) <span className="text-rose-500">*</span>
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
+                  <CurrencyInput
                     value={payInstallmentData.interestAmount}
-                    onChange={(e) =>
+                    required
+                    onChange={(val) =>
                       setPayInstallmentData({
                         ...payInstallmentData,
-                        interestAmount: Number(e.target.value),
+                        interestAmount: val,
                       })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono font-bold text-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+                    className="font-bold text-amber-500"
                   />
                   <p className="text-[10px] text-slate-400 mt-1">Dicatat ke Beban Bunga (6501)</p>
                 </div>

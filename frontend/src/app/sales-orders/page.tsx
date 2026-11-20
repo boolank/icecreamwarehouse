@@ -31,6 +31,7 @@ import {
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import { CurrencyInput } from "@/components/ui/currency-input";
 
 interface SoItemRow {
   sku: string;
@@ -900,7 +901,7 @@ export default function SalesOrdersPage() {
                   </div>
                 )}
 
-                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                <div className="space-y-2.5 min-h-[300px] sm:min-h-[340px] max-h-[460px] overflow-y-auto pr-1 pb-24 p-2 rounded-2xl bg-slate-100/50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800/80">
                   {formData.items.map((it, idx) => {
                     const lineSubtotalBruto = it.orderedQty * it.unitPrice;
                     const lineDiscAmt = lineSubtotalBruto * (it.discountPct / 100);
@@ -1047,19 +1048,16 @@ export default function SalesOrdersPage() {
                     <Tag className="w-3 h-3 text-rose-500" />
                     Diskon Promosi Faktur Global (Rp)
                   </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="10000"
-                    placeholder="Contoh: 100000"
+                  <CurrencyInput
                     value={formData.orderDiscountAmount}
-                    onChange={(e) =>
+                    placeholder="Contoh: 100.000"
+                    onChange={(val) =>
                       setFormData({
                         ...formData,
-                        orderDiscountAmount: Math.max(0, Number(e.target.value)),
+                        orderDiscountAmount: val,
                       })
                     }
-                    className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-xs font-mono font-bold text-rose-600 focus:outline-none focus:ring-2 focus:ring-rose-500/30"
+                    className="font-bold text-rose-600"
                   />
                   <p className="text-[10px] text-slate-400 mt-1">
                     Potongan tambahan pada total pesanan (misal: promo pembukaan, cash discount).

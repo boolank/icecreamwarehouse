@@ -43,7 +43,16 @@ export function SearchableSelect({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  // Selected Option
+  // Helper to safely render sublabel without [object Object]
+  const renderSublabel = (sub: any) => {
+    if (!sub) return null;
+    if (typeof sub === "object") {
+      const text = sub.category_name || sub.name || sub.code || "";
+      return text ? String(text) : null;
+    }
+    const str = String(sub);
+    return str.includes("[object") ? null : str;
+  };
   const selectedOption = useMemo(() => {
     return options.find((opt) => String(opt.value) === String(value));
   }, [options, value]);
@@ -178,9 +187,9 @@ export function SearchableSelect({
               <span className="font-semibold text-slate-900 dark:text-white truncate">
                 {selectedOption.label}
               </span>
-              {selectedOption.sublabel && (
+              {renderSublabel(selectedOption.sublabel) && (
                 <span className="text-[10px] text-slate-400 shrink-0 hidden md:inline">
-                  • {selectedOption.sublabel}
+                  • {renderSublabel(selectedOption.sublabel)}
                 </span>
               )}
             </div>
@@ -271,9 +280,9 @@ export function SearchableSelect({
                       )}
                       <div className="truncate">
                         <span className="block truncate">{opt.label}</span>
-                        {opt.sublabel && (
+                        {renderSublabel(opt.sublabel) && (
                           <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-normal truncate">
-                            {opt.sublabel}
+                            {renderSublabel(opt.sublabel)}
                           </span>
                         )}
                       </div>

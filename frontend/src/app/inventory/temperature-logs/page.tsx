@@ -1,24 +1,23 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ThermometerSnowflake,
   Search,
   Filter,
-  Calendar,
   Download,
-  AlertTriangle,
   CheckCircle2,
-  Warehouse,
-  Truck,
-  ArrowUpRight,
+  AlertTriangle,
+  RefreshCw,
+  Loader2,
 } from "lucide-react";
+import { api } from "@/lib/api";
 
 interface TempLog {
   id: number;
   locationCode: string;
   locationName: string;
-  type: "COLD_ROOM" | "FREEZER_RACK" | "REEFER_TRUCK";
+  type: "COLD_ROOM" | "FREEZER_RACK" | "REEFER_TRUCK" | string;
   recordedAt: string;
   temperature: number;
   sensorId: string;
@@ -26,61 +25,44 @@ interface TempLog {
 }
 
 export default function TemperatureLogsPage() {
+  const [logs, setLogs] = useState<TempLog[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("ALL");
 
-  const logs: TempLog[] = [
-    {
-      id: 1,
-      locationCode: "FREEZER-01",
-      locationName: "Deep Freezer Room A",
-      type: "COLD_ROOM",
-      recordedAt: "2026-10-31 12:45:00",
-      temperature: -22.4,
-      sensorId: "SNS-FRZ-001",
-      status: "NORMAL",
-    },
-    {
-      id: 2,
-      locationCode: "FREEZER-02",
-      locationName: "Deep Freezer Room B",
-      type: "COLD_ROOM",
-      recordedAt: "2026-10-31 12:45:00",
-      temperature: -21.8,
-      sensorId: "SNS-FRZ-002",
-      status: "NORMAL",
-    },
-    {
-      id: 3,
-      locationCode: "TRK-01",
-      locationName: "Truk Reefer Box B 9124 KLD",
-      type: "REEFER_TRUCK",
-      recordedAt: "2026-10-31 12:40:00",
-      temperature: -20.1,
-      sensorId: "SNS-TRK-001",
-      status: "NORMAL",
-    },
-    {
-      id: 4,
-      locationCode: "ANTE-ROOM",
-      locationName: "Ruang Ante-Room Repacking",
-      type: "COLD_ROOM",
-      recordedAt: "2026-10-31 12:35:00",
-      temperature: 4.2,
-      sensorId: "SNS-ANTE-001",
-      status: "NORMAL",
-    },
-    {
-      id: 5,
-      locationCode: "KRN-01",
-      locationName: "Rak Karantina Retur",
-      type: "FREEZER_RACK",
-      recordedAt: "2026-10-31 12:30:00",
-      temperature: -19.5,
-      sensorId: "SNS-KRN-001",
-      status: "NORMAL",
-    },
-  ];
+  const loadLogs = async () => {
+    try {
+      setIsLoading(true);
+      const data = await api.inbound.getTemperatureLogs();
+      if (Array.isArray(data) && data.length > 0) {
+        const mapped: TempLog[] = data.map((l: any) => {
+          const temp = Number(l.temperatureCelsius ?? l.temperature_celsius ?? -20);
+          return {
+            id: Number(l.id),
+            locationCode: l.freezerLocation?.code || `LOC-${l.freezerLocationId || "01"}`,
+            locationName: l.freezerLocation?.name || "Freezer Cold Storage",
+            type: l.freezerLocation?.location_type || "COLD_ROOM",
+            recordedAt: new Date(l.recordedAt || l.createdAt || l.recorded_at).toLocaleString("id-ID"),
+            temperature: temp,
+            sensorId: l.notes?.includes("SNS") ? l.notes : `SNS-FRZ-${String(l.freezerLocationId || "01").padStart(3, "0")}`,
+            status: temp <= -18 ? "NORMAL" : temp <= -15 ? "WARNING" : "CRITICAL",
+          };
+        });
+        setLogs(mapped);
+      } else {
+        setLogs([]);
+      }
+    } catch (err) {
+      console.error("Gagal memuat log suhu dari API:", err);
+      setLogs([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLogs();
+  }, []);
 
   const filteredLogs = logs.filter((l) => {
     const matchesSearch =
@@ -102,16 +84,25 @@ export default function TemperatureLogsPage() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-                Log Riwayat Suhu Cold Storage & IoT Sensor
+                Log Riwayat Suhu Cold Storage &amp; IoT Sensor
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Pencatatan Suhu Otomatis Real-Time Setiap 15 Menit untuk Menjamin Standar &le; -18&deg;C
+                Pencatatan Suhu Otomatis Real-Time dari PostgreSQL Database untuk Menjamin Standar &le; -18&deg;C
               </p>
             </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            onClick={loadLogs}
+            disabled={isLoading}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-50 cursor-pointer"
+            title="Refresh Data"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-cyan-500" : ""}`} />
+            Refresh
+          </button>
           <a
             href="/monitoring-suhu"
             className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
@@ -120,7 +111,7 @@ export default function TemperatureLogsPage() {
           </a>
           <button
             onClick={() => alert("Mengunduh data log audit suhu format CSV/Excel...")}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-cyan-600 text-white hover:bg-cyan-700 transition"
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-cyan-600 text-white hover:bg-cyan-700 transition cursor-pointer"
           >
             <Download className="w-4 h-4" />
             Export Audit Log
@@ -156,6 +147,9 @@ export default function TemperatureLogsPage() {
             </select>
           </div>
         </div>
+        <div className="text-xs text-slate-400">
+          Total Log Terdata: <span className="font-bold text-slate-700 dark:text-slate-200">{filteredLogs.length}</span> baris
+        </div>
       </div>
 
       {/* Logs Table */}
@@ -172,38 +166,72 @@ export default function TemperatureLogsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {filteredLogs.map((log) => (
-                <tr
-                  key={log.id}
-                  className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-                >
-                  <td className="py-3.5 px-4 font-mono text-slate-500">
-                    {log.recordedAt}
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <span className="font-semibold text-slate-900 dark:text-white">
-                      {log.locationName}
-                    </span>
-                    <span className="ml-2 font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      {log.locationCode}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 font-mono text-slate-500 text-[11px]">
-                    {log.sensorId}
-                  </td>
-                  <td className="py-3.5 px-4 text-center">
-                    <span className="inline-flex items-center gap-1 font-mono font-bold text-sm px-2.5 py-1 rounded-md bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300">
-                      {log.temperature.toFixed(1)}&deg;C
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 text-center">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                      <CheckCircle2 className="w-3 h-3" />
-                      AMAN & VALID
-                    </span>
+              {isLoading ? (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                    <Loader2 className="w-6 h-6 animate-spin mx-auto text-cyan-500 mb-2" />
+                    Memuat riwayat sensor suhu dari database...
                   </td>
                 </tr>
-              ))}
+              ) : filteredLogs.length > 0 ? (
+                filteredLogs.map((log) => (
+                  <tr
+                    key={log.id}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                  >
+                    <td className="py-3.5 px-4 font-mono text-slate-500">
+                      {log.recordedAt}
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {log.locationName}
+                      </span>
+                      <span className="ml-2 font-mono text-[10px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                        {log.locationCode}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-slate-500 text-[11px]">
+                      {log.sensorId}
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      <span
+                        className={`inline-flex items-center gap-1 font-mono font-bold text-sm px-2.5 py-1 rounded-md ${
+                          log.temperature <= -18
+                            ? "bg-cyan-50 dark:bg-cyan-950/50 text-cyan-700 dark:text-cyan-300"
+                            : "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300"
+                        }`}
+                      >
+                        {log.temperature.toFixed(1)}&deg;C
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-4 text-center">
+                      {log.status === "NORMAL" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+                          <CheckCircle2 className="w-3 h-3" />
+                          AMAN &amp; VALID
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                          <AlertTriangle className="w-3 h-3" />
+                          SUHU TIDAK STANDAR
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={5} className="py-12 text-center text-slate-400">
+                    <ThermometerSnowflake className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-700 mb-2" />
+                    <p className="font-semibold text-slate-600 dark:text-slate-400">
+                      Belum Ada Log Sensor Suhu Terdata di Database
+                    </p>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Data log suhu akan otomatis tercatat setiap kali proses Inbound QC berlangsung atau IoT sensor mengirimkan data telemetri.
+                    </p>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -211,4 +239,3 @@ export default function TemperatureLogsPage() {
     </div>
   );
 }
-

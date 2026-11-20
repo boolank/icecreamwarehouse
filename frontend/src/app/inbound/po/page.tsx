@@ -26,6 +26,7 @@ import {
 import { api } from "@/lib/api";
 import { MASTER_PRODUCTS } from "@/lib/products-data";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import { CurrencyInput } from "@/components/ui/currency-input";
 
 interface PoItem {
   id?: number;
@@ -91,6 +92,8 @@ const DEFAULT_PO_PRICES: Record<string, number> = {
   "KRD-YUM-50": 49550,
   "KRD-PAP-100": 75000,
   "KRD-FRP-100": 75000,
+  "KRD-JRK-50": 49550,
+  "KRD-SNF-60": 64865,
 };
 
 const INITIAL_POS: PurchaseOrderData[] = [];
@@ -543,14 +546,14 @@ export default function PurchaseOrdersPage() {
 
   const productOptions: SelectOption[] = React.useMemo(() => {
     return activeProducts.map((p: any) => {
-      const catName =
-        typeof p.category === "object" && p.category !== null
-          ? p.category.name || p.category.category_name || ""
-          : typeof p.category === "string"
-          ? p.category
-          : typeof p.category_name === "string"
-          ? p.category_name
-          : "";
+      let catName = "";
+      if (p.category && typeof p.category === "object") {
+        catName = p.category.category_name || p.category.name || "";
+      } else if (typeof p.category === "string") {
+        catName = p.category;
+      } else if (typeof p.category_name === "string") {
+        catName = p.category_name;
+      }
       return {
         value: p.id,
         label: p.name,
@@ -1071,18 +1074,16 @@ export default function PurchaseOrdersPage() {
                       {/* Unit Price Input */}
                       <div className="sm:col-span-2">
                         <label className="block text-[10px] text-slate-400 mb-0.5 text-right">Harga DPP / Dus</label>
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          required
+                        <CurrencyInput
                           value={item.unitPrice}
-                          onChange={(e) => {
+                          onChange={(val) => {
                             const newItems = [...newPoData.items];
-                            newItems[idx].unitPrice = Number(e.target.value);
+                            newItems[idx].unitPrice = val;
                             setNewPoData({ ...newPoData, items: newItems });
                           }}
-                          className="w-full px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-right font-mono"
+                          placeholder="0"
+                          required
+                          className="text-right"
                         />
                       </div>
 
