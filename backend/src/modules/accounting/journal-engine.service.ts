@@ -679,6 +679,254 @@ export class JournalEngineService {
   }
 
   /**
+   * Otomasi Jurnal Pencairan Pinjaman / Modal Awal:
+   * Debit: 1-10100 Kas Operasional / 1-10200 Bank BCA (Aset Kas Bertambah)
+   * Kredit: 2-10100 Pinjaman Perorangan (Kas Awal) / Utang Pinjaman (Liabilitas Bertambah)
+   */
+  async createLoanDisbursementJournal(params: {
+    loanCode: string;
+    facilityName: string;
+    creditorName: string;
+    principalAmount: number;
+    disbursementDate: string;
+    disbursementAccountCode?: string;
+    liabilityAccountCode?: string;
+    userId?: number;
+    queryRunner?: QueryRunner;
+  }): Promise<JournalEntry> {
+    const {
+      loanCode,
+      facilityName,
+      creditorName,
+      principalAmount,
+      disbursementDate,
+      disbursementAccountCode,
+      liabilityAccountCode,
+      userId,
+      queryRunner,
+    } = params;
+
+    if (principalAmount <= 0) {
+      throw new BadRequestException("Pokok pinjaman harus lebih dari nol.");
+    }
+
+    const runner = queryRunner || this.dataSource.createQueryRunner();
+    const isLocalRunner = !queryRunner;
+
+    if (isLocalRunner) {
+      await runner.connect();
+      await runner.startTransaction();
+    }
+
+    try {
+      const entryNumber = await this.generateEntryNumber(runner);
+      const accCashOrBank = await this.getAccountByNumber(
+        disbursementAccountCode || "1-10100",
+        runner
+      );
+      const accLiability = await this.getAccountByNumber(
+        liabilityAccountCode || "2-10100",
+        runner
+      );
+
+      const journal = runner.manager.create(JournalEntry, {
+        entryNumber,
+        transactionDate: disbursementDate || new Date().toISOString().split("T")[0],
+        referenceType: "LOAN_DISBURSEMENT",
+        referenceId: 0,
+        referenceCode: loanCode,
+        description: `Pencairan ${facilityName} dari ${creditorName} (Ref: ${loanCode})`,
+        totalDebit: principalAmount,
+        totalCredit: principalAmount,
+        isPosted: true,
+        createdBy: userId || 1,
+        postedBy: userId || 1,
+        postedAt: new Date(),
+      });
+
+      const savedJournal = await runner.manager.save(journal);
+
+      // Debit Kas / Bank (Aset Bertambah)
+      const lineDebit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accCashOrBank.id,
+        description: `Penerimaan Kas/Bank dari ${facilityName} (${creditorName})`,
+        debitAmount: principalAmount,
+        creditAmount: 0,
+      });
+
+      // Kredit Utang Pinjaman (Liabilitas Bertambah)
+      const lineCredit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accLiability.id,
+        description: `Kewajiban Pinjaman ${facilityName} - ${creditorName}`,
+        debitAmount: 0,
+        creditAmount: principalAmount,
+      });
+
+      await runner.manager.save([lineDebit, lineCredit]);
+      savedJournal.lines = [lineDebit, lineCredit];
+
+      if (isLocalRunner) {
+        await runner.commitTransaction();
+      }
+
+      return savedJournal;
+    } catch (err) {
+      if (isLocalRunner) {
+        await runner.rollbackTransaction();
+      }
+      throw err;
+    } finally {
+      if (isLocalRunner) {
+        await runner.release();
+      }
+    }
+  }
+
+  /**
+   * Otomasi Jurnal Pembayaran Angsuran Pinjaman:
+   * Debit: 2-10100 Pinjaman Perorangan (Liabilitas Berkurang)
+   * Debit: 6-10800 Beban Bunga (Bila ada bunga)
+   * Kredit: 1-10100 Kas Operasional / 1-10200 Bank BCA (Aset Kas Berkurang)
+   */
+  async createLoanPaymentJournal(params: {
+    loanCode: string;
+    facilityName: string;
+    creditorName: string;
+    installmentNo: number;
+    principalAmount: number;
+    interestAmount: number;
+    paymentDate: string;
+    bankAccountCode?: string;
+    liabilityAccountCode?: string;
+    referenceNo?: string;
+    notes?: string;
+    userId?: number;
+    queryRunner?: QueryRunner;
+  }): Promise<JournalEntry> {
+    const {
+      loanCode,
+      facilityName,
+      creditorName,
+      installmentNo,
+      principalAmount,
+      interestAmount,
+      paymentDate,
+      bankAccountCode,
+      liabilityAccountCode,
+      referenceNo,
+      notes,
+      userId,
+      queryRunner,
+    } = params;
+
+    const totalPaid = principalAmount + interestAmount;
+    if (totalPaid <= 0) {
+      throw new BadRequestException("Jumlah pembayaran angsuran harus lebih dari nol.");
+    }
+
+    const runner = queryRunner || this.dataSource.createQueryRunner();
+    const isLocalRunner = !queryRunner;
+
+    if (isLocalRunner) {
+      await runner.connect();
+      await runner.startTransaction();
+    }
+
+    try {
+      const entryNumber = await this.generateEntryNumber(runner);
+      const accLiability = await this.getAccountByNumber(
+        liabilityAccountCode || "2-10100",
+        runner
+      );
+      const accCashOrBank = await this.getAccountByNumber(
+        bankAccountCode || "1-10100",
+        runner
+      );
+
+      const journal = runner.manager.create(JournalEntry, {
+        entryNumber,
+        transactionDate: paymentDate || new Date().toISOString().split("T")[0],
+        referenceType: "LOAN_INSTALLMENT",
+        referenceId: 0,
+        referenceCode: loanCode,
+        description: `Pembayaran Angsuran ke-${installmentNo} ${facilityName} (${creditorName})${referenceNo ? ` [Ref: ${referenceNo}]` : ""}${notes ? ` - ${notes}` : ""}`,
+        totalDebit: totalPaid,
+        totalCredit: totalPaid,
+        isPosted: true,
+        createdBy: userId || 1,
+        postedBy: userId || 1,
+        postedAt: new Date(),
+      });
+
+      const savedJournal = await runner.manager.save(journal);
+      const lines: JournalLine[] = [];
+
+      // Line 1: Debit Pokok Pinjaman (Utang Berkurang)
+      if (principalAmount > 0) {
+        lines.push(
+          runner.manager.create(JournalLine, {
+            journalId: savedJournal.id,
+            accountId: accLiability.id,
+            description: `Pelunasan Pokok Angsuran ke-${installmentNo} ${loanCode}`,
+            debitAmount: principalAmount,
+            creditAmount: 0,
+          })
+        );
+      }
+
+      // Line 2: Debit Bunga Pinjaman (Bila ada)
+      if (interestAmount > 0) {
+        let accInterest: ChartOfAccount;
+        try {
+          accInterest = await this.getAccountByNumber("6-10800", runner);
+        } catch {
+          accInterest = accLiability;
+        }
+        lines.push(
+          runner.manager.create(JournalLine, {
+            journalId: savedJournal.id,
+            accountId: accInterest.id,
+            description: `Beban Bunga Angsuran ke-${installmentNo} ${loanCode}`,
+            debitAmount: interestAmount,
+            creditAmount: 0,
+          })
+        );
+      }
+
+      // Line 3: Kredit Kas/Bank (Kas Keluar)
+      lines.push(
+        runner.manager.create(JournalLine, {
+          journalId: savedJournal.id,
+          accountId: accCashOrBank.id,
+          description: `Pembayaran Kas/Bank Angsuran ke-${installmentNo} ${loanCode}`,
+          debitAmount: 0,
+          creditAmount: totalPaid,
+        })
+      );
+
+      await runner.manager.save(lines);
+      savedJournal.lines = lines;
+
+      if (isLocalRunner) {
+        await runner.commitTransaction();
+      }
+
+      return savedJournal;
+    } catch (err) {
+      if (isLocalRunner) {
+        await runner.rollbackTransaction();
+      }
+      throw err;
+    } finally {
+      if (isLocalRunner) {
+        await runner.release();
+      }
+    }
+  }
+
+  /**
    * Mengambil daftar seluruh jurnal beserta baris akunnya
    */
   async findAllJournals(): Promise<JournalEntry[]> {

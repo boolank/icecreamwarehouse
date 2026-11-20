@@ -471,6 +471,37 @@ export const api = {
       const res = await apiClient.post("/accounting/expenses", data);
       return res.data?.data || res.data;
     },
+
+    // Fasilitas Pinjaman & Utang Modal (Loans)
+    getLoans: async () => {
+      try {
+        const res = await apiClient.get("/accounting/loans");
+        return res.data?.data || res.data || [];
+      } catch (e) {
+        console.warn("api.accounting.getLoans error:", e);
+        return [];
+      }
+    },
+    getLoanById: async (id: number) => {
+      const res = await apiClient.get(`/accounting/loans/${id}`);
+      return res.data?.data || res.data;
+    },
+    createLoan: async (data: any) => {
+      const res = await apiClient.post("/accounting/loans", data);
+      return res.data?.data || res.data;
+    },
+    payLoanInstallment: async (id: number, data: any) => {
+      const res = await apiClient.post(`/accounting/loans/${id}/pay`, data);
+      return res.data?.data || res.data;
+    },
+    deleteLoan: async (id: number) => {
+      const res = await apiClient.delete(`/accounting/loans/${id}`);
+      return res.data?.data || res.data;
+    },
+    resetAllLoans: async () => {
+      const res = await apiClient.delete("/accounting/loans");
+      return res.data?.data || res.data;
+    },
   },
 };
 

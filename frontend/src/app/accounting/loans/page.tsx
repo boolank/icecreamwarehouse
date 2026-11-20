@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Landmark,
   Plus,
@@ -24,25 +24,30 @@ import {
   ArrowRight,
   TrendingDown,
   Percent,
-  Receipt
+  Receipt,
+  RefreshCw,
+  Trash2,
+  AlertCircle
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
+import { api } from "@/lib/api";
+import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 
 interface LoanPaymentRecord {
-  id: string;
+  id: string | number;
   paymentDate: string;
   installmentNo: number;
   principalAmount: number;
   interestAmount: number;
   totalPaid: number;
   bankAccount: string;
-  referenceNo: string;
-  paidBy: string;
-  notes: string;
+  referenceNo?: string;
+  paidBy?: string;
+  notes?: string;
 }
 
 interface LoanFacility {
-  id: string;
+  id: string | number;
   loanCode: string;
   facilityName: string;
   creditorName: string;
@@ -57,34 +62,33 @@ interface LoanFacility {
   monthlyTotal: number;
   remainingPrincipal: number;
   liabilityAccount: string;
+  disbursementAccount?: string;
   status: "AKTIF" | "MENDEKATI_JATUH_TEMPO" | "LUNAS";
   payments: LoanPaymentRecord[];
 }
 
-const REAL_LOAN_121M: LoanFacility = {
-  id: "loan-indiv-01",
-  loanCode: "LOAN-INDIV-2026-001",
-  facilityName: "Pinjaman Modal Kerja Awal (Perorangan)",
-  creditorName: "Investor / Pihak Perorangan",
-  loanType: "PINJAMAN_PIHAK_KETIGA",
-  principalAmount: 121000000,
-  interestRatePct: 0,
-  tenorMonths: 12,
-  disbursementDate: "2026-10-01",
-  maturityDate: "2027-10-01",
-  monthlyPrincipal: 10083333,
-  monthlyInterest: 0,
-  monthlyTotal: 10083333,
-  remainingPrincipal: 121000000,
-  liabilityAccount: "2103 Utang Pinjaman Pihak Ketiga / Perorangan",
-  status: "AKTIF",
-  payments: [],
-};
+const DISBURSEMENT_ACCOUNTS: SelectOption[] = [
+  { value: "1-10100", label: "1-10100 Kas Operasional", badge: "KAS TUNAI", sublabel: "Pencairan langsung ke brankas/kas tunai" },
+  { value: "1-10200", label: "1-10200 Bank BCA", badge: "REK GIRO", sublabel: "Pencairan transfer ke Rekening Operasional BCA" },
+];
 
-const DEMO_LOANS: LoanFacility[] = [];
+const LIABILITY_ACCOUNTS: SelectOption[] = [
+  { value: "2-10100", label: "2-10100 Pinjaman Perorangan (Kas Awal)", badge: "MODAL AWAL", sublabel: "Utang Pinjaman Pihak Ke-3 / Pemegang Saham" },
+  { value: "2-10200", label: "2-10200 Utang Usaha / Dagang", badge: "UTANG DAGANG", sublabel: "Kewajiban Dagang Supplier" },
+  { value: "2-10300", label: "2-10300 Beban Akrual / Utang Biaya", badge: "AKRUAL", sublabel: "Kewajiban Beban Operasional" },
+];
+
+const LOAN_TYPE_OPTIONS: SelectOption[] = [
+  { value: "PINJAMAN_PIHAK_KETIGA", label: "Pinjaman Pemegang Saham / Pihak Ke-3", badge: "MODAL KERJA", sublabel: "Penyertaan Modal Kerja Perorangan (Bunga 0%)" },
+  { value: "KREDIT_MODAL_KERJA", label: "Kredit Modal Kerja (KMK)", badge: "BANK", sublabel: "Fasilitas Bank Jangka Menengah" },
+  { value: "INVESTASI_COLD_STORAGE", label: "Investasi Mesin Pendingin / Cold Storage", badge: "INVESTASI", sublabel: "Pembiayaan Fasilitas Cold Storage" },
+  { value: "LEASING_ARMADA_REEFER", label: "Leasing Armada Truk Reefer", badge: "LEASING", sublabel: "Pembiayaan Armada Pendingin" },
+];
 
 export default function ExternalLoansPage() {
   const [loans, setLoans] = useState<LoanFacility[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("Semua");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -95,18 +99,18 @@ export default function ExternalLoansPage() {
   const [isAmortizationModalOpen, setIsAmortizationModalOpen] = useState(false);
   const [selectedLoan, setSelectedLoan] = useState<LoanFacility | null>(null);
 
-  // Add Form State
+  // Add Form State (Default disesuaikan dengan Skenario Testing Modal Awal Rp 400 Jt Bunga 0% Tenor 24 Bulan)
   const [newLoanData, setNewLoanData] = useState({
-    loanCode: "",
-    facilityName: "",
-    creditorName: "",
-    loanType: "KREDIT_MODAL_KERJA" as LoanFacility["loanType"],
-    principalAmount: 100000000,
-    interestRatePct: 8.5,
+    loanCode: "LOAN-INDIV-2026-001",
+    facilityName: "Pinjaman Modal Kerja Awal (Pihak Ke-3)",
+    creditorName: "Investor / Pihak Perorangan",
+    loanType: "PINJAMAN_PIHAK_KETIGA" as LoanFacility["loanType"],
+    principalAmount: 400000000,
+    interestRatePct: 0,
     tenorMonths: 24,
     disbursementDate: new Date().toISOString().split("T")[0],
-    disbursementAccount: "1103 Bank BCA — Rekening Operasional",
-    liabilityAccount: "2201 Utang Bank Jangka Panjang",
+    disbursementAccount: "1-10100",
+    liabilityAccount: "2-10100",
   });
 
   // Installment Payment Form State
@@ -114,15 +118,65 @@ export default function ExternalLoansPage() {
     principalAmount: 0,
     interestAmount: 0,
     paymentDate: new Date().toISOString().split("T")[0],
-    bankAccount: "1103 Bank BCA — Rekening Operasional",
+    bankAccount: "1-10100",
     referenceNo: "",
     notes: "",
   });
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
-    setTimeout(() => setToastMsg(null), 3000);
+    setTimeout(() => setToastMsg(null), 3500);
   };
+
+  // Muat data pinjaman riil dari Database PostgreSQL
+  const loadLoans = async () => {
+    setIsLoading(true);
+    try {
+      const data = await api.accounting.getLoans();
+      if (Array.isArray(data)) {
+        const mapped: LoanFacility[] = data.map((l: any) => ({
+          id: l.id,
+          loanCode: l.loanCode || l.loan_code,
+          facilityName: l.facilityName || l.facility_name,
+          creditorName: l.creditorName || l.creditor_name,
+          loanType: l.loanType || l.loan_type,
+          principalAmount: Number(l.principalAmount || l.principal_amount || 0),
+          interestRatePct: Number(l.interestRatePct || l.interest_rate_pct || 0),
+          tenorMonths: Number(l.tenorMonths || l.tenor_months || 0),
+          disbursementDate: l.disbursementDate || l.disbursement_date,
+          maturityDate: l.maturityDate || l.maturity_date,
+          monthlyPrincipal: Number(l.monthlyPrincipal || l.monthly_principal || 0),
+          monthlyInterest: Number(l.monthlyInterest || l.monthly_interest || 0),
+          monthlyTotal: Number(l.monthlyTotal || l.monthly_total || 0),
+          remainingPrincipal: Number(l.remainingPrincipal || l.remaining_principal || 0),
+          liabilityAccount: l.liabilityAccountCode || l.liability_account_code || "2-10100",
+          disbursementAccount: l.disbursementAccountCode || l.disbursement_account_code || "1-10100",
+          status: l.status || "AKTIF",
+          payments: (l.payments || []).map((p: any) => ({
+            id: p.id,
+            paymentDate: p.paymentDate || p.payment_date,
+            installmentNo: p.installmentNo || p.installment_no,
+            principalAmount: Number(p.principalAmount || p.principal_amount || 0),
+            interestAmount: Number(p.interestAmount || p.interest_amount || 0),
+            totalPaid: Number(p.totalPaid || p.total_paid || 0),
+            bankAccount: p.bankAccountCode || p.bank_account_code || "1-10100",
+            referenceNo: p.referenceNo || p.reference_no,
+            paidBy: p.paidBy || p.paid_by,
+            notes: p.notes,
+          })),
+        }));
+        setLoans(mapped);
+      }
+    } catch (e) {
+      console.error("Gagal memuat pinjaman dari database:", e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadLoans();
+  }, []);
 
   const types = [
     "Semua",
@@ -175,65 +229,54 @@ export default function ExternalLoansPage() {
 
   // Open Add Modal
   const openAddModal = () => {
-    const nextCode = `LOAN-BANK-${new Date().getFullYear()}-0${loans.length + 1}`;
+    const nextCode = `LOAN-INDIV-${new Date().getFullYear()}-00${loans.length + 1}`;
     setNewLoanData({
       loanCode: nextCode,
-      facilityName: "",
-      creditorName: "PT Bank Central Asia Tbk",
-      loanType: "KREDIT_MODAL_KERJA",
-      principalAmount: 100000000,
-      interestRatePct: 8.5,
+      facilityName: "Pinjaman Modal Kerja Awal (Pihak Ke-3)",
+      creditorName: "Investor / Pihak Perorangan",
+      loanType: "PINJAMAN_PIHAK_KETIGA",
+      principalAmount: 400000000,
+      interestRatePct: 0,
       tenorMonths: 24,
       disbursementDate: new Date().toISOString().split("T")[0],
-      disbursementAccount: "1103 Bank BCA — Rekening Operasional",
-      liabilityAccount: "2201 Utang Bank Jangka Panjang",
+      disbursementAccount: "1-10100",
+      liabilityAccount: "2-10100",
     });
     setIsAddModalOpen(true);
   };
 
-  // Save New Loan
-  const handleSaveLoan = (e: React.FormEvent) => {
+  // Save New Loan (Simpan Riil ke Database & Otomatis Buat Jurnal Pencairan)
+  const handleSaveLoan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLoanData.facilityName.trim() || !newLoanData.creditorName.trim()) {
       alert("Harap lengkapi nama fasilitas dan lembaga kreditur!");
       return;
     }
 
-    const principal = Number(newLoanData.principalAmount);
-    const months = Number(newLoanData.tenorMonths);
-    const rate = Number(newLoanData.interestRatePct);
+    setIsSubmitting(true);
+    try {
+      await api.accounting.createLoan({
+        loanCode: newLoanData.loanCode.trim().toUpperCase(),
+        facilityName: newLoanData.facilityName.trim(),
+        creditorName: newLoanData.creditorName.trim(),
+        loanType: newLoanData.loanType,
+        principalAmount: Number(newLoanData.principalAmount),
+        interestRatePct: Number(newLoanData.interestRatePct),
+        tenorMonths: Number(newLoanData.tenorMonths),
+        disbursementDate: newLoanData.disbursementDate,
+        liabilityAccount: newLoanData.liabilityAccount,
+        disbursementAccount: newLoanData.disbursementAccount,
+      });
 
-    const mPrincipal = Math.round(principal / months);
-    const mInterest = Math.round((principal * (rate / 100)) / 12);
-    const mTotal = mPrincipal + mInterest;
-
-    const disDate = new Date(newLoanData.disbursementDate);
-    const matDate = new Date(disDate);
-    matDate.setMonth(matDate.getMonth() + months);
-
-    const newLoan: LoanFacility = {
-      id: `loan-${Date.now()}`,
-      loanCode: newLoanData.loanCode.trim().toUpperCase(),
-      facilityName: newLoanData.facilityName.trim(),
-      creditorName: newLoanData.creditorName.trim(),
-      loanType: newLoanData.loanType,
-      principalAmount: principal,
-      interestRatePct: rate,
-      tenorMonths: months,
-      disbursementDate: newLoanData.disbursementDate,
-      maturityDate: matDate.toISOString().split("T")[0],
-      monthlyPrincipal: mPrincipal,
-      monthlyInterest: mInterest,
-      monthlyTotal: mTotal,
-      remainingPrincipal: principal,
-      liabilityAccount: newLoanData.liabilityAccount,
-      status: "AKTIF",
-      payments: [],
-    };
-
-    setLoans([newLoan, ...loans]);
-    setIsAddModalOpen(false);
-    showToast(`Fasilitas pinjaman ${newLoan.facilityName} berhasil dicatat & dicairkan!`);
+      await loadLoans();
+      setIsAddModalOpen(false);
+      showToast(`Fasilitas pinjaman ${newLoanData.facilityName} berhasil dicatat & dana Rp ${Number(newLoanData.principalAmount).toLocaleString('id-ID')} masuk ke Kas/Bank!`);
+    } catch (err: any) {
+      console.error("Gagal mencatat pinjaman:", err);
+      alert(err.response?.data?.message || err.message || "Gagal mencatat pinjaman ke database.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // Open Installment Payment Modal
@@ -243,59 +286,62 @@ export default function ExternalLoansPage() {
       principalAmount: Math.min(loan.monthlyPrincipal, loan.remainingPrincipal),
       interestAmount: loan.monthlyInterest,
       paymentDate: new Date().toISOString().split("T")[0],
-      bankAccount: "1103 Bank BCA — Rekening Operasional",
+      bankAccount: loan.disbursementAccount || "1-10100",
       referenceNo: `AUTODEBIT-${Math.floor(1000 + Math.random() * 9000)}`,
       notes: `Pembayaran angsuran ke-${loan.payments.length + 1} pinjaman ${loan.loanCode}`,
     });
     setIsPayModalOpen(true);
   };
 
-  // Submit Installment Payment
-  const handleSubmitInstallment = (e: React.FormEvent) => {
+  // Submit Installment Payment (Simpan Riil ke Database & Update Saldo)
+  const handleSubmitInstallment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedLoan) return;
 
     const pAmt = Number(payInstallmentData.principalAmount);
     const iAmt = Number(payInstallmentData.interestAmount);
-    const tAmt = pAmt + iAmt;
 
     if (pAmt <= 0) {
       alert("Porsi pokok angsuran harus lebih besar dari 0!");
       return;
     }
 
-    const newPayment: LoanPaymentRecord = {
-      id: `pay-l-${Date.now()}`,
-      paymentDate: payInstallmentData.paymentDate,
-      installmentNo: selectedLoan.payments.length + 1,
-      principalAmount: pAmt,
-      interestAmount: iAmt,
-      totalPaid: tAmt,
-      bankAccount: payInstallmentData.bankAccount,
-      referenceNo: payInstallmentData.referenceNo || "-",
-      paidBy: "Hendra Wijaya (Finance)",
-      notes: payInstallmentData.notes,
-    };
+    setIsSubmitting(true);
+    try {
+      await api.accounting.payLoanInstallment(Number(selectedLoan.id), {
+        principalAmount: pAmt,
+        interestAmount: iAmt,
+        paymentDate: payInstallmentData.paymentDate,
+        bankAccount: payInstallmentData.bankAccount,
+        referenceNo: payInstallmentData.referenceNo,
+        notes: payInstallmentData.notes,
+        paidBy: "Staf Finance & Akuntansi",
+      });
 
-    const updatedLoans = loans.map((item) => {
-      if (item.id === selectedLoan.id) {
-        const nextRemaining = Math.max(0, item.remainingPrincipal - pAmt);
-        const nextStatus = nextRemaining === 0 ? ("LUNAS" as const) : item.status;
-        return {
-          ...item,
-          remainingPrincipal: nextRemaining,
-          status: nextStatus,
-          payments: [newPayment, ...item.payments],
-        };
-      }
-      return item;
-    });
+      await loadLoans();
+      setIsPayModalOpen(false);
+      showToast(`Pembayaran angsuran Rp ${pAmt.toLocaleString('id-ID')} berhasil dicatat & didebit dari buku besar!`);
+    } catch (err: any) {
+      console.error("Gagal mencatat pembayaran angsuran:", err);
+      alert(err.response?.data?.message || err.message || "Gagal mencatat pembayaran angsuran.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-    setLoans(updatedLoans);
-    setIsPayModalOpen(false);
-    showToast(
-      `Angsuran ${formatRupiah(tAmt)} (Pokok: ${formatRupiah(pAmt)}, Bunga: ${formatRupiah(iAmt)}) berhasil dibukukan!`
-    );
+  // Delete Loan & Reverse Journal
+  const handleDeleteLoan = async (loanId: string | number, facilityName: string) => {
+    if (!confirm(`Hapus fasilitas pinjaman "${facilityName}"? Jurnal pencairan & pembayaran terkait di buku besar juga akan dibatalkan.`)) {
+      return;
+    }
+    try {
+      await api.accounting.deleteLoan(Number(loanId));
+      await loadLoans();
+      showToast(`Pinjaman "${facilityName}" dan jurnal terkait berhasil dihapus.`);
+    } catch (err: any) {
+      console.error("Gagal menghapus pinjaman:", err);
+      alert(err.response?.data?.message || err.message || "Gagal menghapus pinjaman.");
+    }
   };
 
   // Open Amortization Modal
@@ -334,18 +380,26 @@ export default function ExternalLoansPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => setLoans([])}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
-            title="Kosongkan daftar pinjaman untuk simulasi dari nol"
+            onClick={loadLoans}
+            disabled={isLoading}
+            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 font-medium text-xs transition cursor-pointer flex items-center gap-1.5"
+            title="Sinkronisasi data pinjaman dari database"
           >
-            Kosongkan Pinjaman
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-cyan-500" : ""}`} />
+            <span>Sinkron DB</span>
           </button>
           <button
-            onClick={() => setLoans(DEMO_LOANS)}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition cursor-pointer"
-            title="Muat contoh fasilitas kredit bank & leasing"
+            onClick={async () => {
+              if (confirm("Kosongkan seluruh data pinjaman dari database dan batalkan jurnal terkait?")) {
+                await api.accounting.resetAllLoans();
+                await loadLoans();
+                showToast("Seluruh pinjaman berhasil dikosongkan dari database.");
+              }
+            }}
+            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
+            title="Kosongkan daftar pinjaman dari database"
           >
-            Muat Contoh Pinjaman
+            Kosongkan Pinjaman
           </button>
           <button
             onClick={openAddModal}
@@ -418,11 +472,10 @@ export default function ExternalLoansPage() {
             <button
               key={t}
               onClick={() => setSelectedType(t)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                selectedType === t
-                  ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 border border-transparent"
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${selectedType === t
+                ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 border border-transparent"
+                }`}
             >
               {t === "Semua" ? "Semua Tipe" : getLoanTypeLabel(t as LoanFacility["loanType"])}
             </button>
@@ -470,98 +523,121 @@ export default function ExternalLoansPage() {
                 </tr>
               ) : (
                 filteredLoans.map((loan) => (
-                <tr
-                  key={loan.id}
-                  className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
-                >
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-cyan-600 dark:text-cyan-400">
-                      {loan.loanCode}
-                    </div>
-                    <div className="text-[11px] font-sans font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
-                      {loan.facilityName}
-                    </div>
-                  </td>
+                  <tr
+                    key={loan.id}
+                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                  >
+                    <td className="px-5 py-4">
+                      <div className="font-bold text-cyan-600 dark:text-cyan-400">
+                        {loan.loanCode}
+                      </div>
+                      <div className="text-[11px] font-sans font-semibold text-slate-800 dark:text-slate-200 mt-0.5">
+                        {loan.facilityName}
+                      </div>
+                    </td>
 
-                  <td className="px-5 py-4 font-sans">
-                    <div className="font-semibold text-slate-900 dark:text-white">
-                      {loan.creditorName}
-                    </div>
-                    <span
-                      className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold border mt-1 ${getLoanTypeBadge(
-                        loan.loanType
-                      )}`}
-                    >
-                      {getLoanTypeLabel(loan.loanType)}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-slate-900 dark:text-white">
-                      {formatRupiah(loan.principalAmount)}
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">
-                      Bunga: <span className="font-mono font-bold text-amber-500">{loan.interestRatePct}% p.a.</span>
-                    </div>
-                  </td>
-
-                  <td className="px-5 py-4 font-sans text-slate-500 dark:text-slate-400">
-                    <div>{loan.tenorMonths} Bulan ({loan.disbursementDate.split("-")[0]} - {loan.maturityDate.split("-")[0]})</div>
-                    <div className="text-[10px] font-mono text-slate-400">
-                      Jatuh Tempo: {loan.maturityDate}
-                    </div>
-                  </td>
-
-                  <td className="px-5 py-4 text-right font-bold text-rose-600 dark:text-rose-400">
-                    {formatRupiah(loan.remainingPrincipal)}
-                  </td>
-
-                  <td className="px-5 py-4 text-right font-bold text-slate-900 dark:text-white">
-                    <div>{formatRupiah(loan.monthlyTotal)}</div>
-                    <div className="text-[10px] text-slate-400 font-normal">
-                      Pokok: {formatRupiah(loan.monthlyPrincipal)}
-                    </div>
-                  </td>
-
-                  <td className="px-5 py-4 text-center font-sans">
-                    {loan.remainingPrincipal === 0 ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                        <Check className="w-3 h-3" /> Lunas
-                      </span>
-                    ) : loan.status === "MENDEKATI_JATUH_TEMPO" ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 animate-pulse">
-                        <Clock className="w-3 h-3" /> Jatuh Tempo
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                        <CheckCircle2 className="w-3 h-3" /> Aktif
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="px-5 py-4 text-right font-sans whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      {loan.remainingPrincipal > 0 && (
-                        <button
-                          onClick={() => openPayModal(loan)}
-                          className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] transition shadow-sm flex items-center gap-1 cursor-pointer"
-                        >
-                          <CreditCard className="w-3 h-3" />
-                          <span>Bayar Angsuran</span>
-                        </button>
-                      )}
-
-                      <button
-                        onClick={() => openAmortizationModal(loan)}
-                        title="Jadwal Amortisasi & Riwayat Angsuran"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                    <td className="px-5 py-4 font-sans">
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        {loan.creditorName}
+                      </div>
+                      <span
+                        className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold border mt-1 ${getLoanTypeBadge(
+                          loan.loanType
+                        )}`}
                       >
-                        <History className="w-3.5 h-3.5" />
+                        {getLoanTypeLabel(loan.loanType)}
+                      </span>
+                    </td>
+
+                    <td className="px-5 py-4">
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {formatRupiah(loan.principalAmount)}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-sans mt-0.5">
+                        Bunga: <span className="font-mono font-bold text-amber-500">{loan.interestRatePct}% p.a.</span>
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-4 font-sans text-slate-500 dark:text-slate-400">
+                      <div>{loan.tenorMonths} Bulan ({loan.disbursementDate.split("-")[0]} - {loan.maturityDate.split("-")[0]})</div>
+                      <div className="text-[10px] font-mono text-slate-400">
+                        Jatuh Tempo: {loan.maturityDate}
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-4 text-right font-bold text-rose-600 dark:text-rose-400">
+                      {formatRupiah(loan.remainingPrincipal)}
+                    </td>
+
+                    <td className="px-5 py-4 text-right font-bold text-slate-900 dark:text-white">
+                      <div>{formatRupiah(loan.monthlyTotal)}</div>
+                      <div className="text-[10px] text-slate-400 font-normal">
+                        Pokok: {formatRupiah(loan.monthlyPrincipal)}
+                      </div>
+                    </td>
+
+                    <td className="px-5 py-4 text-center font-sans">
+                      {loan.remainingPrincipal === 0 ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          <Check className="w-3 h-3" /> Lunas
+                        </span>
+                      ) : loan.status === "MENDEKATI_JATUH_TEMPO" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 animate-pulse">
+                          <Clock className="w-3 h-3" /> Jatuh Tempo
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                          <CheckCircle2 className="w-3 h-3" /> Aktif
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="px-5 py-4 text-right font-sans whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {loan.remainingPrincipal > 0 && (
+                          <button
+                            onClick={() => openPayModal(loan)}
+                            className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] transition shadow-sm flex items-center gap-1 cursor-pointer"
+                          >
+                            <CreditCard className="w-3 h-3" />
+                            <span>Bayar Angsuran</span>
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => openAmortizationModal(loan)}
+                          title="Jadwal Amortisasi & Riwayat Angsuran"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          onClick={() => handleDeleteLoan(loan.id, loan.facilityName)}
+                          title="Hapus Pinjaman & Batalkan Jurnal"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )))}
+
+                {filteredLoans.length === 0 && (
+                  <tr>
+                    <td colSpan={8} className="text-center py-12 text-slate-400">
+                      <Landmark className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-700 mb-2" />
+                      <p className="text-xs font-medium">Belum ada fasilitas pinjaman yang dicatat di database.</p>
+                      <button
+                        onClick={openAddModal}
+                        className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Catat Pinjaman Baru
                       </button>
-                    </div>
-                  </td>
-                </tr>
-              )))}
+                    </td>
+                  </tr>
+                )}
             </tbody>
           </table>
         </div>
@@ -612,25 +688,17 @@ export default function ExternalLoansPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Tipe Pinjaman
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={LOAN_TYPE_OPTIONS}
                     value={newLoanData.loanType}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setNewLoanData({
                         ...newLoanData,
-                        loanType: e.target.value as LoanFacility["loanType"],
-                        liabilityAccount:
-                          e.target.value === "LEASING_ARMADA_REEFER"
-                            ? "2202 Utang Leasing Kendaraan"
-                            : "2201 Utang Bank Jangka Panjang",
+                        loanType: String(val) as LoanFacility["loanType"],
                       })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
-                  >
-                    <option value="KREDIT_MODAL_KERJA">Kredit Modal Kerja (KMK)</option>
-                    <option value="INVESTASI_COLD_STORAGE">Investasi Mesin Pendingin / Cold Storage</option>
-                    <option value="LEASING_ARMADA_REEFER">Leasing Armada Truk Reefer</option>
-                    <option value="PINJAMAN_PIHAK_KETIGA">Pinjaman Pemegang Saham / Pihak Ke-3</option>
-                  </select>
+                    className="w-full text-xs"
+                  />
                 </div>
               </div>
 
@@ -686,7 +754,7 @@ export default function ExternalLoansPage() {
                   </label>
                   <input
                     type="number"
-                    min="1"
+                    min="0"
                     max="30"
                     step="0.1"
                     required
@@ -721,38 +789,46 @@ export default function ExternalLoansPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Akun Penampung Pencairan
+                    Akun Penampung Pencairan (Kas/Bank)
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={DISBURSEMENT_ACCOUNTS}
                     value={newLoanData.disbursementAccount}
-                    onChange={(e) =>
-                      setNewLoanData({ ...newLoanData, disbursementAccount: e.target.value })
+                    onChange={(val) =>
+                      setNewLoanData({ ...newLoanData, disbursementAccount: String(val) })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
-                  >
-                    <option value="1103 Bank BCA — Rekening Operasional">
-                      1103 Bank BCA — Rekening Operasional
-                    </option>
-                    <option value="1104 Bank Mandiri — Rekening Operasional">
-                      1104 Bank Mandiri — Rekening Operasional
-                    </option>
-                  </select>
+                    className="w-full text-xs"
+                  />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Tanggal Pencairan Dana
+                    Akun Liabilitas / Kewajiban
                   </label>
-                  <input
-                    type="date"
-                    required
-                    value={newLoanData.disbursementDate}
-                    onChange={(e) =>
-                      setNewLoanData({ ...newLoanData, disbursementDate: e.target.value })
+                  <SearchableSelect
+                    options={LIABILITY_ACCOUNTS}
+                    value={newLoanData.liabilityAccount}
+                    onChange={(val) =>
+                      setNewLoanData({ ...newLoanData, liabilityAccount: String(val) })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+                    className="w-full text-xs"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Tanggal Pencairan Dana
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={newLoanData.disbursementDate}
+                  onChange={(e) =>
+                    setNewLoanData({ ...newLoanData, disbursementDate: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+                />
               </div>
 
               {/* Jurnal Otomasi Pencairan */}
@@ -760,7 +836,7 @@ export default function ExternalLoansPage() {
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
                     <Receipt className="w-3.5 h-3.5 text-cyan-500" />
-                    Otomasi Jurnal Pencairan Dana Pinjaman:
+                    Otomasi Jurnal Pencairan Dana Pinjaman (PostgreSQL Database):
                   </span>
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                     SEIMBANG &check;
@@ -768,7 +844,7 @@ export default function ExternalLoansPage() {
                 </div>
                 <div className="font-mono text-[11px] space-y-0.5 pl-5 pt-1">
                   <p className="text-blue-600 dark:text-blue-400">
-                    [Debit] {newLoanData.disbursementAccount.split(" ")[0]} {newLoanData.disbursementAccount.split("—")[0].replace(/^\d+\s*/, "")}: {formatRupiah(newLoanData.principalAmount)}
+                    [Debit] {newLoanData.disbursementAccount}: {formatRupiah(newLoanData.principalAmount)}
                   </p>
                   <p className="text-purple-600 dark:text-purple-400">
                     [Kredit] {newLoanData.liabilityAccount}: {formatRupiah(newLoanData.principalAmount)}
@@ -900,23 +976,17 @@ export default function ExternalLoansPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Sumber Rekening Kas / Bank
                   </label>
-                  <select
+                  <SearchableSelect
+                    options={DISBURSEMENT_ACCOUNTS}
                     value={payInstallmentData.bankAccount}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setPayInstallmentData({
                         ...payInstallmentData,
-                        bankAccount: e.target.value,
+                        bankAccount: String(val),
                       })
                     }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
-                  >
-                    <option value="1103 Bank BCA — Rekening Operasional">
-                      1103 Bank BCA — Rekening Operasional
-                    </option>
-                    <option value="1104 Bank Mandiri — Rekening Operasional">
-                      1104 Bank Mandiri — Rekening Operasional
-                    </option>
-                  </select>
+                    className="w-full text-xs"
+                  />
                 </div>
 
                 <div>
