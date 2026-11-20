@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import {
   Boxes,
@@ -15,7 +15,7 @@ import {
   FileText,
   Warehouse,
   CheckCircle2,
-  RefreshCw
+  RefreshCw,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -30,29 +30,6 @@ import {
 } from "recharts";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
-
-// Data telemetri suhu 24 jam Cold Storage
-const temperatureData = [
-  { time: "00:00", temp: -22.4 },
-  { time: "02:00", temp: -22.1 },
-  { time: "04:00", temp: -22.8 },
-  { time: "06:00", temp: -21.9 },
-  { time: "08:00", temp: -21.2 },
-  { time: "10:00", temp: -20.8 },
-  { time: "12:00", temp: -19.4 },
-  { time: "14:00", temp: -20.1 },
-  { time: "16:00", temp: -21.3 },
-  { time: "18:00", temp: -21.8 },
-  { time: "20:00", temp: -22.0 },
-  { time: "22:00", temp: -22.3 },
-];
-
-// Data penjualan per kategori pelanggan (Target pasar es krim Korudo)
-const categorySalesData = [
-  { name: "General Trade (GT)", value: 45, color: "#06B6D4" }, // Cyan
-  { name: "Agen / Grosir", value: 35, color: "#3B82F6" },      // Blue
-  { name: "Horeka / Modern", value: 20, color: "#10B981" },    // Emerald
-];
 
 interface FefoBatchItem {
   sku: string;
@@ -70,67 +47,19 @@ export default function DashboardPage() {
   const [balanceSheet, setBalanceSheet] = useState<any>(null);
   const [poList, setPoList] = useState<any[]>([]);
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
-  const [fefoItems, setFefoItems] = useState<FefoBatchItem[]>([
-    {
-      sku: "KRD-MAN-60",
-      name: "Big Mango (Korudo)",
-      batch: "B-KRD-MAN-1026",
-      expiry: "2026-11-20",
-      daysLeft: 14,
-      statusLevel: "danger", // < 30 hari, perlu prioritas FEFO
-      stock: "25 Dus (1.500 Pcs)",
-      location: "FRZ-A1 / RAK-01",
-    },
-    {
-      sku: "KRD-BLU-60",
-      name: "Bluberry Ice (Korudo)",
-      batch: "B-KRD-BLU-1026",
-      expiry: "2027-10-25",
-      daysLeft: 353,
-      statusLevel: "safe",
-      stock: "25 Dus (1.500 Pcs)",
-      location: "FRZ-A1 / RAK-01",
-    },
-    {
-      sku: "KRD-CRN-40",
-      name: "Choco Corn (Korudo)",
-      batch: "B-KRD-CRN-1026",
-      expiry: "2027-10-26",
-      daysLeft: 354,
-      statusLevel: "safe",
-      stock: "75 Dus (3.000 Pcs)",
-      location: "FRZ-A2 / RAK-02",
-    },
-    {
-      sku: "KRD-GLD-40",
-      name: "Golden Corn (Korudo)",
-      batch: "B-KRD-GLD-1026",
-      expiry: "2027-10-26",
-      daysLeft: 354,
-      statusLevel: "safe",
-      stock: "80 Dus (3.200 Pcs)",
-      location: "FRZ-B1 / RAK-01",
-    },
-    {
-      sku: "KRD-DBC-40",
-      name: "Double Crumble Cho (Korudo)",
-      batch: "B-KRD-DBC-1026",
-      expiry: "2027-10-25",
-      daysLeft: 353,
-      statusLevel: "safe",
-      stock: "25 Dus (1.000 Pcs)",
-      location: "FRZ-B2 / RAK-02",
-    },
-  ]);
+  const [stocks, setStocks] = useState<any[]>([]);
+  const [temperatureLogs, setTemperatureLogs] = useState<any[]>([]);
 
   // Load live data from PostgreSQL via REST API
   const loadDashboardData = async () => {
     setLoading(true);
     try {
-      const [bsRes, poRes, soRes] = await Promise.allSettled([
+      const [bsRes, poRes, soRes, stocksRes, tempRes] = await Promise.allSettled([
         api.accounting.getBalanceSheet(),
         api.inbound.getPurchaseOrders(),
         api.outbound.getSalesOrders(),
+        api.inbound.getStocks(),
+        api.inbound.getTemperatureLogs(),
       ]);
 
       if (bsRes.status === "fulfilled" && bsRes.value) {
@@ -141,6 +70,12 @@ export default function DashboardPage() {
       }
       if (soRes.status === "fulfilled" && Array.isArray(soRes.value)) {
         setSalesOrders(soRes.value);
+      }
+      if (stocksRes.status === "fulfilled" && Array.isArray(stocksRes.value)) {
+        setStocks(stocksRes.value);
+      }
+      if (tempRes.status === "fulfilled" && Array.isArray(tempRes.value)) {
+        setTemperatureLogs(tempRes.value);
       }
     } catch (err) {
       console.warn("Dashboard live sync warning:", err);
@@ -154,24 +89,147 @@ export default function DashboardPage() {
   }, []);
 
   // Compute metrics based on live DB data
-  const kasItem = balanceSheet?.assets?.items?.find((i: any) =>
-    i.accountCode === "1-10100" || i.accountCode === "1110"
+  const kasItem = balanceSheet?.assets?.items?.find(
+    (i: any) => i.accountCode === "1-10100" || i.accountCode === "1110"
   );
-  const kasOperasional = kasItem ? Number(kasItem.debit - kasItem.credit) : 121000000;
+  const kasOperasional = kasItem ? Number(kasItem.debit - kasItem.credit) : 0;
 
-  const invItem = balanceSheet?.assets?.items?.find((i: any) =>
-    i.accountCode === "1-10400" || i.accountCode === "1130"
+  const bankItem = balanceSheet?.assets?.items?.find(
+    (i: any) => i.accountCode === "1-10200" || i.accountCode === "1112"
   );
-  const inventoryValuation = invItem ? Number(invItem.debit - invItem.credit) : 36747940;
+  const bankBalance = bankItem ? Number(bankItem.debit - bankItem.credit) : 0;
+  const totalLiquid = kasOperasional + bankBalance;
 
-  const totalAssets = balanceSheet?.assets?.total || (kasOperasional + inventoryValuation);
-  const totalLiabilities = balanceSheet?.liabilities?.total || totalAssets;
+  const invItem = balanceSheet?.assets?.items?.find(
+    (i: any) => i.accountCode === "1-10400" || i.accountCode === "1130"
+  );
+  const inventoryValuation = invItem ? Number(invItem.debit - invItem.credit) : 0;
+
+  const totalAssets = balanceSheet?.assets?.total ?? (totalLiquid + inventoryValuation);
+  const totalLiabilities = balanceSheet?.liabilities?.total ?? 0;
   const isAccountingBalanced = balanceSheet?.isBalanced ?? true;
 
-  const poReceived = poList.some((p: any) => p.status === "RECEIVED");
-  const activePo = poList[0];
+  const totalSalesRevenue = salesOrders.reduce(
+    (sum, so) => sum + (Number(so.total_amount || so.totalAmount) || 0),
+    0
+  );
 
-  const totalSalesRevenue = salesOrders.reduce((sum, so) => sum + (Number(so.total_amount || so.totalAmount) || 0), 0);
+  // Hitung total fisik stok gudang dari data riil
+  const totalPcs = stocks.reduce(
+    (sum, s) => sum + (Number(s.quantityInBaseUom) || 0),
+    0
+  );
+  const totalDus = stocks.reduce((sum, s) => {
+    const dusUom = s.product?.uoms?.find(
+      (u: any) => u.uom_name === "DUS" || u.is_buying_uom
+    );
+    const factor = dusUom?.conversion_factor || 60;
+    return sum + (Number(s.quantityInBaseUom) || 0) / factor;
+  }, 0);
+
+  // Hitung data FEFO dari stok batch database riil
+  const fefoItems: FefoBatchItem[] = useMemo(() => {
+    if (!stocks || stocks.length === 0) return [];
+    return stocks
+      .filter((s: any) => s.batch && Number(s.quantityInBaseUom) > 0)
+      .map((s: any) => {
+        const expDateStr = s.batch?.expiredDate || s.batch?.expired_date || "";
+        const expTime = expDateStr ? new Date(expDateStr).getTime() : 0;
+        const nowTime = new Date().getTime();
+        const daysLeft =
+          expTime > 0 ? Math.ceil((expTime - nowTime) / (1000 * 3600 * 24)) : 0;
+
+        let statusLevel: "danger" | "warning" | "safe" = "safe";
+        if (daysLeft < 30) statusLevel = "danger";
+        else if (daysLeft < 90) statusLevel = "warning";
+
+        const dusUom = s.product?.uoms?.find(
+          (u: any) => u.uom_name === "DUS" || u.is_buying_uom
+        );
+        const factor = dusUom?.conversion_factor || 60;
+        const dusQty = Math.floor(Number(s.quantityInBaseUom) / factor);
+        const stockStr = `${dusQty} Dus (${formatNumber(Number(s.quantityInBaseUom))} Pcs)`;
+        const locCode =
+          s.freezerLocation?.location_code ||
+          s.freezerLocation?.locationName ||
+          "FRZ-A1";
+
+        return {
+          sku: s.product?.sku || "-",
+          name: s.product?.name || "-",
+          batch: s.batch?.batchNumber || s.batch?.batch_number || "-",
+          expiry: expDateStr,
+          daysLeft,
+          statusLevel,
+          stock: stockStr,
+          location: locCode,
+        };
+      })
+      .sort((a, b) => a.daysLeft - b.daysLeft);
+  }, [stocks]);
+
+  const criticalCount = fefoItems.filter((i) => i.statusLevel === "danger").length;
+
+  // Data telemetri suhu riil
+  const chartTempData = useMemo(() => {
+    if (!temperatureLogs || temperatureLogs.length === 0) return [];
+    return temperatureLogs
+      .slice(0, 24)
+      .reverse()
+      .map((log: any) => ({
+        time: new Date(log.recordedAt || log.recorded_at).toLocaleTimeString(
+          "id-ID",
+          { hour: "2-digit", minute: "2-digit" }
+        ),
+        temp: Number(log.temperatureCelsius || log.temperature_celsius),
+      }));
+  }, [temperatureLogs]);
+
+  const avgTemp = useMemo(() => {
+    if (!temperatureLogs || temperatureLogs.length === 0) return null;
+    const sum = temperatureLogs.reduce(
+      (acc, l) => acc + Number(l.temperatureCelsius || l.temperature_celsius),
+      0
+    );
+    return (sum / temperatureLogs.length).toFixed(1);
+  }, [temperatureLogs]);
+
+  // Data distribusi penjualan per kanal dihitung dari data riil sales orders
+  const categorySalesData = useMemo(() => {
+    if (!salesOrders || salesOrders.length === 0) {
+      return [{ name: "Belum Ada Transaksi", value: 100, color: "#334155" }];
+    }
+    const catMap: Record<string, number> = {};
+    let total = 0;
+    salesOrders.forEach((so) => {
+      const cat =
+        so.customer?.category?.name ||
+        so.customer?.category ||
+        "General Trade (GT)";
+      const amount = Number(so.total_amount || so.totalAmount || 0);
+      catMap[cat] = (catMap[cat] || 0) + amount;
+      total += amount;
+    });
+
+    if (total === 0) {
+      return [{ name: "Belum Ada Nilai", value: 100, color: "#334155" }];
+    }
+
+    const palette = [
+      "#06B6D4",
+      "#3B82F6",
+      "#10B981",
+      "#F59E0B",
+      "#EC4899",
+      "#8B5CF6",
+    ];
+    return Object.entries(catMap).map(([name, amount], idx) => ({
+      name,
+      value: Math.round((amount / total) * 100),
+      amount,
+      color: palette[idx % palette.length],
+    }));
+  }, [salesOrders]);
 
   return (
     <div className="space-y-6">
@@ -202,21 +260,21 @@ export default function DashboardPage() {
 
       {/* 4 Bento KPI Metric Cards (Sesuai Data Riil Database) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Card 1: Kas Operasional (Dari Pinjaman Perorangan) */}
+        {/* Card 1: Kas Operasional & Bank */}
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              Kas Operasional (Likuiditas)
+              Likuiditas Kas &amp; Bank
             </span>
             <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
               <Wallet className="w-4 h-4" />
             </div>
           </div>
           <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-            {formatRupiah(kasOperasional)}
+            {formatRupiah(totalLiquid)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium flex items-center gap-1">
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">100% Likuid</span> &bull; Modal Pinjaman Awal
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
+            Kas: {formatRupiah(kasOperasional)} &bull; Bank: {formatRupiah(bankBalance)}
           </p>
         </div>
 
@@ -233,8 +291,10 @@ export default function DashboardPage() {
           <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
             {formatRupiah(inventoryValuation)}
           </p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            560 Dus / 29.200 Pcs (PO-DIS10114)
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
+            {totalPcs > 0
+              ? `${Math.round(totalDus).toLocaleString("id-ID")} Dus / ${totalPcs.toLocaleString("id-ID")} Pcs (${poList[0]?.poNumber || "Stok Gudang"})`
+              : "0 Dus / 0 Pcs (Gudang Kosong)"}
           </p>
         </div>
 
@@ -249,10 +309,12 @@ export default function DashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
-            AMAN &bull; -21.4&deg;C
+            {avgTemp ? `AMAN \u2022 ${avgTemp}\u00B0C` : "STANDBY \u2022 \u2264 -18\u00B0C"}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            Semua Freezer Memenuhi &le; -18&deg;C
+            {temperatureLogs.length > 0
+              ? `Semua Freezer Memenuhi \u2264 -18\u00B0C (${temperatureLogs.length} Log)`
+              : "Ambang batas aman cold chain \u2264 -18\u00B0C"}
           </p>
         </div>
 
@@ -270,7 +332,9 @@ export default function DashboardPage() {
             {formatRupiah(totalSalesRevenue)}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            0 Order Aktif &bull; Menunggu SO Pertama
+            {salesOrders.length > 0
+              ? `${salesOrders.length} Order Aktif Tercatat di Database`
+              : "0 Order Aktif \u2022 Menunggu SO Pertama"}
           </p>
         </div>
       </div>
@@ -286,7 +350,14 @@ export default function DashboardPage() {
               Integritas Pembukuan Berpasangan (Double-Entry Balanced)
             </div>
             <div className="text-sm font-semibold text-white">
-              Total Aset: <span className="font-mono text-emerald-400">{formatRupiah(totalAssets)}</span> &bull; Total Liabilitas: <span className="font-mono text-rose-400">{formatRupiah(totalLiabilities)}</span>
+              Total Aset:{" "}
+              <span className="font-mono text-emerald-400">
+                {formatRupiah(totalAssets)}
+              </span>{" "}
+              &bull; Total Liabilitas:{" "}
+              <span className="font-mono text-rose-400">
+                {formatRupiah(totalLiabilities)}
+              </span>
             </div>
           </div>
         </div>
@@ -317,47 +388,67 @@ export default function DashboardPage() {
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-              -21.4&deg;C RATA-RATA AMAN
+              {avgTemp ? `${avgTemp}\u00B0C RATA-RATA AMAN` : "SENSOR STANDBY \u2264 -18\u00B0C"}
             </span>
           </div>
 
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={temperatureData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="tempColor" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10B981" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="time" stroke="#94A3B8" fontSize={11} tickLine={false} />
-                <YAxis
-                  domain={[-26, -14]}
-                  stroke="#94A3B8"
-                  fontSize={11}
-                  tickLine={false}
-                  tickFormatter={(v) => `${v}°C`}
-                />
-                <Tooltip
-                  formatter={(value: any) => [`${value}°C`, "Suhu"]}
-                  contentStyle={{
-                    backgroundColor: "#0F172A",
-                    borderColor: "#334155",
-                    borderRadius: "0.5rem",
-                    color: "#F8FAFC",
-                    fontSize: "12px",
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="temp"
-                  stroke="#10B981"
-                  strokeWidth={2.5}
-                  fillOpacity={1}
-                  fill="url(#tempColor)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <div className="h-64 w-full flex items-center justify-center">
+            {chartTempData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart
+                  data={chartTempData}
+                  margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="tempColor" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#10B981" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis
+                    dataKey="time"
+                    stroke="#94A3B8"
+                    fontSize={11}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    domain={[-26, -14]}
+                    stroke="#94A3B8"
+                    fontSize={11}
+                    tickLine={false}
+                    tickFormatter={(v) => `${v}°C`}
+                  />
+                  <Tooltip
+                    formatter={(value: any) => [`${value}°C`, "Suhu"]}
+                    contentStyle={{
+                      backgroundColor: "#0F172A",
+                      borderColor: "#334155",
+                      borderRadius: "0.5rem",
+                      color: "#F8FAFC",
+                      fontSize: "12px",
+                    }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="temp"
+                    stroke="#10B981"
+                    strokeWidth={2.5}
+                    fillOpacity={1}
+                    fill="url(#tempColor)"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="text-center p-6 text-slate-400">
+                <Thermometer className="w-10 h-10 mx-auto mb-2 text-cyan-500/60 stroke-1" />
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Belum Ada Log Telemetri Suhu di Database
+                </p>
+                <p className="text-[11px] text-slate-400 mt-1 max-w-sm">
+                  Log suhu otomatis terisi saat penerimaan barang di Inbound QC (wajib &le; -18&deg;C) atau pencatatan sensor berkala.
+                </p>
+              </div>
+            )}
           </div>
           <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-100 dark:border-slate-800">
             <span className="flex items-center gap-1.5">
@@ -375,54 +466,75 @@ export default function DashboardPage() {
         <div className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm flex flex-col justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Target Distribusi Kanal Penjualan
+              Distribusi Kanal Penjualan
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Alokasi pasokan es krim Korudo
+              {salesOrders.length > 0
+                ? "Komposisi omzet dari pesanan SO database riil"
+                : "Menunggu transaksi Sales Order pertama"}
             </p>
           </div>
 
-          <div className="h-52 w-full my-auto">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={categorySalesData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={50}
-                  outerRadius={75}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {categorySalesData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(val: any) => [`${val}%`, "Target"]}
-                  contentStyle={{
-                    backgroundColor: "#0F172A",
-                    borderColor: "#334155",
-                    borderRadius: "0.5rem",
-                    color: "#F8FAFC",
-                    fontSize: "12px",
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+          <div className="h-52 w-full my-auto flex items-center justify-center">
+            {salesOrders.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categorySalesData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={75}
+                    paddingAngle={4}
+                    dataKey="value"
+                  >
+                    {categorySalesData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(val: any) => [`${val}%`, "Porsi"]}
+                    contentStyle={{
+                      backgroundColor: "#0F172A",
+                      borderColor: "#334155",
+                      borderRadius: "0.5rem",
+                      color: "#F8FAFC",
+                      fontSize: "12px",
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="text-center p-4 text-slate-400">
+                <TrendingUp className="w-8 h-8 mx-auto mb-2 text-slate-400 stroke-1" />
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Belum Ada Penjualan (0 SO)
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Grafik distribusi kanal akan terisi otomatis saat SO dibuat.
+                </p>
+              </div>
+            )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-            {categorySalesData.map((item) => (
-              <div key={item.name}>
-                <div className="flex items-center justify-center gap-1 text-slate-500 dark:text-slate-400">
-                  <span className="w-2 h-2 rounded-full" style={{ backgroundColor: item.color }} />
-                  <span className="truncate">{item.name.split(" ")[0]}</span>
+          {salesOrders.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 text-center pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+              {categorySalesData.map((item) => (
+                <div key={item.name}>
+                  <div className="flex items-center justify-center gap-1 text-slate-500 dark:text-slate-400">
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span className="truncate">{item.name.split(" ")[0]}</span>
+                  </div>
+                  <p className="font-bold text-slate-800 dark:text-white mt-0.5">
+                    {item.value}%
+                  </p>
                 </div>
-                <p className="font-bold text-slate-800 dark:text-white mt-0.5">{item.value}%</p>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -437,10 +549,17 @@ export default function DashboardPage() {
               Rotasi stok FEFO: batch mendekati masa kedaluwarsa diprioritaskan untuk picking list
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-            <AlertTriangle className="w-3.5 h-3.5" />
-            1 BATCH PRIORITAS (&lt; 30 HARI)
-          </span>
+          {criticalCount > 0 ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+              <AlertTriangle className="w-3.5 h-3.5" />
+              {criticalCount} BATCH PRIORITAS (&lt; 30 HARI)
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {fefoItems.length} BATCH AKTIF (SEMUA AMAN)
+            </span>
+          )}
         </div>
 
         <div className="overflow-x-auto">
@@ -457,47 +576,69 @@ export default function DashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-              {fefoItems.map((row) => (
-                <tr key={row.batch} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition">
-                  <td className="px-5 py-3">
-                    <span className="font-bold text-slate-900 dark:text-white block font-mono">
-                      {row.sku}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">{row.name}</span>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
-                    {row.batch}
-                  </td>
-                  <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">
-                    {row.expiry}
-                  </td>
-                  <td className="px-4 py-3">
-                    {row.statusLevel === "danger" ? (
-                      <span className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                        {row.daysLeft} hari (Kritis)
+              {fefoItems.length > 0 ? (
+                fefoItems.map((row) => (
+                  <tr
+                    key={`${row.sku}-${row.batch}`}
+                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition"
+                  >
+                    <td className="px-5 py-3">
+                      <span className="font-bold text-slate-900 dark:text-white block font-mono">
+                        {row.sku}
                       </span>
-                    ) : (
-                      <span className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-                        {row.daysLeft} hari (Aman)
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {row.name}
                       </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
-                    {row.stock}
-                  </td>
-                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400 text-[11px] font-mono">
-                    {row.location}
-                  </td>
-                  <td className="px-5 py-3 text-right">
-                    <Link
-                      href="/picking"
-                      className="text-cyan-600 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300 font-bold hover:underline transition"
-                    >
-                      Picking FEFO &rsaquo;
-                    </Link>
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-700 dark:text-slate-300">
+                      {row.batch}
+                    </td>
+                    <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">
+                      {row.expiry}
+                    </td>
+                    <td className="px-4 py-3">
+                      {row.statusLevel === "danger" ? (
+                        <span className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                          {row.daysLeft} hari (Kritis)
+                        </span>
+                      ) : (
+                        <span className="inline-flex px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          {row.daysLeft} hari (Aman)
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      {row.stock}
+                    </td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-400 text-[11px] font-mono">
+                      {row.location}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <Link
+                        href="/picking"
+                        className="text-cyan-600 hover:text-cyan-800 dark:text-cyan-400 dark:hover:text-cyan-300 font-bold hover:underline transition"
+                      >
+                        Picking FEFO &rsaquo;
+                      </Link>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td
+                    colSpan={7}
+                    className="px-5 py-12 text-center text-slate-500 dark:text-slate-400"
+                  >
+                    <Warehouse className="w-10 h-10 mx-auto mb-2 text-slate-400 stroke-1" />
+                    <p className="font-semibold text-sm">
+                      Belum Ada Stok Batch Es Krim di Gudang
+                    </p>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Stok akan otomatis terdaftar dan dipantau FEFO setelah barang diterima melalui menu Inbound QC.
+                    </p>
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>
