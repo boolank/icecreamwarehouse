@@ -6,6 +6,7 @@ import { JournalLine } from "./entities/journal-line.entity";
 import { ChartOfAccount } from "./entities/chart-of-account.entity";
 import { InventoryStock } from "../inbound/entities/inventory-stock.entity";
 import { InventoryTransaction } from "../inbound/entities/inventory-transaction.entity";
+import { SalesOrder } from "../outbound/entities/sales-order.entity";
 
 @Injectable()
 export class AccountingReportsService {
@@ -313,5 +314,171 @@ export class AccountingReportsService {
       .orderBy("p.name", "ASC")
       .addOrderBy("b.expired_date", "ASC")
       .getMany();
+  }
+
+  /**
+   * Laporan Penjualan (Sales Report)
+   * Filter: Periode (startDate s/d endDate), Product (productId), Customer (customerId)
+   */
+  async getSalesReport(params: {
+    startDate?: string;
+    endDate?: string;
+    productId?: number;
+    customerId?: number;
+  }) {
+    let qb = this.dataSource
+      .getRepository(SalesOrder)
+      .createQueryBuilder("so")
+      .leftJoinAndSelect("so.customer", "customer")
+      .leftJoinAndSelect("customer.category", "customerCategory")
+      .leftJoinAndSelect("so.items", "items")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.productUom", "productUom")
+      .orderBy("so.order_date", "DESC")
+      .addOrderBy("so.id", "DESC");
+
+    if (params.startDate) {
+      qb = qb.andWhere("so.order_date >= :startDate", { startDate: params.startDate });
+    }
+    if (params.endDate) {
+      qb = qb.andWhere("so.order_date <= :endDate", { endDate: params.endDate });
+    }
+    if (params.customerId) {
+      qb = qb.andWhere("so.customer_id = :customerId", { customerId: params.customerId });
+    }
+
+    const orders = await qb.getMany();
+
+    const allItems: any[] = [];
+    orders.forEach((so) => {
+      (so.items || []).forEach((it) => {
+        if (params.productId && Number(it.productId) !== Number(params.productId)) {
+          return;
+        }
+        const factor = Number(it.productUom?.conversion_factor || 1);
+        const qtyDus = Number(it.orderedQty || 0);
+        const qtyPcs = qtyDus * factor;
+        const price = Number(it.unitPrice || 0);
+        const disc = Number(it.discountPct || 0);
+        const subtotal = Number(it.subtotal || qtyDus * price * (1 - disc / 100));
+
+        allItems.push({
+          soId: so.id,
+          soNumber: so.soNumber,
+          orderDate: so.orderDate,
+          dueDate: so.dueDate,
+          status: so.status,
+          paymentType: so.paymentType,
+          customerId: so.customerId,
+          customerName: so.customer?.name || "-",
+          customerCode: so.customer?.customer_code || "-",
+          customerCategory: so.customer?.category?.category_name || "General Trade",
+          itemId: it.id,
+          productId: it.productId,
+          sku: it.product?.sku || "-",
+          productName: it.product?.name || "-",
+          uom: it.productUom?.uom_name || "DUS",
+          conversionFactor: factor,
+          orderedQty: qtyDus,
+          orderedQtyPcs: qtyPcs,
+          deliveredQty: Number(it.deliveredQty || 0),
+          unitPrice: price,
+          discountPct: disc,
+          subtotal: subtotal,
+        });
+      });
+    });
+
+    const totalRevenue = allItems.reduce((sum, it) => sum + it.subtotal, 0);
+    const totalVolumeDus = allItems.reduce((sum, it) => sum + it.orderedQty, 0);
+    const totalVolumePcs = allItems.reduce((sum, it) => sum + it.orderedQtyPcs, 0);
+    const uniqueSoCount = new Set(allItems.map((it) => it.soId)).size;
+    const averageOrderValue = uniqueSoCount > 0 ? totalRevenue / uniqueSoCount : 0;
+
+    // Grouping per Customer
+    const custMap = new Map<number, any>();
+    allItems.forEach((it) => {
+      const existing = custMap.get(it.customerId) || {
+        customerId: it.customerId,
+        customerName: it.customerName,
+        customerCode: it.customerCode,
+        customerCategory: it.customerCategory,
+        soIds: new Set<number>(),
+        totalDus: 0,
+        totalPcs: 0,
+        totalAmount: 0,
+      };
+      existing.soIds.add(it.soId);
+      existing.totalDus += it.orderedQty;
+      existing.totalPcs += it.orderedQtyPcs;
+      existing.totalAmount += it.subtotal;
+      custMap.set(it.customerId, existing);
+    });
+
+    const salesByCustomer = Array.from(custMap.values())
+      .map((c) => ({
+        customerId: c.customerId,
+        customerName: c.customerName,
+        customerCode: c.customerCode,
+        customerCategory: c.customerCategory,
+        orderCount: c.soIds.size,
+        totalDus: c.totalDus,
+        totalPcs: c.totalPcs,
+        totalAmount: c.totalAmount,
+        revenueContributionPct: totalRevenue > 0 ? (c.totalAmount / totalRevenue) * 100 : 0,
+      }))
+      .sort((a, b) => b.totalAmount - a.totalAmount);
+
+    // Grouping per Product
+    const prodMap = new Map<number, any>();
+    allItems.forEach((it) => {
+      const existing = prodMap.get(it.productId) || {
+        productId: it.productId,
+        sku: it.sku,
+        productName: it.productName,
+        uom: it.uom,
+        totalDus: 0,
+        totalPcs: 0,
+        totalRevenue: 0,
+      };
+      existing.totalDus += it.orderedQty;
+      existing.totalPcs += it.orderedQtyPcs;
+      existing.totalRevenue += it.subtotal;
+      prodMap.set(it.productId, existing);
+    });
+
+    const salesByProduct = Array.from(prodMap.values())
+      .map((p) => ({
+        productId: p.productId,
+        sku: p.sku,
+        productName: p.productName,
+        uom: p.uom,
+        totalDus: p.totalDus,
+        totalPcs: p.totalPcs,
+        totalRevenue: p.totalRevenue,
+        revenueContributionPct: totalRevenue > 0 ? (p.totalRevenue / totalRevenue) * 100 : 0,
+      }))
+      .sort((a, b) => b.totalRevenue - a.totalRevenue);
+
+    return {
+      period: {
+        startDate: params.startDate || "Semua",
+        endDate: params.endDate || "Semua",
+      },
+      filters: {
+        productId: params.productId || null,
+        customerId: params.customerId || null,
+      },
+      summary: {
+        totalRevenue,
+        totalVolumeDus,
+        totalVolumePcs,
+        totalOrders: uniqueSoCount,
+        averageOrderValue,
+      },
+      salesByCustomer,
+      salesByProduct,
+      items: allItems,
+    };
   }
 }

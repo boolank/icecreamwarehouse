@@ -42,5 +42,20 @@ export class AccountingReportsController {
   async getStockMovement() {
     return this.reportsService.getStockMovement();
   }
+
+  @Get("sales")
+  async getSalesReport(
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+    @Query("productId") productId?: string,
+    @Query("customerId") customerId?: string
+  ) {
+    return this.reportsService.getSalesReport({
+      startDate,
+      endDate,
+      productId: productId ? Number(productId) : undefined,
+      customerId: customerId ? Number(customerId) : undefined,
+    });
+  }
 }
 

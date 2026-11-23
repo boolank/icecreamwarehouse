@@ -437,6 +437,19 @@ export const api = {
         return null;
       }
     },
+    getSalesReport: async (params?: {
+      startDate?: string;
+      endDate?: string;
+      productId?: number;
+      customerId?: number;
+    }) => {
+      try {
+        const res = await apiClient.get("/accounting/reports/sales", { params });
+        return res.data?.data || res.data;
+      } catch (e) {
+        return null;
+      }
+    },
     // Master Pos Biaya / Kategori Pengeluaran
     getExpenseAccounts: async () => {
       try {

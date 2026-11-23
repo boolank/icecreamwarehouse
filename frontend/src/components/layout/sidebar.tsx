@@ -36,6 +36,7 @@ import {
   Shield,
   Wallet,
   Tags,
+  BarChart3,
 } from "lucide-react";
 
 interface MenuItem {
@@ -91,6 +92,7 @@ const menuGroups: MenuGroup[] = [
       { title: "Sales Order", href: "/sales-orders", icon: ShoppingCart },
       { title: "Picking List FEFO", href: "/picking", icon: CheckSquare },
       { title: "Pengiriman & Surat Jalan", href: "/delivery", icon: Truck },
+      { title: "Laporan Penjualan", href: "/reports/sales", icon: BarChart3 },
     ],
   },
   {
@@ -118,6 +120,7 @@ const menuGroups: MenuGroup[] = [
       { title: "Income Statement", href: "/reports/income-statement", icon: PieChart },
       { title: "Balance Sheet", href: "/reports/balance-sheet", icon: Landmark },
       { title: "Laporan Mutasi Persediaan", href: "/reports/stock-mutation", icon: Layers },
+      { title: "Laporan Penjualan", href: "/reports/sales", icon: BarChart3 },
     ],
   },
   {
