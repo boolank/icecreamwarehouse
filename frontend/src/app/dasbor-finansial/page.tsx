@@ -94,49 +94,59 @@ export default function DasborFinansialPage() {
   };
 
   // 1. Ekstrak Saldo Riil Neraca (Live Balance Sheet)
-  // Kas Operasional: Akun 1-10100 atau 1110
+  // Kas Operasional & Bank: Akun 1-10100 (Kas) + 1-10200 (Bank)
   const realCash =
-    findAccountBalance("1-10100") ||
-    findAccountBalance("1110") ||
+    (findAccountBalance("1-10100") + findAccountBalance("1-10200")) ||
     (balanceSheet?.assets?.items?.find(
-      (i: any) => i.accountCode?.includes("10100") || i.accountCode?.includes("1110")
+      (i: any) => i.accountCode?.includes("10100") || i.accountCode?.includes("10200")
     )?.debit ?? 0);
 
   // Persediaan Es Krim: Akun 1-10400 atau 1130
-  const realInventory =
+  const realInventory = Math.max(
+    0,
     findAccountBalance("1-10400") ||
     findAccountBalance("1130") ||
     (balanceSheet?.assets?.items?.find(
       (i: any) => i.accountCode?.includes("10400") || i.accountCode?.includes("1130")
-    )?.debit ?? 0);
+    )?.debit ?? 0)
+  );
 
-  // Piutang Usaha: Akun 1-10200 atau 1120
-  const realAR =
-    findAccountBalance("1-10200") ||
+  // Piutang Usaha: Akun 1-10300 atau 1120 (Sebelumnya keliru memanggil 1-10200 Bank BCA)
+  const realAR = Math.max(
+    0,
+    findAccountBalance("1-10300") ||
     findAccountBalance("1120") ||
     (balanceSheet?.assets?.items?.find(
-      (i: any) => i.accountCode?.includes("10200") || i.accountCode?.includes("1120")
-    )?.debit ?? 0);
+      (i: any) => i.accountCode?.includes("10300") || i.accountCode?.includes("1120")
+    )?.debit ?? 0)
+  );
 
-  // Utang Usaha: Akun 2-10200 atau 2101
-  const realAP =
+  // PPN Masukan: Akun 1-10600
+  const realPpnIn = Math.max(0, findAccountBalance("1-10600"));
+
+  // Utang Usaha Supplier: Akun 2-10200 atau 2101
+  const realAP = Math.max(
+    0,
     findAccountBalance("2-10200") ||
     findAccountBalance("2101") ||
     (balanceSheet?.liabilities?.items?.find(
       (i: any) => i.accountCode?.includes("10200") || i.accountCode?.includes("2101")
-    )?.credit ?? 0);
+    )?.credit ?? 0)
+  );
 
   // Pinjaman Modal Awal: Akun 2-10100 atau 2103
-  const realLoan =
+  const realLoan = Math.max(
+    0,
     findAccountBalance("2-10100") ||
     findAccountBalance("2103") ||
     (balanceSheet?.liabilities?.items?.find(
       (i: any) => i.accountCode?.includes("10100") || i.accountCode?.includes("2103")
-    )?.credit ?? 0);
+    )?.credit ?? 0)
+  );
 
   // Total Aset & Total Kewajiban
   const realTotalAssets =
-    balanceSheet?.assets?.total || realCash + realInventory + realAR;
+    balanceSheet?.assets?.total || realCash + realInventory + realAR + realPpnIn;
   const realTotalLiabilities =
     balanceSheet?.liabilities?.total || realAP + realLoan;
   const isBalanced =
@@ -593,7 +603,12 @@ export default function DasborFinansialPage() {
           <div className="space-y-3 text-xs">
             {/* Status Piutang */}
             <div className="flex justify-between items-center p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300">
-              <span>Piutang Usaha (1-10200)</span>
+              <div>
+                <span className="block font-semibold">Piutang Usaha (1-10300)</span>
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                  {realAR > 0 ? "Tagihan Konsumen Berjalan" : "Semua piutang telah dilunasi (Lunas)"}
+                </span>
+              </div>
               <span className="font-mono font-bold">
                 {isDemoMode ? formatIDR(DEMO_DATA.totalAR) : formatIDR(realAR)}
               </span>
@@ -604,7 +619,7 @@ export default function DasborFinansialPage() {
               <div>
                 <span className="block font-semibold">Utang Usaha Supplier (2-10200)</span>
                 <span className="text-[10px] text-rose-600 dark:text-rose-400">
-                  {realAP > 0 ? "PT. INDO VAN HOUTEN" : "Tidak ada utang supplier"}
+                  {realAP > 0 ? "PT. INDO VAN HOUTEN" : "Tidak ada utang supplier (Lunas)"}
                 </span>
               </div>
               <span className="font-mono font-bold">
@@ -719,13 +734,23 @@ export default function DasborFinansialPage() {
             </span>
             <div className="mt-1 space-y-1 font-mono text-[11px]">
               <div className="flex justify-between">
-                <span>Kas & Bank (1-10100):</span>
+                <span>Kas &amp; Bank (1-10100 &amp; 1-10200):</span>
                 <span className="font-bold">{formatIDR(realCash)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Piutang Usaha (1-10300):</span>
+                <span className="font-bold">{formatIDR(realAR)}</span>
               </div>
               <div className="flex justify-between">
                 <span>Persediaan Es Krim (1-10400):</span>
                 <span className="font-bold">{formatIDR(realInventory)}</span>
               </div>
+              {realPpnIn > 0 && (
+                <div className="flex justify-between">
+                  <span>PPN Masukan (1-10600):</span>
+                  <span className="font-bold">{formatIDR(realPpnIn)}</span>
+                </div>
+              )}
               <div className="flex justify-between border-t pt-1 font-bold text-slate-900 dark:text-white">
                 <span>Total Aktiva:</span>
                 <span>{formatIDR(realTotalAssets)}</span>
