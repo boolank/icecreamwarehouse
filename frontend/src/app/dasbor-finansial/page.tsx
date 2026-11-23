@@ -124,6 +124,16 @@ export default function DasborFinansialPage() {
   // PPN Masukan: Akun 1-10600
   const realPpnIn = Math.max(0, findAccountBalance("1-10600"));
 
+  // Aset Tetap (Peralatan Cold Storage, Reefer Container & Freezer Toko): Akun 1-20100 s/d 1-20600
+  const realFixedAssets = Math.max(
+    0,
+    findAccountBalance("1-20100") +
+    findAccountBalance("1-20300") +
+    findAccountBalance("1-20400") +
+    findAccountBalance("1-20500") +
+    findAccountBalance("1-20600")
+  );
+
   // Utang Usaha Supplier: Akun 2-10200 atau 2101
   const realAP = Math.max(
     0,
@@ -146,7 +156,7 @@ export default function DasborFinansialPage() {
 
   // Total Aset & Total Kewajiban
   const realTotalAssets =
-    balanceSheet?.assets?.total || realCash + realInventory + realAR + realPpnIn;
+    balanceSheet?.assets?.total || realCash + realInventory + realAR + realPpnIn + realFixedAssets;
   const realTotalLiabilities =
     balanceSheet?.liabilities?.total || realAP + realLoan;
   const isBalanced =
@@ -749,6 +759,12 @@ export default function DasborFinansialPage() {
                 <div className="flex justify-between">
                   <span>PPN Masukan (1-10600):</span>
                   <span className="font-bold">{formatIDR(realPpnIn)}</span>
+                </div>
+              )}
+              {realFixedAssets > 0 && (
+                <div className="flex justify-between text-cyan-600 dark:text-cyan-400">
+                  <span>Aset Tetap &amp; Mesin (1-20100):</span>
+                  <span className="font-bold">{formatIDR(realFixedAssets)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t pt-1 font-bold text-slate-900 dark:text-white">
