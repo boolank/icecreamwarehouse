@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -25,8 +25,10 @@ import {
   RefreshCw,
   ExternalLink,
   ChevronRight,
+  Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { generateCustomerReceiptPdf } from "@/lib/pdf-generator";
 
 interface ReceivableItem {
   id: number;
@@ -423,11 +425,10 @@ export default function AccountsReceivablePage() {
                     </td>
                     <td className="py-3 px-4">
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                          item.paymentType === "CREDIT"
-                            ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200"
-                            : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200"
-                        }`}
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold ${item.paymentType === "CREDIT"
+                          ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200"
+                          : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200"
+                          }`}
                       >
                         {item.paymentType === "CREDIT" ? "Kredit (TOP 14 Hari)" : "Tunai (C.O.D)"}
                       </span>
@@ -441,8 +442,8 @@ export default function AccountsReceivablePage() {
                           item.status === "LUNAS"
                             ? "text-gray-400"
                             : item.status === "JATUH_TEMPO"
-                            ? "text-rose-600"
-                            : "text-amber-600"
+                              ? "text-rose-600"
+                              : "text-amber-600"
                         }
                       >
                         Rp {item.balanceDue.toLocaleString("id-ID")}
@@ -503,8 +504,8 @@ export default function AccountsReceivablePage() {
 
       {/* Modal Input Pembayaran Konsumen */}
       {isPayModalOpen && selectedReceivable && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700 space-y-4">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 dark:border-gray-700 space-y-4 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <div className="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-gray-700">
               <div className="flex items-center gap-2">
                 <Wallet className="w-5 h-5 text-emerald-600" />
@@ -679,16 +680,32 @@ export default function AccountsReceivablePage() {
 
       {/* Modal Kwitansi Lunas Pelanggan */}
       {receiptVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 print:p-0 print:bg-white">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 space-y-4 print:border-none print:shadow-none text-gray-900">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start print:p-0 print:bg-white">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 space-y-4 print:border-none print:shadow-none text-gray-900 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <div className="flex items-center justify-between border-b pb-3 border-gray-200 print:hidden">
               <span className="font-bold text-sm text-gray-700">Bukti Kwitansi Kas Masuk</span>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => window.print()}
-                  className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                  onClick={() => {
+                    generateCustomerReceiptPdf({
+                      soNumber: receiptVoucher.item.soNumber,
+                      customerName: receiptVoucher.item.customerName,
+                      amount: Number(receiptVoucher.paidAmount || 0),
+                      paymentDate: receiptVoucher.paymentDate,
+                      paymentMethod: receiptVoucher.method,
+                      notes: receiptVoucher.referenceNo,
+                    });
+                  }}
+                  className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+                  title="Download Kwitansi Resmi PDF"
                 >
-                  <Printer className="w-3.5 h-3.5" /> Cetak
+                  <Download className="w-3.5 h-3.5" /> Cetak PDF Resmi
+                </button>
+                <button
+                  onClick={() => window.print()}
+                  className="px-3 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Browser
                 </button>
                 <button
                   onClick={() => setReceiptVoucher(null)}
@@ -704,7 +721,7 @@ export default function AccountsReceivablePage() {
               <div className="flex justify-between items-start border-b-2 border-gray-800 pb-3">
                 <div>
                   <h2 className="font-extrabold text-base tracking-wider text-blue-900">
-                    PT. PESAT MAJU BAERKAH
+                    PT. Pesat Jaya Barokah
                   </h2>
                   <p className="text-[10px] text-gray-600">
                     Kawasan Pergudangan Rantai Dingin BSD Blok C-12, Tangerang
@@ -772,4 +789,5 @@ export default function AccountsReceivablePage() {
     </div>
   );
 }
+
 

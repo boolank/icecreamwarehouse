@@ -26,7 +26,21 @@ export class CreateSalesOrderItemDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
+  unitPrice?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
   discountPct?: number;
+
+  @IsOptional()
+  @IsString()
+  discountType?: string; // 'PERCENT' | 'PER_PCS'
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  discountPerPcs?: number;
 }
 
 export class CreateSalesOrderDto {

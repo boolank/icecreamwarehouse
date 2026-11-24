@@ -86,9 +86,16 @@ export class InboundService {
 
     const poItems: PurchaseOrderItem[] = [];
     for (const item of dto.items) {
-      const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+      let uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+      if (!uom && item.productId) {
+        uom = await this.uomRepo.findOne({
+          where: { product_id: item.productId, is_buying_uom: true },
+        }) || await this.uomRepo.findOne({
+          where: { product_id: item.productId },
+        });
+      }
       if (!uom) {
-        throw new NotFoundException(`Satuan UOM ID ${item.productUomId} tidak ditemukan.`);
+        uom = await this.uomRepo.findOne({ where: { is_buying_uom: true } }) || (await this.uomRepo.find())[0];
       }
 
       const lineTotal = Number(item.orderedQty) * Number(item.unitPrice);
@@ -96,7 +103,7 @@ export class InboundService {
 
       const poItem = this.poItemRepo.create({
         productId: item.productId,
-        productUomId: item.productUomId,
+        productUomId: uom ? uom.id : item.productUomId,
         orderedQty: item.orderedQty,
         receivedQty: 0,
         unitPrice: item.unitPrice,
@@ -107,13 +114,14 @@ export class InboundService {
     }
 
     const subtotalDpp = totalAmount;
-    const ppn11 = Math.round(subtotalDpp * 0.11);
+    // PPN 11% dibulatkan ke atas sesuai faktur pemasok
+    const ppn11 = Math.ceil(subtotalDpp * 0.11);
     const invoiceGrandTotal = subtotalDpp + ppn11;
 
     const po = this.poRepo.create({
       poNumber,
       supplierId: dto.supplierId,
-      orderDate: new Date().toISOString().split("T")[0],
+      orderDate: dto.orderDate || new Date().toISOString().split("T")[0],
       expectedDate: dto.expectedDate,
       status: "DRAFT",
       notes: dto.notes,
@@ -169,6 +177,9 @@ export class InboundService {
       po.supplier = supplier;
     }
 
+    if (dto.orderDate) {
+      po.orderDate = dto.orderDate;
+    }
     if (dto.expectedDate) {
       po.expectedDate = dto.expectedDate;
     }
@@ -177,24 +188,31 @@ export class InboundService {
     }
 
     if (dto.items && dto.items.length > 0) {
-      // Hapus item lama
-      await this.poItemRepo.delete({ purchaseOrder: { id } });
+      // Hapus item lama berdasarkan poId
+      await this.poItemRepo.delete({ poId: id });
 
       let totalAmount = 0;
       const poItems: PurchaseOrderItem[] = [];
       for (const item of dto.items) {
-        const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+        let uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+        if (!uom && item.productId) {
+          uom = await this.uomRepo.findOne({
+            where: { product_id: item.productId, is_buying_uom: true },
+          }) || await this.uomRepo.findOne({
+            where: { product_id: item.productId },
+          });
+        }
         if (!uom) {
-          throw new NotFoundException(`Satuan UOM ID ${item.productUomId} tidak ditemukan.`);
+          uom = await this.uomRepo.findOne({ where: { is_buying_uom: true } }) || (await this.uomRepo.find())[0];
         }
 
         const lineTotal = Number(item.orderedQty) * Number(item.unitPrice);
         totalAmount += lineTotal;
 
         const poItem = this.poItemRepo.create({
-          purchaseOrder: po,
+          poId: po.id,
           productId: item.productId,
-          productUomId: item.productUomId,
+          productUomId: uom ? uom.id : item.productUomId,
           orderedQty: item.orderedQty,
           receivedQty: 0,
           unitPrice: item.unitPrice,
@@ -205,7 +223,8 @@ export class InboundService {
       }
       await this.poItemRepo.save(poItems);
       const subtotalDpp = totalAmount;
-      const ppn11 = Math.round(subtotalDpp * 0.11);
+      // PPN 11% dibulatkan ke atas sesuai faktur pemasok
+      const ppn11 = Math.ceil(subtotalDpp * 0.11);
       const invoiceGrandTotal = subtotalDpp + ppn11;
       po.totalAmount = invoiceGrandTotal;
       po.items = poItems;
@@ -227,7 +246,7 @@ export class InboundService {
       );
     }
 
-    await this.poItemRepo.delete({ purchaseOrder: { id } });
+    await this.poItemRepo.delete({ poId: id });
     await this.poRepo.delete(id);
 
     return {

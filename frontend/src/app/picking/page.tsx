@@ -22,9 +22,11 @@ import {
   X,
   AlertCircle,
   Truck,
+  Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import { generatePickingListPdf } from "@/lib/pdf-generator";
 
 interface PickingItem {
   id: number;
@@ -850,8 +852,8 @@ export default function PickingListPage() {
 
       {/* Modal Generate Picking dari Sales Order */}
       {showGenerateModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-md w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700">
+        <div className="fixed inset-0 overflow-y-auto bg-black/60 backdrop-blur-sm z-50 p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-200 dark:border-gray-700 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">
               Generate Picking List FEFO
             </h3>
@@ -1027,8 +1029,8 @@ export default function PickingListPage() {
 
       {/* Modal Pratinjau & Cetak Lembar Kerja Picking List FEFO */}
       {showPrintModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden my-auto">
             {/* Header Modal - Sembunyi saat cetak */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 no-print">
               <div className="flex items-center gap-2">
@@ -1046,11 +1048,38 @@ export default function PickingListPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={() => {
+                    generatePickingListPdf({
+                      plNumber: activePL.plNumber,
+                      soNumber: activePL.soNumber,
+                      customerName: activePL.customerName,
+                      customerCategory: activePL.customerCategory,
+                      date: activePL.date,
+                      pickerName: activePL.pickerName,
+                      items: activePL.items.map((it: any) => ({
+                        locationCode: it.locationCode,
+                        productName: it.productName,
+                        productCode: it.productCode,
+                        batchNumber: it.batchNumber,
+                        expiryDate: it.expiryDate,
+                        daysToExpiry: it.daysToExpiry,
+                        requestedQty: it.requestedQty,
+                        uom: it.uom,
+                      })),
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition"
+                  title="Download Lembar Kerja Picking FEFO Resmi PDF"
+                >
+                  <Download className="w-4 h-4" />
+                  Cetak / Download PDF Resmi
+                </button>
+                <button
                   onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm transition"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"
                 >
                   <Printer className="w-4 h-4" />
-                  Cetak Lembar Kerja (Ctrl+P)
+                  Print Browser
                 </button>
                 <button
                   onClick={() => setShowPrintModal(false)}
@@ -1067,7 +1096,7 @@ export default function PickingListPage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. PESAT MAJU BAERKAH
+                    PT. Pesat Jaya Barokah
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Unit Operasional Logistik &amp; Pergudangan Cold Storage
@@ -1185,4 +1214,5 @@ export default function PickingListPage() {
     </div>
   );
 }
+
 

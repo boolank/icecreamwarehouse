@@ -44,3 +44,7 @@ Thumbs.db
 *.swo
 *.tsbuildinfo
 
+# Scratch scripts
+scratch/
+
+

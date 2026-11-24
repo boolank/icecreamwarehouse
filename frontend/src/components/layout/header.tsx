@@ -22,8 +22,10 @@ import {
 
 export function Header({
   onToggleSidebar,
+  isCollapsed = false,
 }: {
   onToggleSidebar: () => void;
+  isCollapsed?: boolean;
 }) {
   const [isDark, setIsDark] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -103,6 +105,7 @@ export function Header({
             type="button"
             className="p-2 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-white dark:hover:bg-slate-800 transition cursor-pointer"
             aria-label="Toggle Menu"
+            title={isCollapsed ? "Perluas Menu Samping (Expand)" : "Kecilkan Menu Samping (Collapse)"}
           >
             <Menu className="w-5 h-5" />
           </button>
@@ -242,8 +245,8 @@ export function Header({
 
       {/* Logout Confirmation Modal */}
       {isLogoutModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative animate-in fade-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-4 flex justify-center items-start">
+          <div className="w-full max-w-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative my-auto animate-in fade-in zoom-in-95 duration-150">
             <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-4 border border-rose-500/20">
               <LogOut className="w-6 h-6" />
             </div>

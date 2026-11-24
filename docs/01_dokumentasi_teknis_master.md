@@ -966,5 +966,6 @@ icecream/                              ← Root proyek (monorepo)
 | API Specification | `docs/02_spesifikasi_api_endpoint.md` | REST API endpoint lengkap |
 | User Stories & Sprint Plan | `docs/04_user_stories_sprint_todolist.md` | User stories terinci, roadmap 4 sprint & to-do list (TailAdmin UI Bahasa Indonesia) |
 | Rancangan Desain UI/UX | `rancangan_desain_ui_tailadmin_gudang_es_krim.md` | Spesifikasi antarmuka TailAdmin, token visual semantik & Dark Mode |
+| Pembaruan Teknis PDF & Finansial | `docs/06_dokumentasi_perubahan_teknis_generator_pdf_dan_finansial.md` | Dokumentasi engine PDF resmi, standarisasi penamaan berkas & sinkronisasi finansial v2.1 |
 | Dokumen Asli v1 | `dokumentasi_teknis_perencanaan_agile_aplikasi_gudang_es_krim_v1.md` | Dokumen perencanaan awal |
 

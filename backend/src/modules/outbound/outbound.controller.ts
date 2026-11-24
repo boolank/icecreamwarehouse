@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Put,
+  Delete,
   Body,
   Param,
   Patch,
@@ -38,6 +40,22 @@ export class OutboundController {
   @Get("so/:id")
   async findSalesOrderById(@Param("id", ParseIntPipe) id: number) {
     return this.outboundService.findSalesOrderById(id);
+  }
+
+  @Put("so/:id")
+  @Roles("ADMIN_SISTEM", "STAF_PENJUALAN", "MANAJER_OPERASIONAL")
+  async updateSalesOrder(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: Partial<CreateSalesOrderDto>,
+    @CurrentUser() user: any
+  ) {
+    return this.outboundService.updateSalesOrder(id, dto, user?.userId);
+  }
+
+  @Delete("so/:id")
+  @Roles("ADMIN_SISTEM", "STAF_PENJUALAN", "MANAJER_OPERASIONAL")
+  async deleteSalesOrder(@Param("id", ParseIntPipe) id: number) {
+    return this.outboundService.deleteSalesOrder(id);
   }
 
   @Patch("so/:id/confirm")

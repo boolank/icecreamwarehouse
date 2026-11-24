@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -15,6 +15,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { generateTrialBalancePdf } from "@/lib/pdf-generator";
 
 interface TrialBalanceRow {
   id: number;
@@ -90,7 +91,7 @@ export default function TrialBalancePage() {
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <h2 className="text-xl font-black uppercase text-slate-900">PT. PESAT MAJU BAERKAH</h2>
+        <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
         <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
         <p className="text-xs text-slate-600 font-bold mt-1">Laporan Neraca Saldo (Trial Balance) per {asOfDate}</p>
       </div>
@@ -108,7 +109,7 @@ export default function TrialBalancePage() {
                   Neraca Saldo (Trial Balance)
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
-                  PT. Pesat Maju Baerkah
+                  PT. Pesat Jaya Barokah
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -127,11 +128,25 @@ export default function TrialBalancePage() {
             Segarkan
           </button>
           <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            onClick={() => {
+              generateTrialBalancePdf({
+                asOfDate,
+                accounts: liveRows.map((r) => ({
+                  code: r.accountCode,
+                  name: r.accountName,
+                  debit: Number(r.debit || 0),
+                  credit: Number(r.credit || 0),
+                })),
+                totalDebit: grandDebit,
+                totalCredit: grandCredit,
+                isBalanced: isBalancedLive,
+              });
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition cursor-pointer"
+            title="Download Neraca Saldo Resmi PDF"
           >
             <Printer className="w-4 h-4" />
-            Cetak Laporan
+            Cetak Neraca Saldo (PDF)
           </button>
         </div>
       </div>
@@ -301,3 +316,4 @@ export default function TrialBalancePage() {
     </div>
   );
 }
+

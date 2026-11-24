@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect, useMemo } from "react";
 import {
@@ -28,6 +28,7 @@ import { api } from "@/lib/api";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import Pagination from "@/components/ui/pagination";
+import { generateSalesReportPdf } from "@/lib/pdf-generator";
 
 export type PeriodType = "HARIAN" | "BULANAN" | "KUARTAL" | "SEMESTER" | "TAHUNAN" | "CUSTOM" | "SEMUA";
 
@@ -53,6 +54,9 @@ interface SalesItemReport {
   deliveredQty: number;
   unitPrice: number;
   discountPct: number;
+  discountType?: string;
+  discountPerPcs?: number;
+  discountAmount?: number;
   subtotal: number;
 }
 
@@ -259,8 +263,13 @@ export default function SalesReportPage() {
         const qtyDus = Number(it.orderedQty || it.ordered_qty || 0);
         const qtyPcs = qtyDus * factor;
         const price = Number(it.unitPrice || it.unit_price || 0);
+        const discType = it.discountType || it.discount_type || (it.discount_per_pcs > 0 ? "PER_PCS" : "PERCENT");
+        const discPerPcs = Number(it.discountPerPcs || it.discount_per_pcs || 0);
         const disc = Number(it.discountPct || it.discount_pct || 0);
-        const lineSubtotal = Number(it.subtotal || qtyDus * price * (1 - disc / 100));
+        const discAmount = discType === "PER_PCS" && discPerPcs > 0
+          ? qtyDus * factor * discPerPcs
+          : (qtyDus * price * disc) / 100;
+        const lineSubtotal = Number(it.subtotal || Math.max(0, qtyDus * price - discAmount));
 
         const itemRow: SalesItemReport = {
           soId: Number(so.id),
@@ -284,6 +293,9 @@ export default function SalesReportPage() {
           deliveredQty: Number(it.deliveredQty || it.delivered_qty || 0),
           unitPrice: price,
           discountPct: disc,
+          discountType: discType,
+          discountPerPcs: discPerPcs,
+          discountAmount: discAmount,
           subtotal: lineSubtotal,
         };
 
@@ -509,7 +521,7 @@ export default function SalesReportPage() {
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-xl font-black uppercase text-slate-900 tracking-wider">
-              PT. PESAT MAJU BERKAH
+              PT. Pesat Jaya Barokah
             </h1>
             <p className="text-xs text-slate-700 font-medium">
               Distributor Resmi Es Krim Korudo & Pergudangan Rantai Dingin Terpadu
@@ -597,8 +609,31 @@ export default function SalesReportPage() {
 
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => {
+              generateSalesReportPdf({
+                periodLabel,
+                kpi: {
+                  totalOmzet: summaryMetrics.totalRevenue,
+                  totalDus: summaryMetrics.totalDus,
+                  totalPcs: summaryMetrics.totalPcs,
+                  totalTransaksi: summaryMetrics.totalOrders,
+                },
+                items: filteredReportItems.map((it) => ({
+                  orderDate: it.orderDate,
+                  soNumber: it.soNumber,
+                  customerName: it.customerName,
+                  productName: it.productName,
+                  sku: it.sku,
+                  orderedQty: it.orderedQty,
+                  uom: it.uom,
+                  unitPrice: it.unitPrice,
+                  discountAmount: it.discountAmount || 0,
+                  subtotal: it.subtotal,
+                })),
+              });
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
+            title="Download Laporan Penjualan Resmi format PDF A4 Landscape"
           >
             <Printer className="w-4 h-4" /> Cetak / PDF
           </button>
@@ -639,11 +674,10 @@ export default function SalesReportPage() {
                   setPeriodType(p.type);
                   setCurrentPage(1);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer border ${
-                  periodType === p.type
-                    ? "bg-cyan-600 border-cyan-600 text-white shadow-sm"
-                    : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700"
-                }`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer border ${periodType === p.type
+                  ? "bg-cyan-600 border-cyan-600 text-white shadow-sm"
+                  : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700"
+                  }`}
               >
                 {p.label}
               </button>
@@ -1020,15 +1054,14 @@ export default function SalesReportPage() {
                   </div>
                   <div className="w-full h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                     <div
-                      className={`h-full rounded-full ${
-                        idx === 0
-                          ? "bg-cyan-500"
-                          : idx === 1
+                      className={`h-full rounded-full ${idx === 0
+                        ? "bg-cyan-500"
+                        : idx === 1
                           ? "bg-blue-500"
                           : idx === 2
-                          ? "bg-purple-500"
-                          : "bg-amber-500"
-                      }`}
+                            ? "bg-purple-500"
+                            : "bg-amber-500"
+                        }`}
                       style={{ width: `${Math.max(5, ch.pct)}%` }}
                     />
                   </div>
@@ -1082,11 +1115,10 @@ export default function SalesReportPage() {
         <button
           type="button"
           onClick={() => setActiveTab("ITEMS")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-            activeTab === "ITEMS"
-              ? "bg-cyan-600 text-white shadow-sm"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${activeTab === "ITEMS"
+            ? "bg-cyan-600 text-white shadow-sm"
+            : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
         >
           <Layers className="w-3.5 h-3.5" /> Rincian Item Penjualan ({filteredReportItems.length})
         </button>
@@ -1094,11 +1126,10 @@ export default function SalesReportPage() {
         <button
           type="button"
           onClick={() => setActiveTab("CUSTOMERS")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-            activeTab === "CUSTOMERS"
-              ? "bg-cyan-600 text-white shadow-sm"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${activeTab === "CUSTOMERS"
+            ? "bg-cyan-600 text-white shadow-sm"
+            : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
         >
           <Users className="w-3.5 h-3.5" /> Rekapitulasi Konsumen ({customerSummary.length})
         </button>
@@ -1106,11 +1137,10 @@ export default function SalesReportPage() {
         <button
           type="button"
           onClick={() => setActiveTab("PRODUCTS")}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${
-            activeTab === "PRODUCTS"
-              ? "bg-cyan-600 text-white shadow-sm"
-              : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-          }`}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${activeTab === "PRODUCTS"
+            ? "bg-cyan-600 text-white shadow-sm"
+            : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
         >
           <Package className="w-3.5 h-3.5" /> Rekapitulasi Produk ({productSummary.length})
         </button>
@@ -1182,30 +1212,35 @@ export default function SalesReportPage() {
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-slate-700 dark:text-slate-300 whitespace-nowrap">
                         {formatRupiah(item.unitPrice)}
+                        {(item.discountAmount || 0) > 0 && (
+                          <div className="text-[10px] text-rose-500 font-sans">
+                            {item.discountType === "PER_PCS" && item.discountPerPcs
+                              ? `Disc: Rp ${formatNumber(item.discountPerPcs)}/pcs`
+                              : `Disc: ${item.discountPct}%`}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-bold text-cyan-600 dark:text-cyan-400 whitespace-nowrap">
                         {formatRupiah(item.subtotal)}
                       </td>
                       <td className="px-4 py-3 text-center whitespace-nowrap">
                         <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            item.paymentType === "CASH"
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                              : "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
-                          }`}
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.paymentType === "CASH"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                            : "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
+                            }`}
                         >
                           {item.paymentType}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center whitespace-nowrap">
                         <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            item.status === "DELIVERED" || item.status === "PAID"
-                              ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-                              : item.status === "CONFIRMED"
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.status === "DELIVERED" || item.status === "PAID"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                            : item.status === "CONFIRMED"
                               ? "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300"
                               : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                          }`}
+                            }`}
                         >
                           {item.status}
                         </span>
@@ -1383,3 +1418,4 @@ export default function SalesReportPage() {
     </div>
   );
 }
+

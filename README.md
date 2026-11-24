@@ -31,6 +31,7 @@ Semua antarmuka web dibangun menggunakan standar **TailAdmin** (Next.js 14, Tail
 | **Sprint 3 (Minggu 5-6)** | Sales Order, Picking List FEFO, Pengiriman & Surat Jalan, Breakdown/Repacking UOM, Retur & Spoilage, Jurnal Jual | **48 SP** | **100% SELESAI** | SO Auto-Pricing, FEFO Picking, Breakdown UOM, Retur, & Spoilage Journal Ready |
 | **Sprint 4 (Minggu 7-8)** | Stock Opname, Pelaporan Finansial (Jurnal Umum, Buku Besar, Neraca Saldo, Laba Rugi, Neraca, Mutasi Stok), Dasbor Eksekutif Bento Grid | **40 SP** | **100% SELESAI** | Full Financial Statements, Stock Opname, & Executive Dashboard Ready |
 | **Add-on Finansial & Hutang** | Mesin Diskon Penjualan (Baris & Global Faktur), Manajemen Hutang Usaha Supplier (AP Aging & Cicilan), Pinjaman Eksternal (Bank KMK/Investasi & Leasing Truk) | **10 SP** | **100% SELESAI** | Diskon Contra-Revenue 4111, AP Supplier 2101, Utang Bank 2201, Beban Bunga 6501 Ready |
+| **Pembaruan v2.1 (PDF Engine & Audit)** | Generator Dokumen PDF Vektor (`jspdf` + `autotable`), Naming Berkas Berstempel Waktu, Standarisasi Identitas PT. PESAT JAYA BAROKAH, Sinkronisasi AR/AP Dasbor Finansial | **8 SP** | **100% SELESAI** | Lihat [Dokumentasi Perubahan Teknis v2.1](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/06_dokumentasi_perubahan_teknis_generator_pdf_dan_finansial.md) |
 
 *Catatan: Sesuai instruksi mutakhir, pengembangan aplikasi mobile (React Native) ditiadakan guna memfokuskan 100% kapabilitas pada platform Web Admin TailAdmin dan Backend REST API.*
 

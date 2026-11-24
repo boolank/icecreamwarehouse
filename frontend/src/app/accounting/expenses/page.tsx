@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -30,6 +30,7 @@ import {
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { generateBkkVoucherPdf, generateExpenseListPdf } from "@/lib/pdf-generator";
 
 interface ExpenseItem {
   id: number;
@@ -87,6 +88,7 @@ export default function ExpensesPage() {
   // Modal State
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [showPrintListModal, setShowPrintListModal] = useState(false);
   const [selectedExpenseForPrint, setSelectedExpenseForPrint] = useState<ExpenseItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -218,6 +220,61 @@ export default function ExpensesPage() {
     return matchSearch;
   });
 
+  const handleExportExpensesCsv = () => {
+    if (filteredExpenses.length === 0) {
+      alert("Tidak ada data pengeluaran kas untuk diexport!");
+      return;
+    }
+    const headers = [
+      "No",
+      "No Voucher BKK",
+      "Tanggal",
+      "Kategori Pos Biaya",
+      "Kode Akun",
+      "Nama Akun Beban",
+      "Penerima Dana",
+      "Metode Pembayaran",
+      "Armada / No Polisi",
+      "Freezer / Lokasi",
+      "No Referensi",
+      "Catatan Keperluan",
+      "Jumlah Pengeluaran (Rp)",
+      "Status",
+    ];
+
+    const rows = filteredExpenses.map((exp, idx) => [
+      idx + 1,
+      `"${exp.expense_number}"`,
+      `"${exp.expense_date}"`,
+      `"${exp.category?.name || "Beban Operasional"}"`,
+      `"${exp.category?.account_code || ""}"`,
+      `"${exp.category?.account?.account_name || ""}"`,
+      `"${(exp.payee || "").replace(/"/g, '""')}"`,
+      `"${exp.payment_method === "BANK" ? "Transfer Bank" : "Kas Tunai"}"`,
+      `"${exp.vehicle_number || "-"}"`,
+      `"${exp.freezer_location?.name || "-"}"`,
+      `"${exp.reference_no || "-"}"`,
+      `"${(exp.notes || "").replace(/"/g, '""')}"`,
+      Number(exp.amount) || 0,
+      `"${exp.status}"`,
+    ]);
+
+    const csvContent =
+      "data:text/csv;charset=utf-8,\uFEFF" +
+      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute(
+      "download",
+      `Daftar_Pengeluaran_Kas_${new Date().toISOString().slice(0, 10)}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Toast Notification */}
@@ -255,17 +312,31 @@ export default function ExpensesPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={fetchData}
-            className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition"
+            className="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
             title="Refresh Data"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin text-emerald-400" : ""}`} />
           </button>
           <button
+            onClick={handleExportExpensesCsv}
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-850 border border-slate-700/80 text-slate-200 text-xs font-semibold shadow-sm transition cursor-pointer"
+            title="Export Rekap Pengeluaran Kas ke CSV"
+          >
+            <Download className="w-4 h-4 text-emerald-400" /> Export CSV
+          </button>
+          <button
+            onClick={() => setShowPrintListModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-slate-800/80 hover:bg-slate-850 border border-slate-700/80 text-slate-200 text-xs font-semibold shadow-sm transition cursor-pointer"
+            title="Cetak Rekapitulasi Daftar Pengeluaran Kas"
+          >
+            <Printer className="w-4 h-4 text-indigo-400" /> Cetak Daftar Pengeluaran
+          </button>
+          <button
             onClick={openRecordModal}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium shadow-lg shadow-emerald-500/20 transition-all text-sm"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-medium shadow-lg shadow-emerald-500/20 transition-all text-xs font-bold cursor-pointer"
           >
             <Plus className="w-4 h-4" /> Catat Kas Keluar
           </button>
@@ -484,9 +555,9 @@ export default function ExpensesPage() {
 
       {/* Modal Form Catat Kas Keluar */}
       {isRecordModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start animate-in fade-in">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl overflow-hidden shadow-2xl my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between shrink-0">
               <h2 className="text-lg font-bold text-white flex items-center gap-2">
                 <Wallet className="w-5 h-5 text-emerald-400" />
                 Catat Pengeluaran Operasional / Kas Keluar
@@ -499,7 +570,7 @@ export default function ExpensesPage() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveExpense} className="p-6 space-y-4">
+            <form onSubmit={handleSaveExpense} className="p-6 space-y-4 flex-1 overflow-y-auto">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-300 mb-1">
@@ -688,8 +759,8 @@ export default function ExpensesPage() {
 
       {/* Modal Cetak Bukti Kas Keluar (BKK / Voucher) */}
       {isPrintModalOpen && selectedExpenseForPrint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white text-slate-900 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl p-8 relative">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start animate-in fade-in">
+          <div className="bg-white text-slate-900 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl p-8 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <button
               onClick={() => setIsPrintModalOpen(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-800 p-1.5 rounded-lg border border-slate-200 transition print:hidden"
@@ -702,7 +773,7 @@ export default function ExpensesPage() {
               <div className="flex justify-between items-start">
                 <div>
                   <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                    PT. PESAT MAJU BAERKAH
+                    PT. Pesat Jaya Barokah
                   </h2>
                   <p className="text-xs text-slate-600">
                     Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
@@ -816,15 +887,196 @@ export default function ExpensesPage() {
             <div className="mt-8 pt-4 border-t border-slate-200 flex justify-end gap-3 print:hidden">
               <button
                 onClick={() => setIsPrintModalOpen(false)}
-                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-medium transition"
+                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-medium transition cursor-pointer"
               >
                 Tutup
               </button>
               <button
-                onClick={() => window.print()}
-                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium shadow-md transition"
+                onClick={() => {
+                  generateBkkVoucherPdf({
+                    expenseNumber: selectedExpenseForPrint.expense_number,
+                    expenseDate: selectedExpenseForPrint.expense_date,
+                    categoryName: selectedExpenseForPrint.category?.name || "Beban Operasional",
+                    accountCode: selectedExpenseForPrint.category?.account_code || "6-100",
+                    accountName: selectedExpenseForPrint.category?.name,
+                    payee: selectedExpenseForPrint.payee,
+                    paymentMethod: selectedExpenseForPrint.payment_method,
+                    amount: Number(selectedExpenseForPrint.amount) || 0,
+                    vehicleNumber: selectedExpenseForPrint.vehicle_number,
+                    referenceNo: selectedExpenseForPrint.reference_no,
+                    notes: selectedExpenseForPrint.notes,
+                  });
+                }}
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-md transition cursor-pointer"
+                title="Download / Cetak Dokumen BKK Resmi format A4 Vektor"
               >
-                <Printer className="w-4 h-4" /> Cetak Lembar BKK
+                <Download className="w-4 h-4" /> Download / Cetak PDF Resmi
+              </button>
+              <button
+                onClick={() => window.print()}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Print Browser
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cetak Rekapitulasi Daftar Pengeluaran Kas */}
+      {showPrintListModal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start animate-in fade-in">
+          <div className="bg-white text-slate-900 rounded-2xl w-full max-w-5xl overflow-hidden shadow-2xl p-6 sm:p-8 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <button
+              onClick={() => setShowPrintListModal(false)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-800 p-1.5 rounded-lg border border-slate-200 transition print:hidden cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="overflow-y-auto flex-1 pr-1">
+              {/* Header Rekap Pengeluaran */}
+              <div className="border-b-2 border-slate-900 pb-4 mb-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
+                      PT. Pesat Jaya Barokah
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Cold Chain Logistic & Ice Cream Distribution Hub
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="inline-block border-2 border-slate-900 px-3 py-1 font-black text-sm tracking-wider uppercase bg-slate-100">
+                      REKAPITULASI PENGELUARAN KAS & BEBAN OPERASIONAL
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Tanggal Cetak: {new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Periode: {startDate || "Awal"} s/d {endDate || "Sekarang"} • Total {filteredExpenses.length} Transaksi
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Tabel Rekap Pengeluaran */}
+              <table className="w-full text-xs border-collapse border border-slate-300 mb-5">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
+                    <th className="p-2 border-r border-slate-300 text-center w-8">NO</th>
+                    <th className="p-2 border-r border-slate-300 text-left">NO. VOUCHER BKK</th>
+                    <th className="p-2 border-r border-slate-300 text-center">TANGGAL</th>
+                    <th className="p-2 border-r border-slate-300 text-left">POS BIAYA & AKUN</th>
+                    <th className="p-2 border-r border-slate-300 text-left">DIBAYARKAN KEPADA</th>
+                    <th className="p-2 border-r border-slate-300 text-center">METODE</th>
+                    <th className="p-2 border-r border-slate-300 text-left">KEPERLUAN / CATATAN</th>
+                    <th className="p-2 text-right">JUMLAH (RP)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredExpenses.length > 0 ? (
+                    filteredExpenses.map((exp, idx) => (
+                      <tr key={exp.id} className="border-b border-slate-200">
+                        <td className="p-2 border-r border-slate-200 text-center font-mono">{idx + 1}</td>
+                        <td className="p-2 border-r border-slate-200 font-mono font-bold text-slate-900">{exp.expense_number}</td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono whitespace-nowrap">
+                          {new Date(exp.expense_date).toLocaleDateString("id-ID", { day: "2-digit", month: "2-digit", year: "numeric" })}
+                        </td>
+                        <td className="p-2 border-r border-slate-200">
+                          <p className="font-semibold text-slate-900">{exp.category?.name || "Beban Operasional"}</p>
+                          <p className="text-[10px] font-mono text-slate-500">{exp.category?.account_code} - {exp.category?.account?.account_name}</p>
+                        </td>
+                        <td className="p-2 border-r border-slate-200 font-medium">{exp.payee}</td>
+                        <td className="p-2 border-r border-slate-200 text-center font-semibold text-[10px]">
+                          {exp.payment_method === "BANK" ? "Transfer Bank" : "Kas Tunai"}
+                        </td>
+                        <td className="p-2 border-r border-slate-200 text-slate-700">
+                          {exp.notes || exp.reference_no || "-"}
+                        </td>
+                        <td className="p-2 text-right font-mono font-bold text-slate-900">
+                          Rp {Number(exp.amount).toLocaleString("id-ID")}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={8} className="p-4 text-center text-slate-400">
+                        Tidak ada riwayat pengeluaran kas untuk kriteria filter ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100 font-bold border-t-2 border-slate-300">
+                    <td colSpan={7} className="p-2.5 text-right border-r border-slate-300 text-slate-900 uppercase">
+                      TOTAL PENGELUARAN KAS OPERASIONAL:
+                    </td>
+                    <td className="p-2.5 text-right font-mono font-black text-slate-900 text-sm">
+                      Rp {filteredExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0).toLocaleString("id-ID")}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              {/* Lembar Tanda Tangan */}
+              <div className="grid grid-cols-3 gap-6 text-center text-xs pt-4 border-t border-slate-200">
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Dibuat Oleh (Kasir),</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Staf Keuangan / Kasir</p>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Diperiksa Oleh,</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Supervisor Akuntansi</p>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Disetujui Oleh,</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Manajer Keuangan / Direktur</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="mt-4 pt-3 border-t border-slate-200 flex justify-end gap-3 print:hidden shrink-0">
+              <button
+                onClick={() => setShowPrintListModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                onClick={() => {
+                  generateExpenseListPdf(
+                    filteredExpenses.map((exp) => ({
+                      expenseNumber: exp.expense_number,
+                      expenseDate: exp.expense_date,
+                      categoryName: exp.category?.name || "Beban Operasional",
+                      accountCode: exp.category?.account_code || "6-100",
+                      accountName: exp.category?.name,
+                      payee: exp.payee,
+                      paymentMethod: exp.payment_method,
+                      amount: Number(exp.amount) || 0,
+                      notes: exp.notes,
+                    })),
+                    `${startDate || "Awal"} s/d ${endDate || "Sekarang"}`
+                  );
+                }}
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md cursor-pointer transition"
+                title="Download / Cetak Dokumen Rekapitulasi Kas Resmi format A4 Vektor"
+              >
+                <Download className="w-4 h-4" /> Download / Cetak PDF Resmi
+              </button>
+              <button
+                onClick={() => window.print()}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Print Browser
               </button>
             </div>
           </div>
@@ -833,3 +1085,4 @@ export default function ExpensesPage() {
     </div>
   );
 }
+

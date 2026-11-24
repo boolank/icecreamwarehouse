@@ -16,6 +16,7 @@ import {
   Building2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { generateBalanceSheetPdf } from "@/lib/pdf-generator";
 
 export default function BalanceSheetPage() {
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split("T")[0]);
@@ -60,7 +61,7 @@ export default function BalanceSheetPage() {
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <h2 className="text-xl font-black uppercase text-slate-900">PT. PESAT MAJU BAERKAH</h2>
+        <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
         <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
         <p className="text-xs text-slate-600 font-bold mt-1">Laporan Neraca Keuangan (Balance Sheet) per {asOfDate}</p>
       </div>
@@ -78,7 +79,7 @@ export default function BalanceSheetPage() {
                   Laporan Neraca (Balance Sheet)
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300">
-                  PT. Pesat Maju Baerkah
+                  PT. Pesat Jaya Barokah
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -97,11 +98,36 @@ export default function BalanceSheetPage() {
             Segarkan
           </button>
           <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            onClick={() => {
+              generateBalanceSheetPdf({
+                asOfDate,
+                assets: assetsData.items.map((it: any) => ({
+                  code: it.accountCode || it.account_code || it.code || "",
+                  name: it.accountName || it.account_name || it.name || "Akun Aset",
+                  balance: Number(it.balance || 0),
+                })),
+                liabilities: liabilitiesData.items.map((it: any) => ({
+                  code: it.accountCode || it.account_code || it.code || "",
+                  name: it.accountName || it.account_name || it.name || "Kewajiban",
+                  balance: Number(it.balance || 0),
+                })),
+                equity: equityData.items.map((it: any) => ({
+                  code: it.accountCode || it.account_code || it.code || "",
+                  name: it.accountName || it.account_name || it.name || "Ekuitas",
+                  balance: Number(it.balance || 0),
+                })),
+                totalAssets: assetsData.total || 0,
+                totalLiabilities: liabilitiesData.total || 0,
+                totalEquity: equityData.total || 0,
+                totalLiabilitiesAndEquity: totalLiabilitiesAndEquity || 0,
+                isBalanced: !!isBalanced,
+              });
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition cursor-pointer"
+            title="Download Dokumen Neraca Resmi PDF"
           >
             <Printer className="w-4 h-4" />
-            Cetak Neraca
+            Cetak Neraca (PDF)
           </button>
         </div>
       </div>
@@ -278,3 +304,4 @@ export default function BalanceSheetPage() {
     </div>
   );
 }
+

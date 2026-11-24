@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -22,11 +22,14 @@ import {
   Pencil,
   Receipt,
   Building2,
+  Printer,
+  Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { MASTER_PRODUCTS } from "@/lib/products-data";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { generatePurchaseOrderPdf, generatePoListPdf } from "@/lib/pdf-generator";
 
 interface PoItem {
   id?: number;
@@ -105,6 +108,8 @@ export default function PurchaseOrdersPage() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingPo, setEditingPo] = useState<PurchaseOrderData | null>(null);
   const [selectedPoDetail, setSelectedPoDetail] = useState<PurchaseOrderData | null>(null);
+  const [selectedPoForPrint, setSelectedPoForPrint] = useState<PurchaseOrderData | null>(null);
+  const [showPrintPoListModal, setShowPrintPoListModal] = useState(false);
   const [poPage, setPoPage] = useState(1);
   const [poPageSize, setPoPageSize] = useState(10);
   const [modalPage, setModalPage] = useState(1);
@@ -202,6 +207,7 @@ export default function PurchaseOrdersPage() {
   const [newPoData, setNewPoData] = useState({
     supplierId: 1,
     supplierName: "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+    orderDate: new Date().toISOString().split("T")[0],
     expectedDate: new Date().toISOString().split("T")[0],
     notes: "Pengiriman dengan armada berpendingin (Cold Truck ≤ -18°C). Sesuai Faktur.",
     items: [
@@ -277,11 +283,76 @@ export default function PurchaseOrdersPage() {
     }
   };
 
+  const handleExportPoCsv = () => {
+    if (filteredPos.length === 0) {
+      alert("Tidak ada data Purchase Order untuk diexport!");
+      return;
+    }
+
+    const headers = [
+      "No",
+      "Nomor PO",
+      "Pemasok Pabrikan",
+      "Tanggal Order",
+      "Estimasi Tiba",
+      "Status",
+      "Jumlah SKU",
+      "Total Fisik (Dus)",
+      "Subtotal DPP (Rp)",
+      "PPN 11% (Rp)",
+      "Total Faktur (Rp)",
+      "Catatan",
+    ];
+
+    const rows = filteredPos.map((po, index) => {
+      const dpp = (po.items || []).reduce(
+        (sum, it) => sum + Number(it.orderedQty || 0) * Number(it.unitPrice || 0),
+        0
+      );
+      const ppn = Math.ceil(dpp * 0.11);
+      const total = dpp + ppn;
+      const totalDus = (po.items || []).reduce(
+        (sum, it) => sum + Number(it.orderedQty || 0),
+        0
+      );
+
+      return [
+        index + 1,
+        `"${po.poNumber}"`,
+        `"${po.supplierName.replace(/"/g, '""')}"`,
+        `"${po.orderDate}"`,
+        `"${po.expectedDate}"`,
+        `"${po.status}"`,
+        po.items ? po.items.length : 0,
+        totalDus,
+        dpp,
+        ppn,
+        total,
+        `"${(po.notes || "").replace(/"/g, '""')}"`,
+      ].join(",");
+    });
+
+    const csvContent =
+      "data:text/csv;charset=utf-8,\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute(
+      "download",
+      `Daftar_PO_Pengadaan_FROSTFLOW_${new Date().toISOString().split("T")[0]}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    showToast("Data Purchase Order berhasil diexport ke CSV / Excel!");
+  };
+
   const handleOpenCreatePo = () => {
     setEditingPo(null);
     setNewPoData({
       supplierId: suppliers[0]?.id || 1,
       supplierName: suppliers[0]?.name || "PT. INDO VAN HOUTEN (Ice Kream Korudo)",
+      orderDate: new Date().toISOString().split("T")[0],
       expectedDate: new Date().toISOString().split("T")[0],
       notes: "Pengiriman dengan armada berpendingin (Cold Truck ≤ -18°C). Sesuai Faktur.",
       items: [
@@ -301,9 +372,11 @@ export default function PurchaseOrdersPage() {
 
   const handleOpenEditPo = (po: PurchaseOrderData) => {
     setEditingPo(po);
+    const available = products.length > 0 ? products : MASTER_PRODUCTS;
     setNewPoData({
       supplierId: po.supplierId || 1,
       supplierName: po.supplierName,
+      orderDate: po.orderDate || new Date().toISOString().split("T")[0],
       expectedDate: po.expectedDate || new Date().toISOString().split("T")[0],
       notes: po.notes || "",
       items:
@@ -466,6 +539,7 @@ export default function PurchaseOrdersPage() {
 
       const payload = {
         supplierId: Number(selectedSup.id || 1),
+        orderDate: newPoData.orderDate,
         expectedDate: newPoData.expectedDate,
         notes: newPoData.notes,
         items: newPoData.items.map((it) => ({
@@ -600,7 +674,25 @@ export default function PurchaseOrdersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            onClick={handleExportPoCsv}
+            className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
+            title="Export Daftar PO ke File CSV / Excel"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Export CSV</span>
+          </button>
+
+          <button
+            onClick={() => setShowPrintPoListModal(true)}
+            className="flex items-center gap-2 px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
+            title="Cetak Ringkasan Daftar Rekapitulasi PO"
+          >
+            <Printer className="w-3.5 h-3.5 text-indigo-600" />
+            <span>Cetak Rekap PO</span>
+          </button>
+
           <button
             onClick={handleOpenCreatePo}
             className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
@@ -706,6 +798,14 @@ export default function PurchaseOrdersPage() {
                           <Eye className="w-3.5 h-3.5" />
                         </button>
 
+                        <button
+                          onClick={() => setSelectedPoForPrint(po)}
+                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition cursor-pointer"
+                          title="Cetak Dokumen Surat Pesanan (PO)"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+
                         {po.status === "DRAFT" && (
                           <>
                             <button
@@ -786,9 +886,9 @@ export default function PurchaseOrdersPage() {
 
       {/* Modal Detail Item PO */}
       {selectedPoDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-5xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-cyan-50 dark:bg-cyan-950 flex items-center justify-center text-cyan-600">
                   <Package className="w-5 h-5" />
@@ -816,7 +916,7 @@ export default function PurchaseOrdersPage() {
               </div>
             </div>
 
-            <div className="mt-4">
+            <div className="overflow-y-auto flex-1 pr-1 mt-4">
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider">
                   Daftar SKU & Kuantitas Pesanan ({selectedPoDetail.items.length} Macam Produk)
@@ -898,23 +998,23 @@ export default function PurchaseOrdersPage() {
               )}
 
               {/* Total Calculation Summary */}
-              <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-                <div>
-                  <span className="text-slate-500 block">Catatan Pengadaan:</span>
-                  <p className="font-medium text-slate-700 dark:text-slate-300 mt-0.5">
+              <div className="mt-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row items-start justify-between gap-4 text-xs">
+                <div className="flex-1 min-w-0 pr-0 md:pr-4">
+                  <span className="text-slate-500 font-semibold block mb-1">Catatan Pengadaan:</span>
+                  <p className="font-medium text-slate-700 dark:text-slate-300 break-words leading-relaxed">
                     {selectedPoDetail.notes || "Pengiriman dingin terjaga (-20°C)."}
                   </p>
                 </div>
-                <div className="text-right space-y-1">
-                  <div className="flex justify-between sm:justify-end gap-6 text-slate-600 dark:text-slate-400">
+                <div className="w-full md:w-80 shrink-0 text-right space-y-1.5 border-t md:border-t-0 md:border-l border-slate-200 dark:border-slate-800 pt-3 md:pt-0 md:pl-4">
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400">
                     <span>DPP (Dasar Pengenaan Pajak):</span>
                     <span className="font-mono font-semibold">{formatRupiah(selectedPoDetail.totalAmount)}</span>
                   </div>
-                  <div className="flex justify-between sm:justify-end gap-6 text-slate-600 dark:text-slate-400">
+                  <div className="flex justify-between text-slate-600 dark:text-slate-400">
                     <span>PPN 11%:</span>
                     <span className="font-mono font-semibold">{formatRupiah(Math.round(selectedPoDetail.totalAmount * 0.11))}</span>
                   </div>
-                  <div className="flex justify-between sm:justify-end gap-6 font-bold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-1">
+                  <div className="flex justify-between font-bold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-1.5">
                     <span>Total Nilai Faktur:</span>
                     <span className="font-mono text-cyan-600 dark:text-cyan-400">
                       {formatRupiah(Math.round(selectedPoDetail.totalAmount * 1.11))}
@@ -924,7 +1024,47 @@ export default function PurchaseOrdersPage() {
               </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <div className="mt-4 flex justify-between items-center gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    generatePurchaseOrderPdf({
+                      poNumber: selectedPoDetail.poNumber,
+                      supplierName: selectedPoDetail.supplierName,
+                      orderDate: selectedPoDetail.orderDate,
+                      expectedDate: selectedPoDetail.expectedDate,
+                      status: selectedPoDetail.status,
+                      notes: selectedPoDetail.notes,
+                      items: (selectedPoDetail.items || []).map((it: any) => ({
+                        sku: it.sku,
+                        productName: it.productName,
+                        uom: it.uom,
+                        orderedQty: it.orderedQty,
+                        unitPrice: it.unitPrice || 0,
+                      })),
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                  title="Download file PDF resmi sesuai Nomor PO"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download / Cetak PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedPoDetail;
+                    setSelectedPoDetail(null);
+                    setSelectedPoForPrint(target);
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Pratinjau Dokumen PO</span>
+                </button>
+              </div>
+
               <button
                 onClick={() => setSelectedPoDetail(null)}
                 className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold cursor-pointer"
@@ -938,8 +1078,8 @@ export default function PurchaseOrdersPage() {
 
       {/* Modal Buat PO Baru (Terkoneksi Master Data Suppliers & Products) */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-5xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-5xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-cyan-600 flex items-center justify-center text-white">
@@ -968,7 +1108,7 @@ export default function PurchaseOrdersPage() {
 
             <form onSubmit={handleSaveNewPo} className="mt-4 space-y-4 flex-1 overflow-y-auto pr-1">
               {/* Header Info Pemasok & Tgl */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Pabrikan / Pemasok Es Krim <span className="text-rose-500">*</span>
@@ -987,6 +1127,21 @@ export default function PurchaseOrdersPage() {
                     }}
                     placeholder="-- Pilih Pabrikan / Pemasok --"
                     searchPlaceholder="Ketik nama atau kode supplier..."
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Tanggal Order PO <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={newPoData.orderDate}
+                    onChange={(e) =>
+                      setNewPoData({ ...newPoData, orderDate: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs font-mono text-slate-900 dark:text-white focus:ring-2 focus:ring-cyan-500"
                   />
                 </div>
 
@@ -1170,6 +1325,386 @@ export default function PurchaseOrdersPage() {
           </div>
         </div>
       )}
+
+      {/* Modal Cetak Dokumen Surat Pesanan (PO) Resmi */}
+      {selectedPoForPrint && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start animate-in fade-in">
+          <div className="bg-white text-slate-900 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl p-6 sm:p-8 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <button
+              onClick={() => setSelectedPoForPrint(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-800 p-1.5 rounded-lg border border-slate-200 transition print:hidden cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="overflow-y-auto flex-1 pr-1">
+              {/* Header Dokumen PO */}
+              <div className="border-b-2 border-slate-900 pb-4 mb-5">
+                <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
+                  <div>
+                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
+                      PT. Pesat Jaya Barokah
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Cold Chain Logistic & Ice Cream Distribution Hub
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
+                    </p>
+                    <p className="text-xs text-slate-600">Telp: (021) 8899-7711 • Fax: (021) 8899-7722</p>
+                  </div>
+                  <div className="text-left sm:text-right">
+                    <div className="inline-block border-2 border-slate-900 px-3 py-1 font-black text-sm tracking-wider uppercase bg-slate-100">
+                      SURAT PESANAN (PURCHASE ORDER)
+                    </div>
+                    <p className="text-xs font-mono font-bold mt-1.5 text-slate-900">
+                      NO. PO: {selectedPoForPrint.poNumber}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Tgl Order: {selectedPoForPrint.orderDate}
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Estimasi Tiba: {selectedPoForPrint.expectedDate}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Data Pemasok & Pengiriman */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 mb-5 text-xs">
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                    PEMASOK / PABRIKAN:
+                  </p>
+                  <p className="font-bold text-sm text-slate-900">
+                    {selectedPoForPrint.supplierName}
+                  </p>
+                  <p className="text-slate-600 mt-0.5">
+                    Divisi Pengadaan Barang Dagang / Es Krim Korudo
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
+                    GUDANG PENERIMAAN / ALAMAT BONGKAR:
+                  </p>
+                  <p className="font-bold text-slate-900">
+                    Gudang Pusat Cold Storage PT. Pesat Jaya Barokah
+                  </p>
+                  <p className="text-slate-600 mt-0.5">
+                    Zona Loading Dock Reefer (Suhu Standar ≤ -18°C)
+                  </p>
+                </div>
+              </div>
+
+              {/* Tabel Rincian Barang PO */}
+              <table className="w-full text-xs border-collapse border border-slate-300 mb-5">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
+                    <th className="p-2 border-r border-slate-300 text-center w-10">NO</th>
+                    <th className="p-2 border-r border-slate-300 text-left">KODE SKU & NAMA PRODUK</th>
+                    <th className="p-2 border-r border-slate-300 text-center">SATUAN</th>
+                    <th className="p-2 border-r border-slate-300 text-center">QTY PESAN</th>
+                    <th className="p-2 border-r border-slate-300 text-right">HARGA SATUAN (DPP)</th>
+                    <th className="p-2 text-right">JUMLAH (DPP)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {selectedPoForPrint.items && selectedPoForPrint.items.length > 0 ? (
+                    selectedPoForPrint.items.map((item, idx) => {
+                      const qty = Number(item.orderedQty) || 0;
+                      const price = Number(item.unitPrice) || 0;
+                      const sub = qty * price;
+                      return (
+                        <tr key={idx} className="border-b border-slate-200">
+                          <td className="p-2 border-r border-slate-200 text-center font-mono">
+                            {idx + 1}
+                          </td>
+                          <td className="p-2 border-r border-slate-200">
+                            <p className="font-bold text-slate-900">{item.productName}</p>
+                            <p className="text-[10px] font-mono text-slate-500">SKU: {item.sku}</p>
+                          </td>
+                          <td className="p-2 border-r border-slate-200 text-center font-bold">
+                            {item.uom || "DUS"}
+                          </td>
+                          <td className="p-2 border-r border-slate-200 text-center font-mono font-bold">
+                            {qty}
+                          </td>
+                          <td className="p-2 border-r border-slate-200 text-right font-mono">
+                            {formatRupiah(price)}
+                          </td>
+                          <td className="p-2 text-right font-mono font-bold text-slate-900">
+                            {formatRupiah(sub)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  ) : (
+                    <tr>
+                      <td colSpan={6} className="p-4 text-center text-slate-400">
+                        Tidak ada rincian item dalam PO ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot>
+                  {(() => {
+                    const subtotalDpp = (selectedPoForPrint.items || []).reduce(
+                      (acc, it) => acc + (Number(it.orderedQty) || 0) * (Number(it.unitPrice) || 0),
+                      0
+                    );
+                    const ppn = Math.ceil(subtotalDpp * 0.11);
+                    const grandTotal = subtotalDpp + ppn;
+                    const totalDus = (selectedPoForPrint.items || []).reduce(
+                      (acc, it) => acc + (Number(it.orderedQty) || 0),
+                      0
+                    );
+                    return (
+                      <>
+                        <tr className="bg-slate-50 font-bold border-t-2 border-slate-300">
+                          <td colSpan={3} className="p-2 text-right border-r border-slate-300">
+                            TOTAL KUANTITAS:
+                          </td>
+                          <td className="p-2 text-center border-r border-slate-300 font-mono">
+                            {totalDus} Dus
+                          </td>
+                          <td className="p-2 text-right border-r border-slate-300">
+                            JUMLAH DPP:
+                          </td>
+                          <td className="p-2 text-right font-mono">
+                            {formatRupiah(subtotalDpp)}
+                          </td>
+                        </tr>
+                        <tr className="bg-slate-50 font-bold">
+                          <td colSpan={5} className="p-2 text-right border-r border-slate-300">
+                            P.P.N. (11% DIBULATKAN):
+                          </td>
+                          <td className="p-2 text-right font-mono">
+                            {formatRupiah(ppn)}
+                          </td>
+                        </tr>
+                        <tr className="bg-slate-100 font-black text-sm border-t-2 border-slate-900">
+                          <td colSpan={5} className="p-2.5 text-right border-r border-slate-300 text-slate-900 uppercase">
+                            TOTAL NILAI PO:
+                          </td>
+                          <td className="p-2.5 text-right font-mono text-slate-900">
+                            {formatRupiah(grandTotal)}
+                          </td>
+                        </tr>
+                      </>
+                    );
+                  })()}
+                </tfoot>
+              </table>
+
+              {/* Syarat & Catatan */}
+              {selectedPoForPrint.notes && (
+                <div className="p-3 bg-cyan-50 border border-cyan-200 rounded-lg text-[11px] text-cyan-900 mb-6">
+                  <span className="font-bold">Instruksi / Catatan: </span>
+                  {selectedPoForPrint.notes}
+                </div>
+              )}
+
+              {/* Tanda Tangan */}
+              <div className="grid grid-cols-3 gap-6 text-center text-xs pt-4 border-t border-slate-200">
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Dibuat Oleh,</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Bagian Pengadaan / Purchasing</p>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Disetujui Oleh,</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Manajer Operasional / Finance</p>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Konfirmasi Pemasok,</p>
+                  <p className="text-[10px] text-slate-400">( Cap & Tanda Tangan )</p>
+                  <p className="text-[10px] font-bold text-slate-800">{selectedPoForPrint.supplierName}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="mt-4 pt-3 border-t border-slate-200 flex justify-end gap-3 print:hidden shrink-0">
+              <button
+                onClick={() => setSelectedPoForPrint(null)}
+                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                onClick={() => {
+                  generatePurchaseOrderPdf({
+                    poNumber: selectedPoForPrint.poNumber,
+                    supplierName: selectedPoForPrint.supplierName,
+                    orderDate: selectedPoForPrint.orderDate,
+                    expectedDate: selectedPoForPrint.expectedDate,
+                    status: selectedPoForPrint.status,
+                    notes: selectedPoForPrint.notes,
+                    items: (selectedPoForPrint.items || []).map((it: any) => ({
+                      sku: it.sku,
+                      productName: it.productName,
+                      uom: it.uom,
+                      orderedQty: it.orderedQty,
+                      unitPrice: it.unitPrice || 0,
+                    })),
+                  });
+                }}
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md cursor-pointer transition"
+                title="Download / Cetak Dokumen PDF Resmi format A4 Vektor"
+              >
+                <Download className="w-4 h-4" /> Download / Cetak PDF Resmi
+              </button>
+              <button
+                onClick={() => window.print()}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Print Browser
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cetak Rekapitulasi Daftar PO */}
+      {showPrintPoListModal && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start animate-in fade-in">
+          <div className="bg-white text-slate-900 rounded-2xl w-full max-w-4xl overflow-hidden shadow-2xl p-6 sm:p-8 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <button
+              onClick={() => setShowPrintPoListModal(false)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-800 p-1.5 rounded-lg border border-slate-200 transition print:hidden cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="overflow-y-auto flex-1 pr-1">
+              {/* Header Rekap PO */}
+              <div className="border-b-2 border-slate-900 pb-4 mb-5">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
+                      PT. Pesat Jaya Barokah
+                    </h2>
+                    <p className="text-xs text-slate-600">
+                      Cold Chain Logistic & Ice Cream Distribution Hub
+                    </p>
+                    <p className="text-xs text-slate-600">
+                      Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="inline-block border-2 border-slate-900 px-3 py-1 font-black text-sm tracking-wider uppercase bg-slate-100">
+                      REKAPITULASI PURCHASE ORDER (PO)
+                    </div>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Tanggal Cetak: {new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      Status: {selectedStatus} • Total {filteredPos.length} Dokumen
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Tabel Rekap PO */}
+              <table className="w-full text-xs border-collapse border border-slate-300 mb-5">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300">
+                    <th className="p-2 border-r border-slate-300 text-center w-10">NO</th>
+                    <th className="p-2 border-r border-slate-300 text-left">NO. PO</th>
+                    <th className="p-2 border-r border-slate-300 text-left">PEMASOK PABRIKAN</th>
+                    <th className="p-2 border-r border-slate-300 text-center">TGL ORDER</th>
+                    <th className="p-2 border-r border-slate-300 text-center">ESTIMASI TIBA</th>
+                    <th className="p-2 border-r border-slate-300 text-center">STATUS</th>
+                    <th className="p-2 text-right">TOTAL NILAI DPP</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredPos.length > 0 ? (
+                    filteredPos.map((po, idx) => (
+                      <tr key={po.id} className="border-b border-slate-200">
+                        <td className="p-2 border-r border-slate-200 text-center font-mono">{idx + 1}</td>
+                        <td className="p-2 border-r border-slate-200 font-mono font-bold text-slate-900">{po.poNumber}</td>
+                        <td className="p-2 border-r border-slate-200 font-medium">{po.supplierName}</td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono">{po.orderDate}</td>
+                        <td className="p-2 border-r border-slate-200 text-center font-mono">{po.expectedDate}</td>
+                        <td className="p-2 border-r border-slate-200 text-center font-semibold text-[11px]">{po.status}</td>
+                        <td className="p-2 text-right font-mono font-bold text-slate-900">{formatRupiah(po.totalAmount)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="p-4 text-center text-slate-400">
+                        Tidak ada data Purchase Order untuk filter ini.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100 font-bold border-t-2 border-slate-300">
+                    <td colSpan={6} className="p-2.5 text-right border-r border-slate-300 text-slate-900 uppercase">
+                      TOTAL NILAI KESELURUHAN (DPP):
+                    </td>
+                    <td className="p-2.5 text-right font-mono font-black text-slate-900">
+                      {formatRupiah(filteredPos.reduce((sum, p) => sum + (p.totalAmount || 0), 0))}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+
+              {/* Tanda Tangan */}
+              <div className="grid grid-cols-2 gap-8 text-center text-xs pt-4 border-t border-slate-200">
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Dibuat & Direkap Oleh,</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Staf Pengadaan / Inbound</p>
+                </div>
+                <div className="border border-slate-300 rounded-lg p-3 flex flex-col justify-between h-28">
+                  <p className="text-[10px] font-bold text-slate-500 uppercase">Mengetahui & Menyetujui,</p>
+                  <p className="text-[10px] text-slate-400">( .............................. )</p>
+                  <p className="text-[10px] font-bold text-slate-800">Manajer Keuangan & Rantai Pasok</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="mt-4 pt-3 border-t border-slate-200 flex justify-end gap-3 print:hidden shrink-0">
+              <button
+                onClick={() => setShowPrintPoListModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                onClick={() => {
+                  generatePoListPdf(
+                    filteredPos.map((p) => ({
+                      poNumber: p.poNumber,
+                      supplierName: p.supplierName,
+                      orderDate: p.orderDate,
+                      expectedDate: p.expectedDate,
+                      status: p.status,
+                      totalAmount: p.totalAmount,
+                    })),
+                    selectedStatus
+                  );
+                }}
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-md cursor-pointer transition"
+                title="Download / Cetak Dokumen Rekapitulasi PO Resmi format A4 Vektor"
+              >
+                <Download className="w-4 h-4" /> Download / Cetak PDF Resmi
+              </button>
+              <button
+                onClick={() => window.print()}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium cursor-pointer"
+              >
+                <Printer className="w-4 h-4" /> Print Browser
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+

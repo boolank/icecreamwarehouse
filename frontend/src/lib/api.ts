@@ -181,13 +181,39 @@ export const api = {
     },
   },
   customers: {
-    getAll: async () => {
+    getAll: async (search?: string, categoryId?: number) => {
       try {
-        const res = await apiClient.get("/customers");
+        const res = await apiClient.get("/customers", {
+          params: { search, category_id: categoryId },
+        });
         return res.data?.data || res.data;
       } catch (e) {
         return [];
       }
+    },
+    getCategories: async () => {
+      try {
+        const res = await apiClient.get("/customer-categories");
+        return res.data?.data || res.data;
+      } catch (e) {
+        return [];
+      }
+    },
+    getById: async (id: number) => {
+      const res = await apiClient.get(`/customers/${id}`);
+      return res.data?.data || res.data;
+    },
+    create: async (data: any) => {
+      const res = await apiClient.post("/customers", data);
+      return res.data?.data || res.data;
+    },
+    update: async (id: number, data: any) => {
+      const res = await apiClient.put(`/customers/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    delete: async (id: number) => {
+      const res = await apiClient.delete(`/customers/${id}`);
+      return res.data?.data || res.data;
     },
   },
 
@@ -318,6 +344,14 @@ export const api = {
     },
     createSalesOrder: async (data: any) => {
       const res = await apiClient.post("/outbound/so", data);
+      return res.data?.data || res.data;
+    },
+    updateSalesOrder: async (id: number, data: any) => {
+      const res = await apiClient.put(`/outbound/so/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    deleteSalesOrder: async (id: number) => {
+      const res = await apiClient.delete(`/outbound/so/${id}`);
       return res.data?.data || res.data;
     },
     confirmSalesOrder: async (id: number) => {

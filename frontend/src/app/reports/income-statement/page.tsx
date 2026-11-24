@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -17,6 +17,7 @@ import {
   Building2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { generateIncomeStatementPdf } from "@/lib/pdf-generator";
 
 export default function IncomeStatementPage() {
   const [period, setPeriod] = useState("Tahun Berjalan 2026");
@@ -69,7 +70,7 @@ export default function IncomeStatementPage() {
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <h2 className="text-xl font-black uppercase text-slate-900">PT. PESAT MAJU BAERKAH</h2>
+        <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
         <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
         <p className="text-xs text-slate-600 font-bold mt-1">Laporan Laba Rugi (Income Statement) Periode: {period}</p>
       </div>
@@ -87,7 +88,7 @@ export default function IncomeStatementPage() {
                   Laporan Laba Rugi (Income Statement)
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-                  PT. Pesat Maju Baerkah
+                  PT. Pesat Jaya Barokah
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -106,11 +107,36 @@ export default function IncomeStatementPage() {
             Segarkan
           </button>
           <button
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+            onClick={() => {
+              generateIncomeStatementPdf({
+                periodLabel: period,
+                revenues: revenueData.items.map((it: any) => ({
+                  code: it.account_code || it.code || "",
+                  name: it.account_name || it.name || "",
+                  balance: Number(it.balance || 0),
+                })),
+                cogs: cogsData.items.map((it: any) => ({
+                  code: it.account_code || it.code || "",
+                  name: it.account_name || it.name || "",
+                  balance: Number(it.balance || 0),
+                })),
+                expenses: expensesData.items.map((it: any) => ({
+                  code: it.account_code || it.code || "",
+                  name: it.account_name || it.name || "",
+                  balance: Number(it.balance || 0),
+                })),
+                totalRevenue: revenueData.total || 0,
+                totalCogs: cogsData.total || 0,
+                grossProfit: grossProfit || 0,
+                totalExpenses: expensesData.total || 0,
+                netIncome: netOperatingIncome || 0,
+              });
+            }}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition cursor-pointer"
+            title="Download Laporan Laba Rugi Resmi PDF"
           >
             <Printer className="w-4 h-4" />
-            Cetak Laporan
+            Cetak Laba Rugi (PDF)
           </button>
         </div>
       </div>
@@ -278,3 +304,4 @@ export default function IncomeStatementPage() {
     </div>
   );
 }
+

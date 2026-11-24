@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState } from "react";
 import {
@@ -365,8 +365,8 @@ export default function DispositionPage() {
 
       {/* Modal Eksekusi Disposisi */}
       {showDisposeModal && activeItem && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-xl w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700">
+        <div className="fixed inset-0 overflow-y-auto bg-black/60 backdrop-blur-sm z-50 p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-gray-200 dark:border-gray-700 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1 flex items-center gap-2">
               <FileCheck2 className="w-5 h-5 text-purple-600" />
               Persetujuan Disposisi: {activeItem.returnNumber}
@@ -534,8 +534,8 @@ export default function DispositionPage() {
 
       {/* MODAL: Pratinjau & Cetak Berita Acara Disposisi & Pemusnahan (BAP) */}
       {selectedItemForBap && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden my-auto">
             {/* Header Modal - Sembunyi saat cetak */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 no-print">
               <div className="flex items-center gap-2">
@@ -574,7 +574,7 @@ export default function DispositionPage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. PESAT MAJU BAERKAH
+                    PT. Pesat Jaya Barokah
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Komite Pengawasan Mutu Rantai Dingin &amp; Manajemen Persediaan
@@ -598,7 +598,7 @@ export default function DispositionPage() {
 
               {/* Paragraf Pembuka Hukum */}
               <p className="text-xs leading-relaxed text-slate-700 mb-6">
-                Pada hari ini, bertempat di Gudang Karantina Cold Storage PT. Pesat Maju Baerkah, telah dilakukan pemeriksaan fisik, verifikasi integritas rantai dingin, dan tindakan disposisi pemusnahan terhadap produk es krim yang mengalami kerusakan permanen / kegagalan suhu beku sebagai berikut:
+                Pada hari ini, bertempat di Gudang Karantina Cold Storage PT. Pesat Jaya Barokah, telah dilakukan pemeriksaan fisik, verifikasi integritas rantai dingin, dan tindakan disposisi pemusnahan terhadap produk es krim yang mengalami kerusakan permanen / kegagalan suhu beku sebagai berikut:
               </p>
 
               {/* Data Produk yang Dimusnahkan */}
@@ -682,4 +682,5 @@ export default function DispositionPage() {
     </div>
   );
 }
+
 

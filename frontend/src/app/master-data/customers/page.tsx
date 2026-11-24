@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Users,
   Plus,
@@ -23,6 +23,7 @@ import {
   Check,
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
+import { api } from "@/lib/api";
 
 interface CustomerItem {
   id: string;
@@ -185,11 +186,61 @@ export default function MasterCustomersPage() {
   });
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
   };
+
+  // Muat data resmi dari backend database
+  const loadCustomers = async () => {
+    setIsLoading(true);
+    try {
+      const data = await api.customers.getAll();
+      if (Array.isArray(data) && data.length > 0) {
+        const mapped: CustomerItem[] = data.map((c: any) => ({
+          id: String(c.id),
+          code: c.customer_code,
+          name: c.name,
+          category: (c.category?.category_name === "Agen / Grosir"
+            ? "Agen/Grosir"
+            : c.category?.category_name || "General Trade") as CustomerItem["category"],
+          contactPerson: c.pic_name || "-",
+          phone: c.phone || "-",
+          address: c.address || "-",
+          city: c.city || "Jakarta",
+          creditLimit: Number(c.credit_limit || 0),
+          paymentTermDays: Number(c.payment_term_days || 0),
+          currentReceivable: 0,
+          isActive: c.is_active !== false,
+        }));
+        setCustomers(mapped);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("icecream_master_customers", JSON.stringify(mapped));
+        }
+        return;
+      }
+    } catch (err) {
+      console.warn("Gagal memuat pelanggan dari backend:", err);
+    } finally {
+      setIsLoading(false);
+    }
+
+    // Fallback ke cache lokal jika backend tidak terjangkau
+    if (typeof window !== "undefined") {
+      const cached = localStorage.getItem("icecream_master_customers");
+      if (cached) {
+        try {
+          setCustomers(JSON.parse(cached));
+        } catch {}
+      }
+    }
+  };
+
+  useEffect(() => {
+    loadCustomers();
+  }, []);
 
   const categories = ["Semua", "Modern Trade", "General Trade", "Horeka", "Agen/Grosir"];
 
@@ -246,12 +297,27 @@ export default function MasterCustomersPage() {
   };
 
   // Toggle Active/Deactive directly
-  const handleToggleStatus = (customer: CustomerItem) => {
+  const handleToggleStatus = async (customer: CustomerItem) => {
     const nextStatus = !customer.isActive;
+
+    if (!isNaN(Number(customer.id))) {
+      try {
+        await api.customers.update(Number(customer.id), { is_active: nextStatus });
+        await loadCustomers();
+        showToast(`Status outlet '${customer.name}' berhasil diubah ke ${nextStatus ? "AKTIF" : "NON-AKTIF"}.`);
+        return;
+      } catch (err) {
+        console.warn("Gagal update status di backend:", err);
+      }
+    }
+
     const updated = customers.map((c) =>
       c.id === customer.id ? { ...c, isActive: nextStatus } : c
     );
     setCustomers(updated);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("icecream_master_customers", JSON.stringify(updated));
+    }
 
     const newAudit: CustomerAuditLog = {
       id: `log-c-${Date.now()}`,
@@ -275,8 +341,37 @@ export default function MasterCustomersPage() {
   };
 
   // Save New Customer
-  const handleSaveCustomer = (e: React.FormEvent) => {
+  const handleSaveCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    let categoryId = 2; // GT
+    if (formData.category === "Modern Trade") categoryId = 1;
+    else if (formData.category === "Horeka") categoryId = 3;
+    else if (formData.category === "Agen/Grosir") categoryId = 4;
+
+    const payload = {
+      customer_code: formData.code.toUpperCase(),
+      name: formData.name,
+      category_id: categoryId,
+      pic_name: formData.contactPerson,
+      phone: formData.phone,
+      address: formData.address,
+      city: formData.city,
+      credit_limit: Number(formData.creditLimit),
+      payment_term_days: Number(formData.paymentTermDays),
+      is_active: formData.isActive,
+    };
+
+    try {
+      await api.customers.create(payload);
+      await loadCustomers();
+      setIsAddModalOpen(false);
+      showToast(`Mitra pelanggan '${formData.name}' berhasil disimpan ke database.`);
+      return;
+    } catch (err) {
+      console.warn("Gagal simpan ke backend, gunakan fallback lokal:", err);
+    }
+
     const newCust: CustomerItem = {
       id: `c-${Date.now()}`,
       code: formData.code.toUpperCase(),
@@ -291,7 +386,11 @@ export default function MasterCustomersPage() {
       currentReceivable: 0,
       isActive: formData.isActive,
     };
-    setCustomers([newCust, ...customers]);
+    const nextList = [newCust, ...customers];
+    setCustomers(nextList);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("icecream_master_customers", JSON.stringify(nextList));
+    }
 
     const newAudit: CustomerAuditLog = {
       id: `log-c-${Date.now()}`,
@@ -316,9 +415,38 @@ export default function MasterCustomersPage() {
   };
 
   // Save Edit Customer
-  const handleUpdateCustomer = (e: React.FormEvent) => {
+  const handleUpdateCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCustomer) return;
+
+    let categoryId = 2; // GT
+    if (formData.category === "Modern Trade") categoryId = 1;
+    else if (formData.category === "Horeka") categoryId = 3;
+    else if (formData.category === "Agen/Grosir") categoryId = 4;
+
+    const payload = {
+      name: formData.name,
+      category_id: categoryId,
+      pic_name: formData.contactPerson,
+      phone: formData.phone,
+      address: formData.address,
+      city: formData.city,
+      credit_limit: Number(formData.creditLimit),
+      payment_term_days: Number(formData.paymentTermDays),
+      is_active: formData.isActive,
+    };
+
+    if (!isNaN(Number(activeCustomer.id))) {
+      try {
+        await api.customers.update(Number(activeCustomer.id), payload);
+        await loadCustomers();
+        setIsEditModalOpen(false);
+        showToast(`Data pelanggan '${formData.name}' berhasil diperbarui di database.`);
+        return;
+      } catch (err) {
+        console.warn("Gagal update ke backend, gunakan fallback lokal:", err);
+      }
+    }
 
     const changes: { field: string; oldValue: string; newValue: string }[] = [];
 
@@ -375,6 +503,9 @@ export default function MasterCustomersPage() {
     });
 
     setCustomers(updated);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("icecream_master_customers", JSON.stringify(updated));
+    }
 
     if (changes.length > 0) {
       const newAudit: CustomerAuditLog = {
@@ -392,6 +523,7 @@ export default function MasterCustomersPage() {
     }
 
     setIsEditModalOpen(false);
+    showToast(`Data pelanggan '${formData.name}' berhasil diperbarui.`);
     showToast(`Data pelanggan '${formData.name}' berhasil diperbarui.`);
   };
 
@@ -620,9 +752,9 @@ export default function MasterCustomersPage() {
 
       {/* Modal Tambah Pelanggan */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
                   <Users className="w-4 h-4" />
@@ -794,9 +926,9 @@ export default function MasterCustomersPage() {
 
       {/* Modal Edit Pelanggan */}
       {isEditModalOpen && activeCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
                   <Edit2 className="w-4 h-4" />
@@ -972,9 +1104,9 @@ export default function MasterCustomersPage() {
 
       {/* Modal Riwayat Perubahan (Audit Trail) */}
       {isAuditModalOpen && activeCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                   <History className="w-4 h-4" />

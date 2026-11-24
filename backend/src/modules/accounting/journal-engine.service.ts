@@ -112,9 +112,9 @@ export class JournalEngineService {
         accPpn = null;
       }
 
-      // Hitung DPP dan PPN Masukan 11%
+      // Hitung DPP dan PPN Masukan 11% (Dibulatkan ke atas sesuai faktur pemasok)
       const dppAmount = totalAmount;
-      const ppnAmount = Math.round(dppAmount * 0.11);
+      const ppnAmount = Math.ceil(dppAmount * 0.11);
       const invoiceTotal = accPpn ? dppAmount + ppnAmount : dppAmount;
 
       const journal = runner.manager.create(JournalEntry, {

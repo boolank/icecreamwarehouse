@@ -167,7 +167,21 @@ export class OutboundService {
         unitPrice = 120000; // Standar harga Dus
       }
 
-      const discountPct = item.discountPct || 0;
+      let discountPct = Number(item.discountPct || 0);
+      const discountPerPcs = Number(item.discountPerPcs || 0);
+      const discountType = item.discountType || (discountPerPcs > 0 ? "PER_PCS" : "PERCENT");
+
+      if (discountType === "PER_PCS" && discountPerPcs > 0) {
+        // Ambil uom untuk tahu rasio konversi dus ke pcs (misal: 1 dus = 60 pcs)
+        const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+        const factor = Number(uom?.conversion_factor || 60);
+        const discPerDus = discountPerPcs * factor;
+        if (unitPrice > 0) {
+          // Hitung persentase diskon ekuivalen untuk kolom subtotal generated DB
+          discountPct = Number(((discPerDus / unitPrice) * 100).toFixed(4));
+        }
+      }
+
       const lineTotal = item.orderedQty * unitPrice * (1 - discountPct / 100);
       subtotal += lineTotal;
 
@@ -178,6 +192,8 @@ export class OutboundService {
         deliveredQty: 0,
         unitPrice,
         discountPct,
+        discountType,
+        discountPerPcs,
         createdBy: userId,
       });
       soItems.push(soItem);
@@ -234,6 +250,105 @@ export class OutboundService {
       throw new NotFoundException(`Sales Order ID ${id} tidak ditemukan.`);
     }
     return so;
+  }
+
+  /**
+   * Update Sales Order (Hanya jika status DRAFT)
+   */
+  async updateSalesOrder(id: number, dto: Partial<CreateSalesOrderDto>, userId?: number): Promise<SalesOrder> {
+    const so = await this.findSalesOrderById(id);
+    if (so.status !== "DRAFT") {
+      throw new BadRequestException("Hanya Sales Order dengan status DRAFT yang dapat diedit.");
+    }
+
+    if (dto.customerId) {
+      const customer = await this.customerRepo.findOne({
+        where: { id: dto.customerId },
+        relations: ["category"],
+      });
+      if (!customer) {
+        throw new NotFoundException(`Pelanggan dengan ID ${dto.customerId} tidak ditemukan.`);
+      }
+      so.customerId = dto.customerId;
+    }
+
+    if (dto.paymentType) so.paymentType = dto.paymentType;
+    if (dto.notes !== undefined) so.notes = dto.notes;
+    if (dto.requestedDate !== undefined) so.requestedDate = dto.requestedDate;
+
+    if (dto.items && dto.items.length > 0) {
+      // Hapus item lama
+      await this.soItemRepo.delete({ soId: id });
+
+      let grossSubtotal = 0;
+      let totalDiscount = 0;
+      const soItems: SalesOrderItem[] = [];
+
+      for (const item of dto.items) {
+        const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+        const factor = Number(uom?.conversion_factor || 60);
+
+        let unitPrice = Number(item.unitPrice || 0);
+        if (unitPrice <= 0) {
+          unitPrice = 120000;
+        }
+
+        let discountPct = Number(item.discountPct || 0);
+        const discountPerPcs = Number(item.discountPerPcs || 0);
+        const discountType = item.discountType || (discountPerPcs > 0 ? "PER_PCS" : "PERCENT");
+
+        if (discountType === "PER_PCS" && discountPerPcs > 0) {
+          const discPerDus = discountPerPcs * factor;
+          if (unitPrice > 0) {
+            discountPct = Number(((discPerDus / unitPrice) * 100).toFixed(2));
+          }
+        }
+
+        const lineGross = item.orderedQty * unitPrice;
+        const lineDisc = lineGross * (discountPct / 100);
+
+        grossSubtotal += lineGross;
+        totalDiscount += lineDisc;
+
+        const soItem = this.soItemRepo.create({
+          soId: id,
+          productId: item.productId,
+          productUomId: item.productUomId,
+          orderedQty: item.orderedQty,
+          deliveredQty: 0,
+          unitPrice,
+          discountPct,
+          discountType,
+          discountPerPcs,
+          createdBy: userId,
+        });
+        soItems.push(soItem);
+      }
+
+      await this.soItemRepo.save(soItems);
+      so.subtotal = grossSubtotal;
+      so.discountAmount = totalDiscount;
+      so.totalAmount = grossSubtotal - totalDiscount;
+    }
+
+    so.updatedBy = userId;
+    so.updatedAt = new Date();
+    await this.soRepo.save(so);
+    return this.findSalesOrderById(id);
+  }
+
+  /**
+   * Hapus Sales Order (Hanya jika status DRAFT)
+   */
+  async deleteSalesOrder(id: number): Promise<{ success: boolean; message: string }> {
+    const so = await this.findSalesOrderById(id);
+    if (so.status !== "DRAFT") {
+      throw new BadRequestException("Hanya Sales Order dengan status DRAFT yang dapat dihapus.");
+    }
+
+    await this.soItemRepo.delete({ soId: id });
+    await this.soRepo.delete(id);
+    return { success: true, message: `Sales Order ${so.soNumber} berhasil dihapus.` };
   }
 
   /**

@@ -470,8 +470,8 @@ export default function ReturnsPage() {
 
       {/* Modal Penerimaan Retur Pelanggan */}
       {showCreateModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl max-w-lg w-full p-6 shadow-xl border border-gray-200 dark:border-gray-700">
+        <div className="fixed inset-0 overflow-y-auto bg-black/60 backdrop-blur-sm z-50 p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-gray-800 rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-200 dark:border-gray-700 my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2 flex items-center gap-2">
               <RotateCcw className="w-5 h-5 text-blue-600" />
               Catat Penerimaan Retur ke Karantina

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
@@ -27,11 +27,14 @@ import {
   Boxes,
   RefreshCw,
   Wallet,
+  Pencil,
+  Download,
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { generateSalesInvoicePdf } from "@/lib/pdf-generator";
 
 interface SoItemRow {
   sku: string;
@@ -40,6 +43,9 @@ interface SoItemRow {
   orderedQty: number;
   unitPrice: number;
   discountPct: number;
+  discountType?: "PERCENT" | "PER_PCS";
+  discountPerPcs?: number;
+  conversionRatio?: number;
   discountAmount: number;
   subtotal: number;
   productId?: number;
@@ -95,6 +101,7 @@ export default function SalesOrdersPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingSo, setEditingSo] = useState<SalesOrderData | null>(null);
   const [selectedSoDetail, setSelectedSoDetail] = useState<SalesOrderData | null>(null);
   const [selectedSoForInvoicePrint, setSelectedSoForInvoicePrint] = useState<SalesOrderData | null>(null);
 
@@ -120,6 +127,9 @@ export default function SalesOrdersPage() {
         uom: "DUS (60 Pcs)",
         orderedQty: 5,
         unitPrice: 120000,
+        discountType: "PERCENT" as "PERCENT" | "PER_PCS",
+        discountPerPcs: 0,
+        conversionRatio: 60,
         discountPct: 0,
         discountAmount: 0,
         subtotal: 600000,
@@ -146,24 +156,71 @@ export default function SalesOrdersPage() {
     setIsLoadingStock(true);
     try {
       // 1. Ambil daftar pelanggan resmi dari database
-      const custData = await api.customers.getAll();
-      if (Array.isArray(custData) && custData.length > 0) {
-        const mappedCusts: CustomerOption[] = custData.map((c: any) => ({
-          id: c.id,
-          code: c.customer_code,
-          name: c.name,
-          categoryName: (c.category?.category_name || "General Trade") as any,
-        }));
-        setCustomerList(mappedCusts);
-        if (mappedCusts.length > 0) {
-          const defaultCust = mappedCusts.find((c) => c.name.includes("Fresh Express")) || mappedCusts[0];
-          setSelectedCustomerId(defaultCust.id);
-          setFormData((prev) => ({
-            ...prev,
-            customerName: defaultCust.name,
-            category: defaultCust.categoryName,
-          }));
+      let mappedCusts: CustomerOption[] = [];
+      try {
+        const custData = await api.customers.getAll();
+        if (Array.isArray(custData) && custData.length > 0) {
+          mappedCusts = custData.map((c: any) => {
+            let catName: CustomerOption["categoryName"] = "General Trade";
+            const rawCat = c.category?.category_name || "";
+            if (rawCat.includes("Modern")) catName = "Modern Trade";
+            else if (rawCat.includes("Horeka")) catName = "Horeka";
+            else if (rawCat.includes("Agen") || rawCat.includes("Grosir")) catName = "Agen / Grosir";
+            else catName = "General Trade";
+
+            return {
+              id: c.id,
+              code: c.customer_code,
+              name: c.name,
+              categoryName: catName,
+            };
+          });
         }
+      } catch (e) {
+        console.warn("api.customers.getAll failed, using local fallback:", e);
+      }
+
+      // Gabungkan dengan customer dari localStorage jika ada data lokal master
+      if (typeof window !== "undefined") {
+        try {
+          const cached = localStorage.getItem("icecream_master_customers");
+          if (cached) {
+            const parsed = JSON.parse(cached);
+            if (Array.isArray(parsed)) {
+              for (const p of parsed) {
+                const exists = mappedCusts.some(
+                  (c) => c.code === p.code || c.name.toLowerCase() === p.name.toLowerCase()
+                );
+                if (!exists) {
+                  let catName: CustomerOption["categoryName"] = "General Trade";
+                  const rawCat = p.category || "";
+                  if (rawCat.includes("Modern")) catName = "Modern Trade";
+                  else if (rawCat.includes("Horeka")) catName = "Horeka";
+                  else if (rawCat.includes("Agen") || rawCat.includes("Grosir")) catName = "Agen / Grosir";
+
+                  mappedCusts.push({
+                    id: isNaN(Number(p.id)) ? Math.floor(Math.random() * 10000) + 1000 : Number(p.id),
+                    code: p.code,
+                    name: p.name,
+                    categoryName: catName,
+                  });
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+
+      if (mappedCusts.length > 0) {
+        setCustomerList(mappedCusts);
+        const currentSelected = mappedCusts.find((c) => c.id === selectedCustomerId);
+        const defaultCust = currentSelected || mappedCusts[0];
+        setSelectedCustomerId(defaultCust.id);
+        setFormData((prev) => ({
+          ...prev,
+          customerName: defaultCust.name,
+          category: defaultCust.categoryName,
+        }));
       }
 
       // 2. Ambil persediaan es krim yang TERSEDIA di stok atau rak gudang
@@ -235,6 +292,9 @@ export default function SalesOrdersPage() {
                 uom: `DUS (${first.conversionRatio} Pcs)`,
                 orderedQty: Math.min(5, first.availableDus > 0 ? first.availableDus : 1),
                 unitPrice: getPriceForCustomerCategory(prev.category, first.sku),
+                discountType: "PERCENT",
+                discountPerPcs: 0,
+                conversionRatio: first.conversionRatio,
                 discountPct: 0,
                 discountAmount: 0,
                 subtotal: Math.min(5, first.availableDus > 0 ? first.availableDus : 1) * getPriceForCustomerCategory(prev.category, first.sku),
@@ -268,16 +328,30 @@ export default function SalesOrdersPage() {
           ppnAmount: 0,
           includePpn: false,
           totalAmount: Number(so.totalAmount || so.subtotal),
-          items: (so.items || []).map((it: any) => ({
-            sku: it.product?.sku || `SKU-${it.productId}`,
-            name: it.product?.name || "Es Krim Korudo",
-            uom: it.productUom?.uom_name ? `${it.productUom.uom_name} (${it.productUom.conversion_factor || 60} Pcs)` : "DUS",
-            orderedQty: Number(it.orderedQty || it.ordered_qty),
-            unitPrice: Number(it.unitPrice || it.unit_price),
-            discountPct: Number(it.discountPct || it.discount_pct || 0),
-            discountAmount: (Number(it.orderedQty) * Number(it.unitPrice) * Number(it.discountPct || 0)) / 100,
-            subtotal: Number(it.subtotal || it.orderedQty * it.unitPrice),
-          })),
+          items: (so.items || []).map((it: any) => {
+            const factor = Number(it.productUom?.conversion_factor || 60);
+            const discType = (it.discountType || it.discount_type || (Number(it.discountPerPcs || it.discount_per_pcs || 0) > 0 ? "PER_PCS" : "PERCENT")) as "PERCENT" | "PER_PCS";
+            const discPerPcs = Number(it.discountPerPcs || it.discount_per_pcs || 0);
+            const discPct = Number(it.discountPct || it.discount_pct || 0);
+            const qty = Number(it.orderedQty || it.ordered_qty || 0);
+            const price = Number(it.unitPrice || it.unit_price || 0);
+            const discAmt = discType === "PER_PCS" && discPerPcs > 0
+              ? qty * factor * discPerPcs
+              : (qty * price * discPct) / 100;
+            return {
+              sku: it.product?.sku || `SKU-${it.productId}`,
+              name: it.product?.name || "Es Krim Korudo",
+              uom: it.productUom?.uom_name ? `${it.productUom.uom_name} (${factor} Pcs)` : "DUS",
+              orderedQty: qty,
+              unitPrice: price,
+              discountType: discType,
+              discountPerPcs: discPerPcs,
+              conversionRatio: factor,
+              discountPct: discPct,
+              discountAmount: discAmt,
+              subtotal: Number(it.subtotal || (qty * price - discAmt)),
+            };
+          }),
           notes: so.notes,
         }));
         setSoList(mappedSos);
@@ -292,6 +366,75 @@ export default function SalesOrdersPage() {
   useEffect(() => {
     fetchDependencies();
   }, []);
+
+  const handleOpenCreateModal = () => {
+    setEditingSo(null);
+    fetchDependencies();
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEditSo = (so: SalesOrderData) => {
+    setEditingSo(so);
+    fetchDependencies();
+
+    const matchedCust = customerList.find(
+      (c) => c.name.toLowerCase() === so.customerName.toLowerCase() || String(c.id) === so.id
+    );
+    if (matchedCust) {
+      setSelectedCustomerId(matchedCust.id);
+    }
+
+    setFormData({
+      customerName: so.customerName,
+      category: so.category,
+      paymentType: so.paymentType,
+      notes: so.notes || "",
+      orderDiscountAmount: so.orderDiscountAmount || 0,
+      includePpn: so.includePpn || false,
+      items: so.items.map((it) => {
+        const avail = availableProducts.find((p) => p.sku === it.sku);
+        const factor = it.conversionRatio || avail?.conversionRatio || 60;
+        return {
+          sku: it.sku,
+          name: it.name,
+          uom: it.uom,
+          orderedQty: it.orderedQty,
+          unitPrice: it.unitPrice,
+          discountType: (it.discountType as any) || "PER_PCS",
+          discountPerPcs: it.discountPerPcs || 0,
+          conversionRatio: factor,
+          discountPct: it.discountPct || 0,
+          discountAmount: it.discountAmount || 0,
+          subtotal: it.subtotal || 0,
+          productId: it.productId || avail?.productId || 5,
+          productUomId: it.productUomId || avail?.dusUomId || 8,
+          availableDus: avail?.availableDus || 50,
+          availablePcs: avail?.availablePcs || 3000,
+          racks: avail?.racks.join(", ") || "FRZ-A/RAK-01",
+        };
+      }),
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteSo = async (id: string, soNumber: string) => {
+    const confirmed = confirm(
+      `Apakah Anda yakin ingin menghapus Sales Order ${soNumber}?\n\nPenghapusan ini hanya diizinkan untuk pesanan yang belum dikonfirmasi (DRAFT).`
+    );
+    if (!confirmed) return;
+
+    try {
+      if (!isNaN(Number(id))) {
+        await api.outbound.deleteSalesOrder(Number(id));
+      }
+      setSoList((prev) => prev.filter((s) => s.id !== id));
+      alert(`✅ Sales Order ${soNumber} berhasil dihapus.`);
+      await fetchDependencies();
+    } catch (err: any) {
+      console.error("Gagal menghapus SO:", err);
+      alert(err?.response?.data?.message || `Gagal menghapus Sales Order ${soNumber}.`);
+    }
+  };
 
   const statuses = ["Semua", "DRAFT", "CONFIRMED", "PICKING", "PACKED", "DELIVERED"];
 
@@ -378,6 +521,9 @@ export default function SalesOrdersPage() {
           uom: `DUS (${candidate.conversionRatio} Pcs)`,
           orderedQty: Math.min(5, candidate.availableDus > 0 ? candidate.availableDus : 1),
           unitPrice,
+          discountType: "PERCENT" as "PERCENT" | "PER_PCS",
+          discountPerPcs: 0,
+          conversionRatio: candidate.conversionRatio,
           discountPct: 0,
           discountAmount: 0,
           subtotal: Math.min(5, candidate.availableDus > 0 ? candidate.availableDus : 1) * unitPrice,
@@ -403,10 +549,13 @@ export default function SalesOrdersPage() {
     (sum, item) => sum + item.orderedQty * item.unitPrice,
     0
   );
-  const formItemDiscount = formData.items.reduce(
-    (sum, item) => sum + item.orderedQty * item.unitPrice * (item.discountPct / 100),
-    0
-  );
+  const formItemDiscount = formData.items.reduce((sum, item) => {
+    const factor = item.conversionRatio || 60;
+    if (item.discountType === "PER_PCS") {
+      return sum + item.orderedQty * factor * (item.discountPerPcs || 0);
+    }
+    return sum + item.orderedQty * item.unitPrice * (item.discountPct / 100);
+  }, 0);
   const formTotalDiscount = formItemDiscount + Number(formData.orderDiscountAmount || 0);
   const formDpp = Math.max(0, formGross - formTotalDiscount);
   const formPpn = formData.includePpn ? Math.round(formDpp * 0.11) : 0;
@@ -443,10 +592,21 @@ export default function SalesOrdersPage() {
             productId: it.productId || avail?.productId || 5,
             productUomId: it.productUomId || avail?.dusUomId || 8,
             orderedQty: Number(it.orderedQty),
+            discountType: it.discountType || "PERCENT",
+            discountPerPcs: Number(it.discountPerPcs || 0),
             discountPct: Number(it.discountPct || 0),
           };
         }),
       };
+
+      if (editingSo && !isNaN(Number(editingSo.id))) {
+        await api.outbound.updateSalesOrder(Number(editingSo.id), payload);
+        await fetchDependencies();
+        setIsModalOpen(false);
+        setEditingSo(null);
+        alert(`✅ Berhasil! Perubahan Sales Order ${editingSo.soNumber} berhasil disimpan di database.`);
+        return;
+      }
 
       const res = await api.outbound.createSalesOrder(payload);
       const createdSo = res?.data || res;
@@ -454,19 +614,27 @@ export default function SalesOrdersPage() {
       // Segarkan daftar SO dan stok dari database
       await fetchDependencies();
       setIsModalOpen(false);
+      setEditingSo(null);
 
       alert(`✅ Berhasil! Sales Order ${createdSo?.soNumber || "SO"} berhasil dibuat dan tersimpan permanen di database.`);
     } catch (err: any) {
       console.error("Gagal simpan SO ke database:", err);
       // Fallback lokal agar UX tetap responsif
       const itemsFormatted: SoItemRow[] = formData.items.map((it) => {
-        const discAmt = it.orderedQty * it.unitPrice * (it.discountPct / 100);
+        const factor = it.conversionRatio || 60;
+        const discAmt =
+          it.discountType === "PER_PCS"
+            ? it.orderedQty * factor * (it.discountPerPcs || 0)
+            : it.orderedQty * it.unitPrice * (it.discountPct / 100);
         return {
           sku: it.sku,
           name: it.name,
           uom: it.uom,
           orderedQty: it.orderedQty,
           unitPrice: it.unitPrice,
+          discountType: it.discountType,
+          discountPerPcs: it.discountPerPcs,
+          conversionRatio: factor,
           discountPct: it.discountPct,
           discountAmount: discAmt,
           subtotal: it.orderedQty * it.unitPrice - discAmt,
@@ -534,7 +702,7 @@ export default function SalesOrdersPage() {
           </button>
 
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={handleOpenCreateModal}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
           >
             <Plus className="w-4 h-4" />
@@ -642,7 +810,7 @@ export default function SalesOrdersPage() {
                         Daftar transaksi pesanan bersih untuk pengetesan alur penjualan dan diskon dari awal.
                       </p>
                       <button
-                        onClick={() => setIsModalOpen(true)}
+                        onClick={handleOpenCreateModal}
                         className="px-3.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs shadow-sm transition flex items-center gap-1.5 cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -742,12 +910,30 @@ export default function SalesOrdersPage() {
                       )}
 
                       {so.status === "DRAFT" && (
-                        <button
-                          onClick={() => handleConfirmSo(so.id)}
-                          className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] transition shadow-sm"
-                        >
-                          Konfirmasi SO
-                        </button>
+                        <>
+                          <button
+                            onClick={() => handleOpenEditSo(so)}
+                            title="Edit Pesanan Penjualan (Draf)"
+                            className="p-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/60 transition cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => handleDeleteSo(so.id, so.soNumber)}
+                            title="Hapus Pesanan Penjualan (Draf)"
+                            className="p-1.5 rounded-lg border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60 transition cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            onClick={() => handleConfirmSo(so.id)}
+                            className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] transition shadow-sm cursor-pointer"
+                          >
+                            Konfirmasi SO
+                          </button>
+                        </>
                       )}
                     </div>
                   </td>
@@ -760,31 +946,31 @@ export default function SalesOrdersPage() {
 
       {/* MODAL 1: Buat Pesanan Baru (SO) Lengkap dengan Diskon */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-4xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
                   <ShoppingCart className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-semibold text-slate-900 dark:text-white text-sm">
-                    Buat Pesanan Penjualan (Sales Order) Baru
+                    {editingSo ? `Edit Pesanan Penjualan: ${editingSo.soNumber}` : "Buat Pesanan Penjualan (Sales Order) Baru"}
                   </h3>
                   <p className="text-[11px] text-slate-400">
-                    Penerapan diskon per item produk dan promosi faktur otomatis
+                    {editingSo ? "Perbarui rincian produk, kuantitas, dan ketentuan diskon pesanan" : "Penerapan diskon per item produk dan promosi faktur otomatis"}
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSo} className="mt-4 space-y-4">
+            <form onSubmit={handleSaveSo} className="mt-4 space-y-4 flex-1 overflow-y-auto pr-1 sm:pr-2">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -807,10 +993,16 @@ export default function SalesOrdersPage() {
                         const newCat = chosen.categoryName;
                         const updatedItems = formData.items.map((it) => {
                           const newPrice = getPriceForCustomerCategory(newCat, it.sku);
+                          const factor = it.conversionRatio || 60;
+                          const discAmt =
+                            it.discountType === "PER_PCS"
+                              ? it.orderedQty * factor * (it.discountPerPcs || 0)
+                              : it.orderedQty * newPrice * (it.discountPct / 100);
                           return {
                             ...it,
                             unitPrice: newPrice,
-                            subtotal: it.orderedQty * newPrice * (1 - it.discountPct / 100),
+                            discountAmount: discAmt,
+                            subtotal: Math.max(0, it.orderedQty * newPrice - discAmt),
                           };
                         });
                         setFormData({
@@ -837,10 +1029,16 @@ export default function SalesOrdersPage() {
                       const newCat = e.target.value as SalesOrderData["category"];
                       const updatedItems = formData.items.map((it) => {
                         const newPrice = getPriceForCustomerCategory(newCat, it.sku);
+                        const factor = it.conversionRatio || 60;
+                        const discAmt =
+                          it.discountType === "PER_PCS"
+                            ? it.orderedQty * factor * (it.discountPerPcs || 0)
+                            : it.orderedQty * newPrice * (it.discountPct / 100);
                         return {
                           ...it,
                           unitPrice: newPrice,
-                          subtotal: it.orderedQty * newPrice * (1 - it.discountPct / 100),
+                          discountAmount: discAmt,
+                          subtotal: Math.max(0, it.orderedQty * newPrice - discAmt),
                         };
                       });
                       setFormData({
@@ -903,17 +1101,21 @@ export default function SalesOrdersPage() {
 
                 <div className="space-y-2.5 min-h-[300px] sm:min-h-[340px] max-h-[460px] overflow-y-auto pr-1 pb-24 p-2 rounded-2xl bg-slate-100/50 dark:bg-slate-950/40 border border-slate-200 dark:border-slate-800/80">
                   {formData.items.map((it, idx) => {
+                    const factor = it.conversionRatio || 60;
                     const lineSubtotalBruto = it.orderedQty * it.unitPrice;
-                    const lineDiscAmt = lineSubtotalBruto * (it.discountPct / 100);
-                    const lineNetto = lineSubtotalBruto - lineDiscAmt;
+                    const lineDiscAmt =
+                      it.discountType === "PER_PCS"
+                        ? it.orderedQty * factor * (it.discountPerPcs || 0)
+                        : lineSubtotalBruto * ((it.discountPct || 0) / 100);
+                    const lineNetto = Math.max(0, lineSubtotalBruto - lineDiscAmt);
 
                     return (
                       <div
                         key={idx}
                         className="p-3 bg-slate-50 dark:bg-slate-950 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2 text-xs"
                       >
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                          <div className="sm:col-span-5">
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
+                          <div className="sm:col-span-4">
                             <label className="block text-[10px] text-slate-400 mb-0.5">Pilih Produk Berstok:</label>
                             <SearchableSelect
                               options={availableProducts.map((p) => ({
@@ -930,11 +1132,17 @@ export default function SalesOrdersPage() {
                                 if (avail) {
                                   const newItems = [...formData.items];
                                   const newPrice = getPriceForCustomerCategory(formData.category, avail.sku);
+                                  const curFactor = avail.conversionRatio || 60;
+                                  const discAmt =
+                                    newItems[idx].discountType === "PER_PCS"
+                                      ? Math.min(newItems[idx].orderedQty, avail.availableDus || 1) * curFactor * (newItems[idx].discountPerPcs || 0)
+                                      : (Math.min(newItems[idx].orderedQty, avail.availableDus || 1) * newPrice * (newItems[idx].discountPct || 0)) / 100;
                                   newItems[idx] = {
                                     ...newItems[idx],
                                     sku: avail.sku,
                                     name: avail.name,
                                     uom: `DUS (${avail.conversionRatio} Pcs)`,
+                                    conversionRatio: avail.conversionRatio,
                                     productId: avail.productId,
                                     productUomId: avail.dusUomId,
                                     availableDus: avail.availableDus,
@@ -942,7 +1150,8 @@ export default function SalesOrdersPage() {
                                     racks: avail.racks.join(", "),
                                     unitPrice: newPrice,
                                     orderedQty: Math.min(newItems[idx].orderedQty, avail.availableDus || 1),
-                                    subtotal: Math.min(newItems[idx].orderedQty, avail.availableDus || 1) * newPrice,
+                                    discountAmount: discAmt,
+                                    subtotal: Math.max(0, Math.min(newItems[idx].orderedQty, avail.availableDus || 1) * newPrice - discAmt),
                                   };
                                   setFormData({ ...formData, items: newItems });
                                 }
@@ -953,15 +1162,18 @@ export default function SalesOrdersPage() {
                             />
                           </div>
 
-                          <div className="sm:col-span-2 text-center">
-                            <label className="block text-[10px] text-slate-400 mb-0.5">Satuan:</label>
+                          <div className="sm:col-span-2 text-center pt-1 sm:pt-0">
+                            <label className="block text-[10px] text-slate-400 mb-0.5">Satuan &amp; Harga:</label>
                             <span className="font-mono font-bold text-slate-700 dark:text-slate-300 block">
                               {it.uom}
                             </span>
+                            <span className="text-[10px] text-cyan-600 dark:text-cyan-400 font-mono font-semibold">
+                              {formatRupiah(it.unitPrice)}/dus
+                            </span>
                           </div>
 
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] text-slate-400 mb-0.5">Jumlah (Dus):</label>
+                          <div className="sm:col-span-1">
+                            <label className="block text-[10px] text-slate-400 mb-0.5 text-center">Jml (Dus):</label>
                             <input
                               type="number"
                               min="1"
@@ -973,34 +1185,113 @@ export default function SalesOrdersPage() {
                                 newItems[idx].orderedQty = Math.max(1, Number(e.target.value));
                                 setFormData({ ...formData, items: newItems });
                               }}
-                              className="w-full px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-center font-mono font-bold"
+                              className="w-full px-1.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-center font-mono font-bold"
                             />
                           </div>
 
-                          <div className="sm:col-span-1">
-                            <label className="block text-[10px] text-rose-500 font-bold mb-0.5">Disc %:</label>
-                            <input
-                              type="number"
-                              min="0"
-                              max="50"
-                              step="0.5"
-                              value={it.discountPct}
-                              onChange={(e) => {
-                                const newItems = [...formData.items];
-                                newItems[idx].discountPct = Math.min(50, Math.max(0, Number(e.target.value)));
-                                setFormData({ ...formData, items: newItems });
-                              }}
-                              className="w-full px-1.5 py-1 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-900 text-xs text-center font-mono text-rose-600 font-bold"
-                            />
+                          {/* Pilihan Tipe Diskon & Input Nilai */}
+                          <div className="sm:col-span-3">
+                            <div className="flex items-center justify-between mb-0.5">
+                              <label className="text-[10px] text-rose-500 font-bold flex items-center gap-1">
+                                <Tag className="w-2.5 h-2.5" /> Diskon Item:
+                              </label>
+                              <div className="inline-flex rounded-md p-0.5 bg-slate-200/80 dark:bg-slate-800 text-[10px] font-semibold">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newItems = [...formData.items];
+                                    newItems[idx].discountType = "PERCENT";
+                                    setFormData({ ...formData, items: newItems });
+                                  }}
+                                  className={`px-1.5 py-0.5 rounded transition ${
+                                    it.discountType !== "PER_PCS"
+                                      ? "bg-white dark:bg-slate-900 text-rose-600 shadow-xs font-bold"
+                                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                                  }`}
+                                  title="Diskon dalam Persentase (%)"
+                                >
+                                  %
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const newItems = [...formData.items];
+                                    newItems[idx].discountType = "PER_PCS";
+                                    setFormData({ ...formData, items: newItems });
+                                  }}
+                                  className={`px-1.5 py-0.5 rounded transition ${
+                                    it.discountType === "PER_PCS"
+                                      ? "bg-white dark:bg-slate-900 text-rose-600 shadow-xs font-bold"
+                                      : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                                  }`}
+                                  title="Diskon per Satuan Pcs (Rp/Pcs)"
+                                >
+                                  Rp/Pcs
+                                </button>
+                              </div>
+                            </div>
+
+                            {it.discountType === "PER_PCS" ? (
+                              <div>
+                                <div className="relative">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="25"
+                                    placeholder="Contoh: 150"
+                                    value={it.discountPerPcs || ""}
+                                    onChange={(e) => {
+                                      const newItems = [...formData.items];
+                                      newItems[idx].discountPerPcs = Math.max(0, Number(e.target.value));
+                                      setFormData({ ...formData, items: newItems });
+                                    }}
+                                    className="w-full px-2 py-1 pr-10 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-900 text-xs font-mono text-rose-600 font-bold"
+                                  />
+                                  <span className="absolute right-2 top-1 text-[10px] text-slate-400 font-mono">/pcs</span>
+                                </div>
+                                <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 leading-tight">
+                                  {it.discountPerPcs && it.discountPerPcs > 0 ? (
+                                    <span>
+                                      Rp {formatNumber(it.discountPerPcs)} &times; {factor} pcs = <strong>-{formatRupiah(it.discountPerPcs * factor)}</strong>/dus
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">Masukkan diskon per pcs</span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <div className="relative">
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="50"
+                                    step="0.5"
+                                    placeholder="0"
+                                    value={it.discountPct || ""}
+                                    onChange={(e) => {
+                                      const newItems = [...formData.items];
+                                      newItems[idx].discountPct = Math.min(50, Math.max(0, Number(e.target.value)));
+                                      setFormData({ ...formData, items: newItems });
+                                    }}
+                                    className="w-full px-1.5 py-1 pr-6 rounded-lg border border-rose-200 dark:border-rose-900/50 bg-white dark:bg-slate-900 text-xs text-center font-mono text-rose-600 font-bold"
+                                  />
+                                  <span className="absolute right-2 top-1 text-[10px] text-slate-400 font-mono">%</span>
+                                </div>
+                                <div className="text-[10px] text-slate-400 mt-0.5 text-center">
+                                  Potongan persen harga dus
+                                </div>
+                              </div>
+                            )}
                           </div>
 
-                          <div className="sm:col-span-2 text-right font-mono text-xs tabular-nums">
+                          <div className="sm:col-span-2 text-right font-mono text-xs tabular-nums pt-1 sm:pt-0">
                             <label className="block text-[10px] text-slate-400 mb-0.5">Subtotal Netto:</label>
                             <div className="font-bold text-slate-900 dark:text-white">
                               {formatRupiah(lineNetto)}
                             </div>
                             {lineDiscAmt > 0 && (
-                              <div className="text-[10px] text-rose-500">
+                              <div className="text-[10px] text-rose-500 font-semibold">
                                 (-{formatRupiah(lineDiscAmt)})
                               </div>
                             )}
@@ -1141,7 +1432,7 @@ export default function SalesOrdersPage() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
@@ -1155,7 +1446,13 @@ export default function SalesOrdersPage() {
                   className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium shadow-sm transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
                 >
                   {isSaving && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isSaving ? "Menyimpan ke Database..." : "Simpan Pesanan & Kunci Diskon"}</span>
+                  <span>
+                    {isSaving
+                      ? "Menyimpan ke Database..."
+                      : editingSo
+                      ? "Simpan Perubahan SO"
+                      : "Simpan Pesanan & Kunci Diskon"}
+                  </span>
                 </button>
               </div>
             </form>
@@ -1165,9 +1462,9 @@ export default function SalesOrdersPage() {
 
       {/* MODAL 2: Detail SO & Rincian Diskon & Jurnal */}
       {selectedSoDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
                   <FileText className="w-4 h-4" />
@@ -1183,13 +1480,13 @@ export default function SalesOrdersPage() {
               </div>
               <button
                 onClick={() => setSelectedSoDetail(null)}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-4">
+            <div className="mt-4 space-y-4 flex-1 overflow-y-auto pr-1 sm:pr-2">
               {/* Items Table */}
               <div className="border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
                 <table className="w-full text-xs text-left">
@@ -1213,7 +1510,14 @@ export default function SalesOrdersPage() {
                         <td className="p-2.5 text-right">{formatRupiah(it.unitPrice)}</td>
                         <td className="p-2.5 text-right text-rose-500 font-semibold">
                           {it.discountAmount > 0 ? (
-                            <span>-{formatRupiah(it.discountAmount)} ({it.discountPct}%)</span>
+                            <div>
+                              <span>-{formatRupiah(it.discountAmount)}</span>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-normal">
+                                {it.discountType === "PER_PCS" && it.discountPerPcs
+                                  ? `(Rp ${formatNumber(it.discountPerPcs)}/pcs)`
+                                  : `(${it.discountPct}%)`}
+                              </div>
+                            </div>
                           ) : (
                             <span className="text-slate-400 font-sans">-</span>
                           )}
@@ -1287,7 +1591,7 @@ export default function SalesOrdersPage() {
               </div>
             </div>
 
-            <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+            <div className="pt-4 mt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center shrink-0">
               <span className="text-[11px] text-slate-400">
                 Status SO: {selectedSoDetail.status}
               </span>
@@ -1319,8 +1623,8 @@ export default function SalesOrdersPage() {
 
       {/* MODAL 3: Pratinjau & Cetak Faktur Penjualan / Invoice Resmi */}
       {selectedSoForInvoicePrint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden my-auto">
             {/* Header Modal - Sembunyi saat cetak */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 no-print">
               <div className="flex items-center gap-2">
@@ -1338,11 +1642,53 @@ export default function SalesOrdersPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={() => {
+                    generateSalesInvoicePdf({
+                      soNumber: selectedSoForInvoicePrint.soNumber,
+                      invoiceNumber: `INV/${selectedSoForInvoicePrint.soNumber}`,
+                      orderDate: selectedSoForInvoicePrint.orderDate,
+                      customerName: selectedSoForInvoicePrint.customerName,
+                      category: selectedSoForInvoicePrint.category,
+                      paymentType: selectedSoForInvoicePrint.paymentType,
+                      status: selectedSoForInvoicePrint.status,
+                      notes: selectedSoForInvoicePrint.notes,
+                      grossAmount: selectedSoForInvoicePrint.grossAmount || 0,
+                      itemDiscountTotal: (selectedSoForInvoicePrint.items || []).reduce(
+                        (acc: number, it: any) => acc + (it.discountAmount || 0),
+                        0
+                      ),
+                      orderDiscountAmount: selectedSoForInvoicePrint.orderDiscountAmount || 0,
+                      totalDiscount: selectedSoForInvoicePrint.totalDiscount || 0,
+                      taxableAmount: (selectedSoForInvoicePrint.grossAmount || 0) - (selectedSoForInvoicePrint.totalDiscount || 0),
+                      ppnAmount: selectedSoForInvoicePrint.ppnAmount || 0,
+                      includePpn: !!selectedSoForInvoicePrint.includePpn,
+                      totalAmount: selectedSoForInvoicePrint.totalAmount || 0,
+                      items: (selectedSoForInvoicePrint.items || []).map((it: any) => ({
+                        sku: it.sku,
+                        name: it.name,
+                        uom: it.uom,
+                        orderedQty: it.orderedQty,
+                        unitPrice: it.unitPrice,
+                        discountType: it.discountType,
+                        discountPerPcs: it.discountPerPcs,
+                        discountPct: it.discountPct,
+                        discountAmount: it.discountAmount,
+                        subtotal: it.subtotal,
+                      })),
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition"
+                  title="Generate dokumen PDF vektor resmi tanpa background browser yang bocor"
+                >
+                  <Download className="w-4 h-4" />
+                  Cetak / Download PDF Resmi
+                </button>
+                <button
                   onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"
                 >
                   <Printer className="w-4 h-4" />
-                  Cetak Faktur (Ctrl+P)
+                  Print Browser
                 </button>
                 <button
                   onClick={() => setSelectedSoForInvoicePrint(null)}
@@ -1359,7 +1705,7 @@ export default function SalesOrdersPage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. PESAT MAJU BAERKAH
+                    PT. Pesat Jaya Barokah
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Distributor Resmi Es Krim &amp; Pengelolaan Cold Storage Modern
@@ -1466,7 +1812,18 @@ export default function SalesOrdersPage() {
                         {formatRupiah(item.unitPrice)}
                       </td>
                       <td className="p-2 border-r border-slate-200 text-right font-mono text-rose-600">
-                        {item.discountAmount > 0 ? `-${formatRupiah(item.discountAmount)} (${item.discountPct}%)` : "-"}
+                        {item.discountAmount > 0 ? (
+                          <div>
+                            <span>-{formatRupiah(item.discountAmount)}</span>
+                            <span className="text-[10px] text-slate-500 block">
+                              {item.discountType === "PER_PCS" && item.discountPerPcs
+                                ? `(Rp ${formatNumber(item.discountPerPcs)}/pcs)`
+                                : `(${item.discountPct}%)`}
+                            </span>
+                          </div>
+                        ) : (
+                          "-"
+                        )}
                       </td>
                       <td className="p-2 text-right font-mono font-bold text-slate-900">
                         {formatRupiah(item.subtotal)}
@@ -1486,7 +1843,7 @@ export default function SalesOrdersPage() {
                   <div className="p-2.5 bg-white rounded-lg border border-slate-200 font-mono text-xs space-y-1">
                     <p className="text-slate-600">Bank: <strong className="text-slate-900">BANK CENTRAL ASIA (BCA)</strong></p>
                     <p className="text-slate-600">No. Rekening: <strong className="text-slate-900">872-0918-201</strong></p>
-                    <p className="text-slate-600">Atas Nama: <strong className="text-slate-900">PT. PESAT MAJU BAERKAH</strong></p>
+                    <p className="text-slate-600">Atas Nama: <strong className="text-slate-900">PT. Pesat Jaya Barokah</strong></p>
                   </div>
                   <p className="text-[10px] text-slate-500 italic">
                     * Harap mencantumkan nomor faktur INV/{selectedSoForInvoicePrint.soNumber} pada berita acara transfer bank.
@@ -1525,7 +1882,7 @@ export default function SalesOrdersPage() {
                 <div className="border border-slate-300 rounded p-4 flex flex-col justify-between h-32">
                   <p className="text-[11px] font-bold text-slate-600 uppercase">Bagian Keuangan / Penjualan</p>
                   <p className="text-[10px] text-slate-400">( .................................................. )</p>
-                  <p className="text-[11px] font-bold text-slate-800">PT. Pesat Maju Baerkah</p>
+                  <p className="text-[11px] font-bold text-slate-800">PT. Pesat Jaya Barokah</p>
                 </div>
                 <div className="border border-slate-300 rounded p-4 flex flex-col justify-between h-32">
                   <p className="text-[11px] font-bold text-slate-600 uppercase">Penerima Tagihan / Pelanggan</p>
@@ -1540,3 +1897,4 @@ export default function SalesOrdersPage() {
     </div>
   );
 }
+

@@ -37,22 +37,25 @@ export default function DasborFinansialPage() {
   const [incomeStatement, setIncomeStatement] = useState<any>(null);
   const [trialBalance, setTrialBalance] = useState<any>(null);
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<any[]>([]);
 
   // Fetch data function
   const loadFinancialData = async () => {
     setIsLoading(true);
     try {
-      const [bsRes, isRes, tbRes, soRes] = await Promise.all([
+      const [bsRes, isRes, tbRes, soRes, poRes] = await Promise.all([
         api.accounting.getBalanceSheet(),
         api.accounting.getIncomeStatement(),
         api.accounting.getTrialBalance(),
         api.outbound.getSalesOrders(),
+        api.inbound.getPurchaseOrders(),
       ]);
 
       if (bsRes) setBalanceSheet(bsRes);
       if (isRes) setIncomeStatement(isRes);
       if (tbRes) setTrialBalance(tbRes);
       if (Array.isArray(soRes)) setSalesOrders(soRes);
+      if (Array.isArray(poRes)) setPurchaseOrders(poRes);
 
       const now = new Date();
       setLastSyncTime(
@@ -111,14 +114,26 @@ export default function DasborFinansialPage() {
     )?.debit ?? 0)
   );
 
-  // Piutang Usaha: Akun 1-10300 atau 1120 (Sebelumnya keliru memanggil 1-10200 Bank BCA)
+  // Piutang Usaha Riil dari Sales Orders yang belum lunas
+  const outstandingSoAR = salesOrders
+    .filter((so: any) => so.status !== "CANCELLED" && (!so.paymentStatus || so.paymentStatus !== "PAID"))
+    .reduce((sum, so) => sum + Number(so.totalAmount || 0), 0);
+
+  // Piutang Usaha: Akun 1-10300 atau 1120 atau dari akumulasi SO berjalan
   const realAR = Math.max(
     0,
     findAccountBalance("1-10300") ||
     findAccountBalance("1120") ||
-    (balanceSheet?.assets?.items?.find(
-      (i: any) => i.accountCode?.includes("10300") || i.accountCode?.includes("1120")
-    )?.debit ?? 0)
+    Number(
+      balanceSheet?.assets?.items?.find(
+        (i: any) =>
+          i.accountCode?.includes("10300") ||
+          i.accountCode?.includes("1120") ||
+          i.account_code?.includes("10300") ||
+          i.account_code?.includes("1120")
+      )?.balance ?? 0
+    ) ||
+    outstandingSoAR
   );
 
   // PPN Masukan: Akun 1-10600
@@ -134,14 +149,26 @@ export default function DasborFinansialPage() {
     findAccountBalance("1-20600")
   );
 
-  // Utang Usaha Supplier: Akun 2-10200 atau 2101
+  // Utang Usaha Riil dari PO yang belum lunas
+  const outstandingPoAP = purchaseOrders
+    .filter((po: any) => po.status !== "CANCELLED" && po.status !== "DRAFT" && (!po.paymentStatus || po.paymentStatus !== "PAID"))
+    .reduce((sum, po) => sum + Number(po.totalAmount || 0), 0);
+
+  // Utang Usaha Supplier: Akun 2-10200 atau 2101 atau dari akumulasi PO berjalan
   const realAP = Math.max(
     0,
     findAccountBalance("2-10200") ||
     findAccountBalance("2101") ||
-    (balanceSheet?.liabilities?.items?.find(
-      (i: any) => i.accountCode?.includes("10200") || i.accountCode?.includes("2101")
-    )?.credit ?? 0)
+    Number(
+      balanceSheet?.liabilities?.items?.find(
+        (i: any) =>
+          i.accountCode?.includes("10200") ||
+          i.accountCode?.includes("2101") ||
+          i.account_code?.includes("10200") ||
+          i.account_code?.includes("2101")
+      )?.balance ?? 0
+    ) ||
+    outstandingPoAP
   );
 
   // Pinjaman Modal Awal: Akun 2-10100 atau 2103
@@ -629,7 +656,9 @@ export default function DasborFinansialPage() {
               <div>
                 <span className="block font-semibold">Utang Usaha Supplier (2-10200)</span>
                 <span className="text-[10px] text-rose-600 dark:text-rose-400">
-                  {realAP > 0 ? "PT. INDO VAN HOUTEN" : "Tidak ada utang supplier (Lunas)"}
+                  {realAP > 0
+                    ? (purchaseOrders[0]?.supplierName || "Kewajiban Pembelian PO Pemasok")
+                    : "Tidak ada utang supplier (Lunas)"}
                 </span>
               </div>
               <span className="font-mono font-bold">

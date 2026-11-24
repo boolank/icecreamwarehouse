@@ -36,6 +36,10 @@ export class CreatePoDto {
 
   @IsOptional()
   @IsString()
+  orderDate?: string;
+
+  @IsOptional()
+  @IsString()
   expectedDate?: string;
 
   @IsOptional()

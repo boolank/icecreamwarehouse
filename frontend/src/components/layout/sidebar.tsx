@@ -120,7 +120,6 @@ const menuGroups: MenuGroup[] = [
       { title: "Income Statement", href: "/reports/income-statement", icon: PieChart },
       { title: "Balance Sheet", href: "/reports/balance-sheet", icon: Landmark },
       { title: "Laporan Mutasi Persediaan", href: "/reports/stock-mutation", icon: Layers },
-      { title: "Laporan Penjualan", href: "/reports/sales", icon: BarChart3 },
     ],
   },
   {
@@ -131,7 +130,19 @@ const menuGroups: MenuGroup[] = [
   },
 ];
 
-export function Sidebar({ isOpen }: { isOpen: boolean }) {
+export interface SidebarProps {
+  isOpen: boolean;
+  isCollapsed?: boolean;
+  onToggleCollapse?: () => void;
+  onCloseMobile?: () => void;
+}
+
+export function Sidebar({
+  isOpen,
+  isCollapsed = false,
+  onToggleCollapse,
+  onCloseMobile,
+}: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
 
@@ -160,32 +171,58 @@ export function Sidebar({ isOpen }: { isOpen: boolean }) {
 
   return (
     <aside
-      className={`fixed top-0 left-0 z-40 h-screen transition-transform duration-300 ease-in-out border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${
-        isOpen ? "translate-x-0 w-64" : "-translate-x-full lg:translate-x-0 lg:w-64"
+      className={`fixed top-0 left-0 z-40 h-screen transition-all duration-300 ease-in-out border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col ${
+        isOpen
+          ? "translate-x-0 w-64 shadow-2xl"
+          : `-translate-x-full lg:translate-x-0 ${isCollapsed ? "lg:w-20" : "lg:w-64"}`
       }`}
     >
       {/* Brand Header */}
-      <div className="h-16 flex items-center gap-3 px-5 border-b border-slate-100 dark:border-slate-800 shrink-0">
-        <div className="w-9 h-9 rounded-xl bg-cyan-600 flex items-center justify-center text-white shadow-sm">
-          <Snowflake className="w-5 h-5 animate-spin-slow" />
-        </div>
-        <div>
-          <h1 className="text-sm font-black tracking-wider text-slate-900 dark:text-white uppercase">
-            FROST<span className="text-cyan-500">/FLOW</span>
-          </h1>
-          <p className="text-[9px] font-semibold tracking-widest text-slate-400 uppercase">
-            COLD CHAIN WMS &amp; ERP
-          </p>
+      <div
+        className={`h-16 flex items-center border-b border-slate-100 dark:border-slate-800 shrink-0 ${
+          isCollapsed ? "justify-center px-2" : "justify-between px-4"
+        }`}
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={onToggleCollapse}
+            type="button"
+            className="w-9 h-9 rounded-xl bg-cyan-600 flex items-center justify-center text-white shadow-sm shrink-0 cursor-pointer hover:bg-cyan-500 transition"
+            title={isCollapsed ? "Perluas Menu Samping (Expand)" : "Kecilkan Menu Samping (Collapse)"}
+          >
+            <Snowflake className="w-5 h-5 animate-spin-slow" />
+          </button>
+          {!isCollapsed && (
+            <div className="min-w-0 overflow-hidden">
+              <h1 className="text-sm font-black tracking-wider text-slate-900 dark:text-white uppercase truncate">
+                FROST<span className="text-cyan-500">/FLOW</span>
+              </h1>
+              <p className="text-[9px] font-semibold tracking-widest text-slate-400 uppercase truncate">
+                COLD CHAIN WMS &amp; ERP
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
       {/* Nav Scroll Area */}
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-6 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-800">
+      <nav
+        className={`flex-1 overflow-y-auto space-y-6 scrollbar-thin scrollbar-thumb-slate-200 dark:scrollbar-thumb-slate-800 ${
+          isCollapsed ? "px-2 py-4" : "px-3 py-4"
+        }`}
+      >
         {menuGroups.map((group) => (
           <div key={group.groupName} className="space-y-1">
-            <h2 className="px-3 text-[10px] font-bold tracking-wider text-slate-400 dark:text-slate-500 uppercase">
-              {group.groupName}
-            </h2>
+            {isCollapsed ? (
+              <div
+                className="h-px bg-slate-200/80 dark:bg-slate-800 mx-2 my-2"
+                title={group.groupName}
+              />
+            ) : (
+              <h2 className="px-3 text-[10px] font-bold tracking-wider text-slate-400 dark:text-slate-500 uppercase truncate">
+                {group.groupName}
+              </h2>
+            )}
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const isActive = pathname === item.href;
@@ -194,7 +231,15 @@ export function Sidebar({ isOpen }: { isOpen: boolean }) {
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                    onClick={() => {
+                      if (onCloseMobile) onCloseMobile();
+                    }}
+                    title={item.title}
+                    className={`flex items-center rounded-xl text-xs font-medium transition-colors ${
+                      isCollapsed
+                        ? "justify-center p-2.5"
+                        : "gap-3 px-3 py-2"
+                    } ${
                       isActive
                         ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 font-semibold border border-cyan-500/20"
                         : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60 hover:text-slate-900 dark:hover:text-white"
@@ -205,7 +250,7 @@ export function Sidebar({ isOpen }: { isOpen: boolean }) {
                         isActive ? "text-cyan-600 dark:text-cyan-400" : "text-slate-400"
                       }`}
                     />
-                    <span className="truncate">{item.title}</span>
+                    {!isCollapsed && <span className="truncate">{item.title}</span>}
                   </Link>
                 );
               })}
@@ -215,34 +260,57 @@ export function Sidebar({ isOpen }: { isOpen: boolean }) {
       </nav>
 
       {/* User Session & Logout Footer */}
-      <div className="p-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 shrink-0">
-        <div className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
-          <Link
-            href="/users"
-            className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-80 transition"
-            title="Buka Manajemen Pengguna"
-          >
-            <div className="w-8 h-8 rounded-lg bg-cyan-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+      <div
+        className={`border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 shrink-0 ${
+          isCollapsed ? "p-2" : "p-3"
+        }`}
+      >
+        {isCollapsed ? (
+          <div className="flex flex-col items-center gap-2">
+            <Link
+              href="/users"
+              className="w-9 h-9 rounded-xl bg-cyan-600 text-white flex items-center justify-center text-xs font-bold shadow-sm hover:opacity-80 transition"
+              title={`${currentUser.name} (${currentUser.role})`}
+            >
               {currentUser.initials}
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
-                {currentUser.name}
-              </p>
-              <p className="text-[10px] text-cyan-600 dark:text-cyan-400 truncate font-semibold">
-                {currentUser.role.split(" ")[0]}
-              </p>
-            </div>
-          </Link>
+            </Link>
+            <button
+              onClick={handleLogout}
+              title="Keluar dari Sistem (Logout)"
+              className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 p-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <Link
+              href="/users"
+              className="flex items-center gap-2.5 min-w-0 flex-1 hover:opacity-80 transition"
+              title="Buka Manajemen Pengguna"
+            >
+              <div className="w-8 h-8 rounded-lg bg-cyan-600 text-white flex items-center justify-center text-xs font-bold shrink-0">
+                {currentUser.initials}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                  {currentUser.name}
+                </p>
+                <p className="text-[10px] text-cyan-600 dark:text-cyan-400 truncate font-semibold">
+                  {currentUser.role.split(" ")[0]}
+                </p>
+              </div>
+            </Link>
 
-          <button
-            onClick={handleLogout}
-            title="Keluar dari Sistem (Logout)"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
+            <button
+              onClick={handleLogout}
+              title="Keluar dari Sistem (Logout)"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        )}
       </div>
     </aside>
   );

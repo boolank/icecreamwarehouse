@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -189,7 +189,7 @@ export default function StockMutationPage() {
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <h2 className="text-xl font-black uppercase text-slate-900">PT. PESAT MAJU BAERKAH</h2>
+        <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
         <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
         <p className="text-xs text-slate-600 font-bold mt-1">Laporan Mutasi Persediaan & Kartu Stok</p>
       </div>
@@ -207,7 +207,7 @@ export default function StockMutationPage() {
                   Laporan Mutasi Persediaan &amp; Kartu Stok
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">
-                  PT. Pesat Maju Baerkah
+                  PT. Pesat Jaya Barokah
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -510,4 +510,5 @@ export default function StockMutationPage() {
     </div>
   );
 }
+
 

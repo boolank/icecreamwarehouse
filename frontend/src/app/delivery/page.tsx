@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
@@ -20,8 +20,10 @@ import {
   Send,
   Check,
   Wallet,
+  Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { generateDeliveryOrderPdf } from "@/lib/pdf-generator";
 
 interface DeliveryRecord {
   id: number;
@@ -453,8 +455,8 @@ export default function DeliveryPage() {
 
       {/* Modal Pratinjau & Cetak Surat Jalan Resmi (Printable Delivery Order) */}
       {selectedDeliveryForPrint && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-4xl max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden my-auto">
             {/* Header Modal - Sembunyi saat cetak */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 no-print">
               <div className="flex items-center gap-2">
@@ -472,11 +474,32 @@ export default function DeliveryPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
+                  onClick={() => {
+                    generateDeliveryOrderPdf({
+                      deliveryNumber: selectedDeliveryForPrint.deliveryNumber,
+                      soNumber: selectedDeliveryForPrint.soNumber,
+                      customerName: selectedDeliveryForPrint.customerName,
+                      destination: selectedDeliveryForPrint.destination,
+                      driverName: selectedDeliveryForPrint.driverName,
+                      vehiclePlate: selectedDeliveryForPrint.vehiclePlate,
+                      dispatchTime: selectedDeliveryForPrint.dispatchTime,
+                      truckTemp: selectedDeliveryForPrint.truckTemp,
+                      totalBoxes: selectedDeliveryForPrint.totalBoxes,
+                      items: selectedDeliveryForPrint.items,
+                    });
+                  }}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition"
+                  title="Download / Cetak Dokumen Surat Jalan Resmi format A4 Vektor"
+                >
+                  <Download className="w-4 h-4" />
+                  Cetak / Download PDF Resmi
+                </button>
+                <button
                   onClick={() => window.print()}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm transition"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"
                 >
                   <Printer className="w-4 h-4" />
-                  Cetak Dokumen (Ctrl+P)
+                  Print Browser
                 </button>
                 <button
                   onClick={() => setSelectedDeliveryForPrint(null)}
@@ -494,7 +517,7 @@ export default function DeliveryPage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                      PT. PESAT MAJU BAERKAH
+                      PT. Pesat Jaya Barokah
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 mt-1">
@@ -711,4 +734,5 @@ export default function DeliveryPage() {
     </div>
   );
 }
+
 

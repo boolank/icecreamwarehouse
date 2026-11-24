@@ -65,5 +65,19 @@ export class CustomersService {
     });
     return this.customerRepository.save(customer);
   }
+
+  async updateCustomer(id: number, data: Partial<Customer>, userId?: number) {
+    const customer = await this.findOneCustomer(id);
+    Object.assign(customer, data, { updated_by: userId || null });
+    return this.customerRepository.save(customer);
+  }
+
+  async deleteCustomer(id: number, userId?: number) {
+    const customer = await this.findOneCustomer(id);
+    customer.is_deleted = true;
+    customer.deleted_by = userId || null;
+    customer.deleted_at = new Date();
+    return this.customerRepository.save(customer);
+  }
 }
 

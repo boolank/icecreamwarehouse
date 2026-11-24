@@ -2,6 +2,8 @@ import {
   Controller,
   Get,
   Post,
+  Put,
+  Delete,
   Body,
   Param,
   Query,
@@ -44,6 +46,25 @@ export class CustomersController {
     @CurrentUser('id') userId: number,
   ) {
     return this.customersService.createCustomer(data, userId);
+  }
+
+  @Put('customers/:id')
+  @Roles('ADMIN_SISTEM', 'OPERATOR_OUTBOUND')
+  async updateCustomer(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() data: any,
+    @CurrentUser('id') userId: number,
+  ) {
+    return this.customersService.updateCustomer(id, data, userId);
+  }
+
+  @Delete('customers/:id')
+  @Roles('ADMIN_SISTEM')
+  async deleteCustomer(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser('id') userId: number,
+  ) {
+    return this.customersService.deleteCustomer(id, userId);
   }
 }
 

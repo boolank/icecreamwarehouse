@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -23,10 +23,12 @@ import {
   Coins,
   Wallet,
   RefreshCw,
+  Download,
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { generateBkkVoucherPdf } from "@/lib/pdf-generator";
 
 interface PaymentRecord {
   id: string;
@@ -112,17 +114,17 @@ export default function AccountsPayablePage() {
             payments:
               paidAmount > 0
                 ? [
-                    {
-                      id: `pay-${po.id}`,
-                      paymentDate: orderDate,
-                      amount: paidAmount,
-                      paymentMethod: "Transfer Bank",
-                      bankAccount: "1-10200 Bank BCA",
-                      referenceNo: `TRF-${po.poNumber || po.po_number}`,
-                      paidBy: "Staf Finance",
-                      notes: `Pelunasan PO ${po.poNumber || po.po_number}`,
-                    },
-                  ]
+                  {
+                    id: `pay-${po.id}`,
+                    paymentDate: orderDate,
+                    amount: paidAmount,
+                    paymentMethod: "Transfer Bank",
+                    bankAccount: "1-10200 Bank BCA",
+                    referenceNo: `TRF-${po.poNumber || po.po_number}`,
+                    paidBy: "Staf Finance",
+                    notes: `Pelunasan PO ${po.poNumber || po.po_number}`,
+                  },
+                ]
                 : [],
           };
         });
@@ -274,7 +276,7 @@ export default function AccountsPayablePage() {
       console.error("Gagal memproses pembayaran hutang:", err);
       alert(
         err?.response?.data?.message ||
-          "Gagal memproses pembayaran hutang supplier. Pastikan status PO valid."
+        "Gagal memproses pembayaran hutang supplier. Pastikan status PO valid."
       );
     }
   };
@@ -385,11 +387,10 @@ export default function AccountsPayablePage() {
             <button
               key={st}
               onClick={() => setSelectedStatus(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                selectedStatus === st
-                  ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 border border-transparent"
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${selectedStatus === st
+                ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
+                : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 border border-transparent"
+                }`}
             >
               {st}
             </button>
@@ -436,76 +437,76 @@ export default function AccountsPayablePage() {
                 </tr>
               ) : (
                 filteredPayables.map((item) => (
-                <tr
-                  key={item.id}
-                  className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
-                >
-                  <td className="px-5 py-4">
-                    <div className="font-bold text-cyan-600 dark:text-cyan-400">
-                      {item.invoiceNo}
-                    </div>
-                    <div className="text-[10px] text-slate-400 font-sans mt-0.5">
-                      Ref: <span className="font-mono text-indigo-500 font-semibold">{item.poNumber}</span>
-                    </div>
-                  </td>
+                  <tr
+                    key={item.id}
+                    className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                  >
+                    <td className="px-5 py-4">
+                      <div className="font-bold text-cyan-600 dark:text-cyan-400">
+                        {item.invoiceNo}
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-sans mt-0.5">
+                        Ref: <span className="font-mono text-indigo-500 font-semibold">{item.poNumber}</span>
+                      </div>
+                    </td>
 
-                  <td className="px-5 py-4 font-sans font-semibold text-slate-900 dark:text-white">
-                    {item.supplierName}
-                    <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                      {item.supplierCategory}
-                    </div>
-                  </td>
+                    <td className="px-5 py-4 font-sans font-semibold text-slate-900 dark:text-white">
+                      {item.supplierName}
+                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                        {item.supplierCategory}
+                      </div>
+                    </td>
 
-                  <td className="px-5 py-4 text-slate-500 dark:text-slate-400 font-sans">
-                    <div>{item.invoiceDate} &rarr; <span className="font-bold text-slate-700 dark:text-slate-200">{item.dueDate}</span></div>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                      TOP: {item.termDays} Hari
-                    </div>
-                  </td>
+                    <td className="px-5 py-4 text-slate-500 dark:text-slate-400 font-sans">
+                      <div>{item.invoiceDate} &rarr; <span className="font-bold text-slate-700 dark:text-slate-200">{item.dueDate}</span></div>
+                      <div className="text-[10px] text-slate-400 font-mono">
+                        TOP: {item.termDays} Hari
+                      </div>
+                    </td>
 
-                  <td className="px-5 py-4 text-right text-slate-600 dark:text-slate-400">
-                    {formatRupiah(item.totalAmount)}
-                  </td>
+                    <td className="px-5 py-4 text-right text-slate-600 dark:text-slate-400">
+                      {formatRupiah(item.totalAmount)}
+                    </td>
 
-                  <td className="px-5 py-4 text-right text-emerald-600 dark:text-emerald-400 font-semibold">
-                    {formatRupiah(item.paidAmount)}
-                  </td>
+                    <td className="px-5 py-4 text-right text-emerald-600 dark:text-emerald-400 font-semibold">
+                      {formatRupiah(item.paidAmount)}
+                    </td>
 
-                  <td className="px-5 py-4 text-right font-bold text-slate-900 dark:text-white">
-                    {item.balanceDue > 0 ? (
-                      <span className="text-rose-600 dark:text-rose-400">{formatRupiah(item.balanceDue)}</span>
-                    ) : (
-                      <span className="text-emerald-500">Rp 0 (Lunas)</span>
-                    )}
-                  </td>
-
-                  <td className="px-5 py-4 text-center font-sans">
-                    {getStatusBadge(item.status, item.daysRemaining)}
-                  </td>
-
-                  <td className="px-5 py-4 text-right font-sans whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
+                    <td className="px-5 py-4 text-right font-bold text-slate-900 dark:text-white">
                       {item.balanceDue > 0 ? (
-                        <button
-                          onClick={() => openPayModal(item)}
-                          className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] transition shadow-sm flex items-center gap-1 cursor-pointer"
-                        >
-                          <CreditCard className="w-3 h-3" />
-                          <span>Bayar</span>
-                        </button>
-                      ) : null}
+                        <span className="text-rose-600 dark:text-rose-400">{formatRupiah(item.balanceDue)}</span>
+                      ) : (
+                        <span className="text-emerald-500">Rp 0 (Lunas)</span>
+                      )}
+                    </td>
 
-                      <button
-                        onClick={() => openHistoryModal(item)}
-                        title="Riwayat Pembayaran & Bukti Transfer"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
-                      >
-                        <History className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )))}
+                    <td className="px-5 py-4 text-center font-sans">
+                      {getStatusBadge(item.status, item.daysRemaining)}
+                    </td>
+
+                    <td className="px-5 py-4 text-right font-sans whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
+                        {item.balanceDue > 0 ? (
+                          <button
+                            onClick={() => openPayModal(item)}
+                            className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-[11px] transition shadow-sm flex items-center gap-1 cursor-pointer"
+                          >
+                            <CreditCard className="w-3 h-3" />
+                            <span>Bayar</span>
+                          </button>
+                        ) : null}
+
+                        <button
+                          onClick={() => openHistoryModal(item)}
+                          title="Riwayat Pembayaran & Bukti Transfer"
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-amber-500 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                        >
+                          <History className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )))}
             </tbody>
           </table>
         </div>
@@ -513,8 +514,8 @@ export default function AccountsPayablePage() {
 
       {/* MODAL 1: Form Pembayaran Hutang Supplier */}
       {isPayModalOpen && selectedPayable && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 flex items-center justify-center">
@@ -565,11 +566,10 @@ export default function AccountsPayablePage() {
                       amount: selectedPayable.balanceDue,
                     })
                   }
-                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
-                    payFormData.payType === "FULL"
-                      ? "bg-cyan-500/10 border-cyan-500 text-cyan-600 dark:text-cyan-400"
-                      : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
-                  }`}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${payFormData.payType === "FULL"
+                    ? "bg-cyan-500/10 border-cyan-500 text-cyan-600 dark:text-cyan-400"
+                    : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                    }`}
                 >
                   Pelunasan Penuh (100%)
                 </button>
@@ -583,11 +583,10 @@ export default function AccountsPayablePage() {
                       amount: Math.round(selectedPayable.balanceDue / 2),
                     })
                   }
-                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
-                    payFormData.payType === "PARTIAL"
-                      ? "bg-cyan-500/10 border-cyan-500 text-cyan-600 dark:text-cyan-400"
-                      : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
-                  }`}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${payFormData.payType === "PARTIAL"
+                    ? "bg-cyan-500/10 border-cyan-500 text-cyan-600 dark:text-cyan-400"
+                    : "bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400"
+                    }`}
                 >
                   Pembayaran Sebagian (Cicil)
                 </button>
@@ -718,8 +717,8 @@ export default function AccountsPayablePage() {
 
       {/* MODAL 2: Riwayat Pembayaran & Voucher Kas Keluar */}
       {isHistoryModalOpen && selectedPayable && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-6 relative">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl p-5 sm:p-6 relative my-auto max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
@@ -817,8 +816,8 @@ export default function AccountsPayablePage() {
 
       {/* MODAL 3: Pratinjau & Cetak Bukti Pengeluaran Kas (Payment Voucher) */}
       {selectedPaymentVoucher && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm overflow-y-auto">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden my-6">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl max-h-[calc(100vh-2rem)] sm:max-h-[calc(100vh-3rem)] flex flex-col overflow-hidden my-auto">
             {/* Header Modal - Sembunyi saat cetak */}
             <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-800/50 no-print">
               <div className="flex items-center gap-2">
@@ -836,11 +835,33 @@ export default function AccountsPayablePage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => window.print()}
+                  onClick={() => {
+                    generateBkkVoucherPdf({
+                      expenseNumber: `BKK-${selectedPaymentVoucher.payment.referenceNo || selectedPaymentVoucher.invoice.invoiceNo}`,
+                      expenseDate: selectedPaymentVoucher.payment.paymentDate,
+                      categoryName: `Pelunasan Hutang Supplier (${selectedPaymentVoucher.invoice.supplierCategory || "Dagang"})`,
+                      accountCode: "2101",
+                      accountName: "Hutang Usaha Dagang",
+                      payee: selectedPaymentVoucher.invoice.supplierName,
+                      paymentMethod: selectedPaymentVoucher.payment.paymentMethod,
+                      amount: Number(selectedPaymentVoucher.payment.amount || 0),
+                      vehicleNumber: null,
+                      referenceNo: selectedPaymentVoucher.payment.referenceNo,
+                      notes: `Pelunasan Faktur ${selectedPaymentVoucher.invoice.invoiceNo} (Ref PO: ${selectedPaymentVoucher.invoice.poNumber}) via ${selectedPaymentVoucher.payment.bankAccount}`,
+                    });
+                  }}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm transition"
+                  title="Download Bukti Pengeluaran Kas Resmi PDF"
+                >
+                  <Download className="w-4 h-4" />
+                  Cetak / Download PDF Resmi
+                </button>
+                <button
+                  onClick={() => window.print()}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"
                 >
                   <Printer className="w-4 h-4" />
-                  Cetak Voucher (Ctrl+P)
+                  Print Browser
                 </button>
                 <button
                   onClick={() => setSelectedPaymentVoucher(null)}
@@ -857,7 +878,7 @@ export default function AccountsPayablePage() {
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
                 <div>
                   <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. PESAT MAJU BAERKAH
+                    PT. Pesat Jaya Barokah
                   </h2>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Departemen Keuangan &amp; Akuntansi
@@ -976,4 +997,5 @@ export default function AccountsPayablePage() {
     </div>
   );
 }
+
 

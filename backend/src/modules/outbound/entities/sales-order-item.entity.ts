@@ -62,6 +62,24 @@ export class SalesOrderItem {
   discountPct: number;
 
   @Column({
+    name: "discount_type",
+    type: "varchar",
+    length: 20,
+    default: "PERCENT",
+  })
+  discountType: string; // 'PERCENT' | 'PER_PCS'
+
+  @Column({
+    name: "discount_per_pcs",
+    type: "decimal",
+    precision: 12,
+    scale: 2,
+    default: 0.0,
+    nullable: true,
+  })
+  discountPerPcs: number;
+
+  @Column({
     type: "decimal",
     precision: 15,
     scale: 2,

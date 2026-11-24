@@ -13,6 +13,7 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { generateGeneralJournalPdf } from "@/lib/pdf-generator";
 
 interface JournalLineItem {
   id: number;
@@ -102,22 +103,36 @@ export default function GeneralJournalPage() {
       .getGeneralJournal()
       .then((res) => {
         if (active && res && res.entries) {
-          const mapped: JournalEntryRecord[] = res.entries.map((e: any) => ({
-            id: e.id,
-            entryNumber: e.entry_number || e.entryNumber,
-            entryDate: String(e.transaction_date || e.entryDate).substring(0, 10),
-            referenceType: e.reference_type || e.referenceType || "MANUAL",
-            referenceCode: e.reference_code || e.referenceCode || "-",
-            description: e.description,
-            lines: (e.lines || []).map((l: any, idx: number) => ({
-              id: Number(l.id || idx + 1),
-              accountCode: l.account?.account_code || l.accountCode || "",
-              accountName: l.account?.account_name || l.accountName || "",
-              description: l.description || "",
-              debit: Number(l.debitAmount ?? l.debit ?? 0),
-              credit: Number(l.creditAmount ?? l.credit ?? 0),
-            })),
-          }));
+          const mapped: JournalEntryRecord[] = res.entries.map((e: any) => {
+            const rawDate =
+              e.transactionDate ||
+              e.transaction_date ||
+              e.entryDate ||
+              e.entry_date ||
+              e.created_at ||
+              e.createdAt;
+            const validDate =
+              rawDate && rawDate !== "undefined"
+                ? String(rawDate).substring(0, 10)
+                : new Date().toISOString().substring(0, 10);
+
+            return {
+              id: e.id,
+              entryNumber: e.entry_number || e.entryNumber || `JV-${e.id}`,
+              entryDate: validDate,
+              referenceType: e.reference_type || e.referenceType || "MANUAL",
+              referenceCode: e.reference_code || e.referenceCode || "-",
+              description: e.description,
+              lines: (e.lines || []).map((l: any, idx: number) => ({
+                id: Number(l.id || idx + 1),
+                accountCode: l.account?.account_code || l.accountCode || "",
+                accountName: l.account?.account_name || l.accountName || "",
+                description: l.description || "",
+                debit: Number(l.debitAmount ?? l.debit ?? 0),
+                credit: Number(l.creditAmount ?? l.credit ?? 0),
+              })),
+            };
+          });
           setEntries(mapped);
         }
       })
@@ -185,11 +200,31 @@ export default function GeneralJournalPage() {
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-2 px-3.5 py-2 bg-gray-100 hover:bg-gray-200 dark:bg-gray-700 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 rounded-lg text-xs font-medium transition-colors"
+            onClick={() => {
+              const flatRows: any[] = [];
+              filtered.forEach((e) => {
+                (e.lines || []).forEach((l) => {
+                  flatRows.push({
+                    date: e.entryDate,
+                    refNumber: e.entryNumber || e.referenceCode || "",
+                    description: l.description || e.description || "",
+                    accountCode: l.accountCode || "",
+                    accountName: l.accountName || "",
+                    debit: Number(l.debit || 0),
+                    credit: Number(l.credit || 0),
+                  });
+                });
+              });
+              generateGeneralJournalPdf({
+                periodLabel: "Semua Ayat Jurnal Terfilter",
+                entries: flatRows,
+              });
+            }}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium transition cursor-pointer"
+            title="Download Jurnal Umum Resmi PDF"
           >
             <Printer className="w-4 h-4" />
-            <span>Cetak Jurnal</span>
+            <span>Cetak Jurnal (PDF)</span>
           </button>
         </div>
       </div>
