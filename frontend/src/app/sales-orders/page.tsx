@@ -109,6 +109,7 @@ export default function SalesOrdersPage() {
   const [availableProducts, setAvailableProducts] = useState<AvailableStockProduct[]>([]);
   const [customerList, setCustomerList] = useState<CustomerOption[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<number>(3);
+  const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [isLoadingStock, setIsLoadingStock] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -142,7 +143,31 @@ export default function SalesOrdersPage() {
     ],
   });
 
-  const getPriceForCustomerCategory = (categoryName: string, sku: string): number => {
+  const normalizeCategoryName = (rawCat: string): SalesOrderData["category"] => {
+    if (rawCat.includes("Modern")) return "Modern Trade";
+    if (rawCat.includes("Horeka")) return "Horeka";
+    if (rawCat.includes("Agen") || rawCat.includes("Grosir")) return "Agen / Grosir";
+    return "General Trade";
+  };
+
+  const getPriceForCustomerCategory = (
+    categoryName: string,
+    sku: string,
+    productId?: number,
+    uomId?: number,
+    conversionRatio?: number,
+    customMap?: Record<string, number>
+  ): number => {
+    const map = customMap || priceMap;
+    if (productId && uomId && map[`uom:${productId}:${uomId}:${categoryName}`] !== undefined) {
+      return map[`uom:${productId}:${uomId}:${categoryName}`];
+    }
+    if (map[`sku_uom:${sku}:DUS:${categoryName}`] !== undefined) {
+      return map[`sku_uom:${sku}:DUS:${categoryName}`];
+    }
+    if (map[`sku_uom:${sku}:PCS:${categoryName}`] !== undefined && conversionRatio) {
+      return map[`sku_uom:${sku}:PCS:${categoryName}`] * conversionRatio;
+    }
     if (sku === "KRD-DBC-40") {
       return categoryName === "Agen / Grosir" || categoryName === "Horeka" ? 130000 : 150000;
     }
@@ -155,6 +180,31 @@ export default function SalesOrdersPage() {
   const fetchDependencies = async () => {
     setIsLoadingStock(true);
     try {
+      // 0. Ambil matriks harga resmi dari database (product_customer_prices)
+      const nextPriceMap: Record<string, number> = {};
+      try {
+        const pricesData = await api.prices.getAll();
+        if (Array.isArray(pricesData)) {
+          for (const p of pricesData) {
+            const priceVal = Number(p.price || 0);
+            const catName = normalizeCategoryName(p.category?.category_name || "");
+            const pId = p.product_id || p.product?.id;
+            const uId = p.product_uom_id || p.product_uom?.id;
+            const sku = p.product?.sku;
+            const uomName = (p.product_uom?.uom_name || "").toUpperCase();
+            if (priceVal > 0 && pId && uId) {
+              nextPriceMap[`uom:${pId}:${uId}:${catName}`] = priceVal;
+            }
+            if (priceVal > 0 && sku && uomName) {
+              nextPriceMap[`sku_uom:${sku}:${uomName}:${catName}`] = priceVal;
+            }
+          }
+          setPriceMap(nextPriceMap);
+        }
+      } catch (e) {
+        console.warn("api.prices.getAll failed:", e);
+      }
+
       // 1. Ambil daftar pelanggan resmi dari database
       let mappedCusts: CustomerOption[] = [];
       try {
@@ -211,10 +261,12 @@ export default function SalesOrdersPage() {
         } catch {}
       }
 
+      let resolvedCategory: SalesOrderData["category"] = formData.category;
       if (mappedCusts.length > 0) {
         setCustomerList(mappedCusts);
         const currentSelected = mappedCusts.find((c) => c.id === selectedCustomerId);
         const defaultCust = currentSelected || mappedCusts[0];
+        resolvedCategory = defaultCust.categoryName;
         setSelectedCustomerId(defaultCust.id);
         setFormData((prev) => ({
           ...prev,
@@ -283,6 +335,15 @@ export default function SalesOrdersPage() {
         // Pre-fill initial form item dengan produk berstok aktual
         if (availList.length > 0) {
           const first = availList[0];
+          const initQty = Math.min(5, first.availableDus > 0 ? first.availableDus : 1);
+          const initPrice = getPriceForCustomerCategory(
+            resolvedCategory,
+            first.sku,
+            first.productId,
+            first.dusUomId,
+            first.conversionRatio,
+            nextPriceMap
+          );
           setFormData((prev) => ({
             ...prev,
             items: [
@@ -290,14 +351,14 @@ export default function SalesOrdersPage() {
                 sku: first.sku,
                 name: first.name,
                 uom: `DUS (${first.conversionRatio} Pcs)`,
-                orderedQty: Math.min(5, first.availableDus > 0 ? first.availableDus : 1),
-                unitPrice: getPriceForCustomerCategory(prev.category, first.sku),
+                orderedQty: initQty,
+                unitPrice: initPrice,
                 discountType: "PERCENT",
                 discountPerPcs: 0,
                 conversionRatio: first.conversionRatio,
                 discountPct: 0,
                 discountAmount: 0,
-                subtotal: Math.min(5, first.availableDus > 0 ? first.availableDus : 1) * getPriceForCustomerCategory(prev.category, first.sku),
+                subtotal: initQty * initPrice,
                 productId: first.productId,
                 productUomId: first.dusUomId,
                 availableDus: first.availableDus,
@@ -509,7 +570,13 @@ export default function SalesOrdersPage() {
     }
     const alreadyChosen = formData.items.map((it) => it.sku);
     const candidate = availableProducts.find((p) => !alreadyChosen.includes(p.sku)) || availableProducts[0];
-    const unitPrice = getPriceForCustomerCategory(formData.category, candidate.sku);
+    const unitPrice = getPriceForCustomerCategory(
+      formData.category,
+      candidate.sku,
+      candidate.productId,
+      candidate.dusUomId,
+      candidate.conversionRatio
+    );
 
     setFormData((prev) => ({
       ...prev,
@@ -992,7 +1059,13 @@ export default function SalesOrdersPage() {
                       if (chosen) {
                         const newCat = chosen.categoryName;
                         const updatedItems = formData.items.map((it) => {
-                          const newPrice = getPriceForCustomerCategory(newCat, it.sku);
+                          const newPrice = getPriceForCustomerCategory(
+                            newCat,
+                            it.sku,
+                            it.productId,
+                            it.productUomId,
+                            it.conversionRatio
+                          );
                           const factor = it.conversionRatio || 60;
                           const discAmt =
                             it.discountType === "PER_PCS"
@@ -1028,7 +1101,13 @@ export default function SalesOrdersPage() {
                     onChange={(e) => {
                       const newCat = e.target.value as SalesOrderData["category"];
                       const updatedItems = formData.items.map((it) => {
-                        const newPrice = getPriceForCustomerCategory(newCat, it.sku);
+                        const newPrice = getPriceForCustomerCategory(
+                          newCat,
+                          it.sku,
+                          it.productId,
+                          it.productUomId,
+                          it.conversionRatio
+                        );
                         const factor = it.conversionRatio || 60;
                         const discAmt =
                           it.discountType === "PER_PCS"
@@ -1131,7 +1210,13 @@ export default function SalesOrdersPage() {
                                 const avail = availableProducts.find((p) => p.sku === selectedSku);
                                 if (avail) {
                                   const newItems = [...formData.items];
-                                  const newPrice = getPriceForCustomerCategory(formData.category, avail.sku);
+                                  const newPrice = getPriceForCustomerCategory(
+                                    formData.category,
+                                    avail.sku,
+                                    avail.productId,
+                                    avail.dusUomId,
+                                    avail.conversionRatio
+                                  );
                                   const curFactor = avail.conversionRatio || 60;
                                   const discAmt =
                                     newItems[idx].discountType === "PER_PCS"

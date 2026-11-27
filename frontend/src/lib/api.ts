@@ -576,5 +576,17 @@ export const api = {
       return res.data?.data || res.data;
     },
   },
+
+  // 8. PRICING MATRIX
+  prices: {
+    getAll: async (params?: { product_id?: number; category_id?: number }) => {
+      try {
+        const res = await apiClient.get("/prices", { params });
+        return res.data?.data || res.data || [];
+      } catch (e) {
+        return [];
+      }
+    },
+  },
 };
 
