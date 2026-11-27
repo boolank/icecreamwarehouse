@@ -587,6 +587,15 @@ export const api = {
         return [];
       }
     },
+    setPrice: async (data: {
+      product_id: number;
+      product_uom_id: number;
+      category_id: number;
+      price: number;
+    }) => {
+      const res = await apiClient.post("/prices", data);
+      return res.data?.data || res.data;
+    },
   },
 };
 

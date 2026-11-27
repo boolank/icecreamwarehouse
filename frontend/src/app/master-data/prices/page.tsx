@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Tag,
   Plus,
@@ -22,10 +22,14 @@ import {
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
 import Pagination from "@/components/ui/pagination";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import { api } from "@/lib/api";
 import { MASTER_PRODUCTS } from "@/lib/products-data";
 
 interface PriceRow {
   id: string;
+  productId?: number;
+  productUomId?: number;
   sku: string;
   name: string;
   uom: string;
@@ -430,6 +434,7 @@ const INITIAL_AUDIT_LOGS: PriceAuditLog[] = [
 
 export default function PriceMatrixPage() {
   const [prices, setPrices] = useState<PriceRow[]>(INITIAL_PRICES);
+  const [dbProducts, setDbProducts] = useState<any[]>([]);
   const [auditLogs, setAuditLogs] = useState<PriceAuditLog[]>(INITIAL_AUDIT_LOGS);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedUom, setSelectedUom] = useState("Semua");
@@ -443,15 +448,138 @@ export default function PriceMatrixPage() {
   const [activeItem, setActiveItem] = useState<PriceRow | null>(null);
   const [selectedMasterSku, setSelectedMasterSku] = useState("");
 
+  useEffect(() => {
+    const loadData = async () => {
+      try {
+        const [prodRes, priceRes] = await Promise.all([
+          api.products.getAll(),
+          api.prices.getAll(),
+        ]);
+
+        const prodList = Array.isArray(prodRes) && prodRes.length > 0 ? prodRes : [];
+        setDbProducts(prodList);
+
+        if (Array.isArray(priceRes) && priceRes.length > 0) {
+          const grouped = new Map<string, PriceRow>();
+          for (const item of priceRes) {
+            const pId = item.product_id || item.product?.id;
+            const uId = item.product_uom_id || item.product_uom?.id;
+            const sku = item.product?.sku || "";
+            const name = item.product?.name || "";
+            const uomName = (item.product_uom?.uom_name || "DUS").toUpperCase();
+            const ratio = Number(item.product_uom?.conversion_factor || 1);
+            if (!sku || !pId || !uId) continue;
+
+            // Tampilkan UOM utama (DUS atau PCS jika bukan DUS)
+            const key = `${pId}-${uId}`;
+            const uomLabel = uomName === "DUS" || ratio > 1 ? `${uomName} (${ratio} Pcs)` : "PCS (Base Unit)";
+
+            const localMeta = MASTER_PRODUCTS.find((mp) => mp.sku === sku);
+            const fallbackRow = INITIAL_PRICES.find((ip) => ip.sku === sku);
+            const estimatedHpp = localMeta ? localMeta.hppPcs * ratio : (fallbackRow?.baseHpp || 0);
+
+            if (!grouped.has(key)) {
+              grouped.set(key, {
+                id: `db-${key}`,
+                productId: pId,
+                productUomId: uId,
+                sku,
+                name,
+                uom: uomLabel,
+                baseHpp: estimatedHpp,
+                mtPrice: 0,
+                gtPrice: 0,
+                hkPrice: 0,
+                agPrice: 0,
+                effectiveDate: item.effective_date
+                  ? String(item.effective_date).split("T")[0]
+                  : "2026-10-01",
+                isActive: item.is_active !== false,
+              });
+            }
+
+            const row = grouped.get(key)!;
+            const catCode = (item.category?.category_code || "").toUpperCase();
+            const catId = Number(item.category_id || item.category?.id || 0);
+            const priceVal = Number(item.price || 0);
+
+            if (catCode === "MT" || catId === 1) row.mtPrice = priceVal;
+            else if (catCode === "GT" || catId === 2) row.gtPrice = priceVal;
+            else if (catCode === "HOREKA" || catId === 3) row.hkPrice = priceVal;
+            else if (catCode === "AGEN" || catId === 4) row.agPrice = priceVal;
+          }
+
+          // Prioritaskan baris DUS dulu (atau semua UOM yang lengkap) agar tabel tetap rapi
+          const rows = Array.from(grouped.values()).filter(
+            (r) => !r.uom.startsWith("PCS") || (r.agPrice > 0 || r.gtPrice > 0)
+          );
+          // Gabungkan hanya DUS untuk tampilan utama jika DUS tersedia untuk SKU tersebut
+          const skusWithDus = new Set(rows.filter((r) => !r.uom.startsWith("PCS")).map((r) => r.sku));
+          const finalRows = rows.filter((r) => !r.uom.startsWith("PCS") || !skusWithDus.has(r.sku));
+          if (finalRows.length > 0) {
+            setPrices(finalRows);
+          }
+        }
+      } catch (err) {
+        console.warn("Gagal memuat matriks harga dari database:", err);
+      }
+    };
+    loadData();
+  }, []);
+
+  const selectableProducts = React.useMemo(() => {
+    const map = new Map<string, {
+      productId?: number;
+      dusUomId?: number;
+      sku: string;
+      name: string;
+      ratio: number;
+      hppPcs: number;
+      unitPricePcs: number;
+      grosirPricePcs: number;
+    }>();
+
+    for (const mp of MASTER_PRODUCTS) {
+      const dus = mp.uoms.find((u) => u.uomName === "DUS");
+      map.set(mp.sku, {
+        sku: mp.sku,
+        name: mp.name,
+        ratio: dus ? dus.conversionRatio : 1,
+        hppPcs: mp.hppPcs,
+        unitPricePcs: mp.unitPricePcs,
+        grosirPricePcs: mp.grosirPricePcs,
+      });
+    }
+
+    for (const dp of dbProducts) {
+      if (!dp.sku) continue;
+      const uoms = dp.uoms || [];
+      const dus = uoms.find((u: any) => (u.uom_name || u.uomName) === "DUS") || uoms[0];
+      const ratio = Number(dus?.conversion_factor || dus?.conversionRatio || 60);
+      const prev = map.get(dp.sku);
+      map.set(dp.sku, {
+        productId: dp.id,
+        dusUomId: dus?.id,
+        sku: dp.sku,
+        name: dp.name || prev?.name || dp.sku,
+        ratio,
+        hppPcs: prev?.hppPcs || 1100,
+        unitPricePcs: prev?.unitPricePcs || 2000,
+        grosirPricePcs: prev?.grosirPricePcs || 1600,
+      });
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [dbProducts]);
+
   const handleSelectMasterProduct = (sku: string) => {
     setSelectedMasterSku(sku);
     if (!sku) return;
 
-    const prod = MASTER_PRODUCTS.find((p) => p.sku === sku);
+    const prod = selectableProducts.find((p) => p.sku === sku);
     if (!prod) return;
 
-    const dusUom = prod.uoms.find((u) => u.uomName === "DUS");
-    const ratio = dusUom ? dusUom.conversionRatio : 1;
+    const ratio = prod.ratio || 1;
     const uomStr = ratio > 1 ? `DUS (${ratio} Pcs)` : "PCS (Base Unit)";
 
     const baseHpp = prod.hppPcs * ratio;
@@ -462,6 +590,8 @@ export default function PriceMatrixPage() {
 
     setPriceForm((prev) => ({
       ...prev,
+      productId: prod.productId,
+      productUomId: prod.dusUomId,
       sku: prod.sku,
       name: prod.name,
       uom: uomStr,
@@ -475,6 +605,8 @@ export default function PriceMatrixPage() {
 
   // Form state
   const [priceForm, setPriceForm] = useState({
+    productId: undefined as number | undefined,
+    productUomId: undefined as number | undefined,
     sku: "",
     name: "",
     uom: "DUS (60 Pcs)",
@@ -518,6 +650,8 @@ export default function PriceMatrixPage() {
   const openAddModal = () => {
     setSelectedMasterSku("");
     setPriceForm({
+      productId: undefined,
+      productUomId: undefined,
       sku: "",
       name: "",
       uom: "DUS (60 Pcs)",
@@ -536,6 +670,8 @@ export default function PriceMatrixPage() {
   const openEditModal = (item: PriceRow) => {
     setActiveItem(item);
     setPriceForm({
+      productId: item.productId,
+      productUomId: item.productUomId,
       sku: item.sku,
       name: item.name,
       uom: item.uom,
@@ -586,11 +722,40 @@ export default function PriceMatrixPage() {
     showToast(`Matriks harga ${item.sku} (${item.uom}) diubah ke ${nextStatus ? "AKTIF" : "NON-AKTIF"}.`);
   };
 
+  const syncPricesToBackend = async (
+    productId?: number,
+    productUomId?: number,
+    mt?: number,
+    gt?: number,
+    hk?: number,
+    ag?: number
+  ) => {
+    if (!productId || !productUomId) return;
+    try {
+      await Promise.all([
+        api.prices.setPrice({ product_id: productId, product_uom_id: productUomId, category_id: 1, price: Number(mt || 0) }),
+        api.prices.setPrice({ product_id: productId, product_uom_id: productUomId, category_id: 2, price: Number(gt || 0) }),
+        api.prices.setPrice({ product_id: productId, product_uom_id: productUomId, category_id: 3, price: Number(hk || 0) }),
+        api.prices.setPrice({ product_id: productId, product_uom_id: productUomId, category_id: 4, price: Number(ag || 0) }),
+      ]);
+    } catch (err) {
+      console.warn("Gagal menyimpan harga ke database:", err);
+    }
+  };
+
   // Save New Price
-  const handleSaveNewPrice = (e: React.FormEvent) => {
+  const handleSaveNewPrice = async (e: React.FormEvent) => {
     e.preventDefault();
+    const matchedProd = selectableProducts.find((p) => p.sku === priceForm.sku);
+    const pId = priceForm.productId || matchedProd?.productId;
+    const uId = priceForm.productUomId || matchedProd?.dusUomId;
+
+    await syncPricesToBackend(pId, uId, priceForm.mtPrice, priceForm.gtPrice, priceForm.hkPrice, priceForm.agPrice);
+
     const newPrice: PriceRow = {
-      id: `pr-${Date.now()}`,
+      id: pId && uId ? `db-${pId}-${uId}` : `pr-${Date.now()}`,
+      productId: pId,
+      productUomId: uId,
       sku: priceForm.sku,
       name: priceForm.name,
       uom: priceForm.uom,
@@ -602,7 +767,7 @@ export default function PriceMatrixPage() {
       effectiveDate: priceForm.effectiveDate,
       isActive: priceForm.isActive,
     };
-    setPrices([newPrice, ...prices]);
+    setPrices([newPrice, ...prices.filter((p) => p.sku !== newPrice.sku)]);
 
     const newAudit: PriceAuditLog = {
       id: `log-p-${Date.now()}`,
@@ -627,9 +792,14 @@ export default function PriceMatrixPage() {
   };
 
   // Save Edit Price
-  const handleUpdatePrice = (e: React.FormEvent) => {
+  const handleUpdatePrice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeItem) return;
+
+    const matchedProd = selectableProducts.find((p) => p.sku === activeItem.sku);
+    const pId = activeItem.productId || matchedProd?.productId;
+    const uId = activeItem.productUomId || matchedProd?.dusUomId;
+    await syncPricesToBackend(pId, uId, priceForm.mtPrice, priceForm.gtPrice, priceForm.hkPrice, priceForm.agPrice);
 
     const changes: { field: string; oldValue: string; newValue: string }[] = [];
 
@@ -1007,25 +1177,23 @@ export default function PriceMatrixPage() {
                     Pilih Produk dari Master Data
                   </label>
                   <span className="text-[10px] text-cyan-700 dark:text-cyan-300 font-semibold bg-cyan-100 dark:bg-cyan-900/60 px-2 py-0.5 rounded-full">
-                    {MASTER_PRODUCTS.length} Produk Tersedia
+                    {selectableProducts.length} Produk Tersedia
                   </span>
                 </div>
-                <select
+                <SearchableSelect
+                  options={selectableProducts.map((prod) => ({
+                    value: prod.sku,
+                    label: prod.name,
+                    sublabel: `${prod.sku} • HPP: Rp ${prod.hppPcs.toLocaleString("id-ID")}/pcs`,
+                    badge: prod.ratio > 1 ? `1 Dus = ${prod.ratio} Pcs` : "1 Tub",
+                    data: prod,
+                  }))}
                   value={selectedMasterSku}
-                  onChange={(e) => handleSelectMasterProduct(e.target.value)}
-                  className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-cyan-300 dark:border-cyan-700 rounded-xl text-xs font-medium text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500 shadow-sm cursor-pointer"
-                >
-                  <option value="">-- Klik untuk Pilih Produk dari Master Data --</option>
-                  {MASTER_PRODUCTS.map((prod) => {
-                    const dus = prod.uoms.find((u) => u.uomName === "DUS");
-                    const r = dus ? dus.conversionRatio : 1;
-                    return (
-                      <option key={prod.id} value={prod.sku}>
-                        {prod.sku} &bull; {prod.name} ({r > 1 ? `1 Dus = ${r} Pcs` : "1 Tub"}) &bull; HPP: Rp {prod.hppPcs.toLocaleString("id-ID")}/pcs
-                      </option>
-                    );
-                  })}
-                </select>
+                  onChange={(val) => handleSelectMasterProduct(String(val || ""))}
+                  placeholder="-- Cari & Pilih Produk dari Master Data --"
+                  searchPlaceholder="Ketik nama es krim atau kode SKU..."
+                  className="w-full text-xs"
+                />
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-1">
                   💡 Memilih produk di atas akan otomatis mengisi Kode SKU, Nama Produk, UOM, dan rekomendasi harga (HPP, Eceran, Grosir).
                 </p>
