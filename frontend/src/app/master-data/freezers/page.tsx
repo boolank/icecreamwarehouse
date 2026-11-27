@@ -29,6 +29,8 @@ import { api } from "@/lib/api";
 
 interface RackItem {
   id: string;
+  dbId?: number;
+  dbCode?: string;
   code: string;
   capacityDus: number;
   occupiedDus: number;
@@ -71,16 +73,16 @@ const DEMO_OCCUPIED_ZONES: FreezerZone[] = [
   {
     id: "z1",
     code: "FRZ-A",
-    name: "Cold Storage Utama A",
+    name: "Reefer Container 20 Feet (FRZ-A)",
     currentTemp: -21.4,
     minTemp: -25,
     maxTemp: -18,
     isQuarantine: false,
     isActive: true,
     racks: [
-      { id: "r1", code: "FRZ-A/RAK-01", capacityDus: 100, occupiedDus: 78, temperature: -21.4, isQuarantine: false, status: "NORMAL", isActive: true },
-      { id: "r2", code: "FRZ-A/RAK-02", capacityDus: 100, occupiedDus: 92, temperature: -21.2, isQuarantine: false, status: "NORMAL", isActive: true },
-      { id: "r3", code: "FRZ-A/RAK-03", capacityDus: 120, occupiedDus: 45, temperature: -21.5, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r1", dbId: 1, dbCode: "FRZ-A1", code: "FRZ-A/RAK-01", capacityDus: 400, occupiedDus: 78, temperature: -21.4, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r2", dbId: 2, dbCode: "FRZ-A2", code: "FRZ-A/RAK-02", capacityDus: 400, occupiedDus: 92, temperature: -21.2, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r3", dbId: 45, dbCode: "FRZ-A3", code: "FRZ-A/RAK-03", capacityDus: 400, occupiedDus: 45, temperature: -21.5, isQuarantine: false, status: "NORMAL", isActive: true },
     ],
   },
   {
@@ -132,16 +134,16 @@ const INITIAL_ZONES: FreezerZone[] = [
   {
     id: "z1",
     code: "FRZ-A",
-    name: "Cold Storage Utama A",
+    name: "Reefer Container 20 Feet (FRZ-A)",
     currentTemp: -21.4,
     minTemp: -25,
     maxTemp: -18,
     isQuarantine: false,
     isActive: true,
     racks: [
-      { id: "r1", code: "FRZ-A/RAK-01", capacityDus: 100, occupiedDus: 0, temperature: -21.4, isQuarantine: false, status: "NORMAL", isActive: true },
-      { id: "r2", code: "FRZ-A/RAK-02", capacityDus: 100, occupiedDus: 0, temperature: -21.2, isQuarantine: false, status: "NORMAL", isActive: true },
-      { id: "r3", code: "FRZ-A/RAK-03", capacityDus: 120, occupiedDus: 0, temperature: -21.5, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r1", dbId: 1, dbCode: "FRZ-A1", code: "FRZ-A/RAK-01", capacityDus: 400, occupiedDus: 0, temperature: -21.4, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r2", dbId: 2, dbCode: "FRZ-A2", code: "FRZ-A/RAK-02", capacityDus: 400, occupiedDus: 0, temperature: -21.2, isQuarantine: false, status: "NORMAL", isActive: true },
+      { id: "r3", dbId: 45, dbCode: "FRZ-A3", code: "FRZ-A/RAK-03", capacityDus: 400, occupiedDus: 0, temperature: -21.5, isQuarantine: false, status: "NORMAL", isActive: true },
     ],
   },
   {
@@ -255,13 +257,44 @@ export default function MasterFreezersPage() {
   const fetchLiveOccupancy = async () => {
     setLoading(true);
     try {
-      const stocks = await api.inventory.getStocks();
-      if (Array.isArray(stocks) && stocks.length > 0) {
-        const rackMap: { [code: string]: number } = {};
-        const contentMap: { [code: string]: RackProductItem[] } = {};
-        let totalDusCount = 0;
-        let totalPcsCount = 0;
+      const [stocks, dbLocations] = await Promise.all([
+        api.inventory.getStocks(),
+        api.freezers.getAll(),
+      ]);
 
+      const dbLocByCode = new Map<string, any>();
+      if (Array.isArray(dbLocations)) {
+        for (const loc of dbLocations) {
+          if (loc.location_code) {
+            dbLocByCode.set(loc.location_code, loc);
+          }
+        }
+      }
+
+      const mapDbCodeToUiRack = (locCode: string): string => {
+        if (locCode === "FRZ-A1" || locCode === "1") return "FRZ-A/RAK-01";
+        if (locCode === "FRZ-A2" || locCode === "2") return "FRZ-A/RAK-02";
+        if (locCode === "FRZ-A3" || locCode === "45" || locCode === "7") return "FRZ-A/RAK-03";
+        if (locCode === "FRZ-B1" || locCode === "3") return "FRZ-B/RAK-01";
+        if (locCode === "FRZ-B2" || locCode === "4") return "FRZ-B/RAK-02";
+        if (locCode === "FRZ-B3" || locCode === "48" || locCode === "8") return "FRZ-B/RAK-03";
+        if (locCode === "FRZ-C1" || locCode === "5") return "FRZ-C/RAK-01";
+        if (locCode === "FRZ-C2" || locCode === "50" || locCode === "9") return "FRZ-C/RAK-02";
+        if (locCode === "KRN-01" || locCode === "6") return "KAR/RAK-01";
+        return locCode;
+      };
+
+      const dbLocByUiCode = new Map<string, any>();
+      dbLocByCode.forEach((loc, code) => {
+        dbLocByUiCode.set(mapDbCodeToUiRack(code), loc);
+      });
+
+      const rackMap: { [code: string]: number } = {};
+      const contentMap: { [code: string]: RackProductItem[] } = {};
+      let totalDusCount = 0;
+      let totalPcsCount = 0;
+
+      if (Array.isArray(stocks) && stocks.length > 0) {
         for (const s of stocks) {
           const locCode = s.freezerLocation?.location_code || "";
           const pcs = Number(s.quantityInBaseUom || 0);
@@ -272,16 +305,7 @@ export default function MasterFreezersPage() {
           const dus = Math.round(pcs / factor);
           totalDusCount += dus;
 
-          let targetRack = "";
-          if (locCode === "FRZ-A1" || locCode === "1") targetRack = "FRZ-A/RAK-01";
-          else if (locCode === "FRZ-A2" || locCode === "2") targetRack = "FRZ-A/RAK-02";
-          else if (locCode === "FRZ-A3" || locCode === "45" || locCode === "7") targetRack = "FRZ-A/RAK-03";
-          else if (locCode === "FRZ-B1" || locCode === "3") targetRack = "FRZ-B/RAK-01";
-          else if (locCode === "FRZ-B2" || locCode === "4") targetRack = "FRZ-B/RAK-02";
-          else if (locCode === "FRZ-B3" || locCode === "48" || locCode === "8") targetRack = "FRZ-B/RAK-03";
-          else if (locCode === "FRZ-C1" || locCode === "5") targetRack = "FRZ-C/RAK-01";
-          else if (locCode === "FRZ-C2" || locCode === "50" || locCode === "9") targetRack = "FRZ-C/RAK-02";
-          else if (locCode === "KRN-01" || locCode === "6") targetRack = "KAR/RAK-01";
+          const targetRack = mapDbCodeToUiRack(locCode);
 
           if (targetRack) {
             rackMap[targetRack] = (rackMap[targetRack] || 0) + dus;
@@ -297,35 +321,33 @@ export default function MasterFreezersPage() {
             });
           }
         }
-
-        setRackContentsMap(contentMap);
-        setTotalOccupiedDusAll(totalDusCount);
-        setTotalPcsAll(totalPcsCount);
-
-        setZones((prev) =>
-          prev.map((zone) => ({
-            ...zone,
-            racks: zone.racks.map((rack) => {
-              const liveOccupied = rackMap[rack.code];
-              if (liveOccupied !== undefined) {
-                return {
-                  ...rack,
-                  occupiedDus: liveOccupied,
-                  status: liveOccupied >= rack.capacityDus ? "WARNING" : "NORMAL",
-                };
-              }
-              return {
-                ...rack,
-                occupiedDus: 0,
-              };
-            }),
-          }))
-        );
-      } else {
-        setZones(INITIAL_ZONES);
-        setTotalOccupiedDusAll(0);
-        setTotalPcsAll(0);
       }
+
+      setRackContentsMap(contentMap);
+      setTotalOccupiedDusAll(totalDusCount);
+      setTotalPcsAll(totalPcsCount);
+
+      setZones((prev) =>
+        prev.map((zone) => ({
+          ...zone,
+          racks: zone.racks.map((rack) => {
+            const dbLoc = dbLocByUiCode.get(rack.code);
+            const liveCapDus = dbLoc?.capacity_pcs
+              ? Math.max(1, Math.round(Number(dbLoc.capacity_pcs) / 60))
+              : rack.capacityDus;
+            const liveOccupied = rackMap[rack.code] || 0;
+            return {
+              ...rack,
+              dbId: dbLoc?.id || rack.dbId,
+              dbCode: dbLoc?.location_code || rack.dbCode,
+              capacityDus: liveCapDus,
+              isActive: dbLoc !== undefined ? dbLoc.is_active !== false : rack.isActive,
+              occupiedDus: liveOccupied,
+              status: liveOccupied >= liveCapDus ? "WARNING" : "NORMAL",
+            };
+          }),
+        }))
+      );
     } catch (err) {
       console.warn("Error fetching live freezer occupancy:", err);
     } finally {
@@ -553,13 +575,30 @@ export default function MasterFreezersPage() {
   };
 
   // Save New Rack
-  const handleSaveRack = (e: React.FormEvent) => {
+  const handleSaveRack = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeZone) return;
 
+    const rackCode = newRackData.code.trim().toUpperCase();
+    let createdDbId: number | undefined;
+    try {
+      const res = await api.freezers.create({
+        location_code: rackCode,
+        location_name: `${activeZone.name} - ${rackCode}`,
+        min_temp: activeZone.minTemp,
+        max_temp: activeZone.maxTemp,
+        capacity_pcs: Number(newRackData.capacityDus) * 60,
+      });
+      if (res?.id) createdDbId = res.id;
+    } catch (err) {
+      console.warn("Gagal menyimpan rak baru ke DB:", err);
+    }
+
     const newRack: RackItem = {
       id: `r-${Date.now()}`,
-      code: newRackData.code.trim().toUpperCase(),
+      dbId: createdDbId,
+      dbCode: rackCode,
+      code: rackCode,
       capacityDus: Number(newRackData.capacityDus),
       occupiedDus: 0,
       temperature: Number(newRackData.temperature),
@@ -617,9 +656,20 @@ export default function MasterFreezersPage() {
   };
 
   // Save Edit Rack
-  const handleUpdateRack = (e: React.FormEvent) => {
+  const handleUpdateRack = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeZone || !activeRack) return;
+
+    if (activeRack.dbId) {
+      try {
+        await api.freezers.update(activeRack.dbId, {
+          capacity_pcs: Number(editRackData.capacityDus) * 60,
+          is_active: editRackData.isActive,
+        });
+      } catch (err) {
+        console.warn("Gagal memperbarui rak di DB:", err);
+      }
+    }
 
     const diffs: { field: string; oldValue: string; newValue: string }[] = [];
     if (activeRack.code !== editRackData.code) {
@@ -686,8 +736,15 @@ export default function MasterFreezersPage() {
   };
 
   // Toggle Rack Status
-  const handleToggleRackStatus = (zone: FreezerZone, rack: RackItem) => {
+  const handleToggleRackStatus = async (zone: FreezerZone, rack: RackItem) => {
     const nextStatus = !rack.isActive;
+    if (rack.dbId) {
+      try {
+        await api.freezers.toggleStatus(rack.dbId);
+      } catch (err) {
+        console.warn("Gagal mengubah status rak di DB:", err);
+      }
+    }
     const updatedZones = zones.map((z) => {
       if (z.id === zone.id) {
         return {

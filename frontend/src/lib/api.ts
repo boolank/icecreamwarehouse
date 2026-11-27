@@ -143,13 +143,41 @@ export const api = {
   freezers: {
     getAll: async () => {
       try {
-        const res = await apiClient.get("/freezers");
+        const res = await apiClient.get("/freezer-locations");
         const data = res.data?.data || res.data;
         if (Array.isArray(data) && data.length > 0) return data;
       } catch (e) {
         console.warn("api.freezers.getAll fallback:", e);
       }
       return [];
+    },
+    create: async (data: {
+      location_code: string;
+      location_name: string;
+      min_temp?: number;
+      max_temp?: number;
+      capacity_pcs?: number;
+    }) => {
+      const res = await apiClient.post("/freezer-locations", data);
+      return res.data?.data || res.data;
+    },
+    update: async (
+      id: number,
+      data: Partial<{
+        location_code: string;
+        location_name: string;
+        min_temp: number;
+        max_temp: number;
+        capacity_pcs: number;
+        is_active: boolean;
+      }>
+    ) => {
+      const res = await apiClient.put(`/freezer-locations/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    toggleStatus: async (id: number) => {
+      const res = await apiClient.patch(`/freezer-locations/${id}/status`);
+      return res.data?.data || res.data;
     },
     getSummary: async () => {
       try {
