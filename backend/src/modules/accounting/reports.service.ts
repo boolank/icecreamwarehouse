@@ -145,10 +145,16 @@ export class AccountingReportsService {
    * Laporan Neraca Saldo (Trial Balance)
    */
   async getTrialBalance() {
-    // Auto-sync: Pastikan seluruh SO yang berstatus CONFIRMED atau PAID tersinkronkan ke jurnal
+    // Auto-sync: Pastikan seluruh SO yang berstatus CONFIRMED, PACKED, SHIPPED, DELIVERED, atau PAID tersinkronkan ke jurnal
     try {
       const sos = await this.dataSource.getRepository(SalesOrder).find({
-        where: [{ status: "PAID" }, { status: "CONFIRMED" }],
+        where: [
+          { status: "PAID" },
+          { status: "CONFIRMED" },
+          { status: "PACKED" },
+          { status: "SHIPPED" },
+          { status: "DELIVERED" },
+        ],
         relations: ["customer", "customer.category"],
       });
 
@@ -235,6 +241,63 @@ export class AccountingReportsService {
                   description: `Pelunasan Piutang Usaha SO ${so.soNumber}`,
                   debitAmount: 0,
                   creditAmount: total,
+                }),
+              ]);
+            }
+          }
+        }
+
+        // 3. Cek atau sinkronkan jurnal HPP FEFO jika SO sudah memiliki Picking List berstatus DONE
+        const existingCogs = await this.journalRepo
+          .createQueryBuilder("j")
+          .where("j.reference_code = :soNum", { soNum: so.soNumber })
+          .andWhere("j.description LIKE :desc", { desc: "%HPP FEFO%" })
+          .getOne();
+
+        if (!existingCogs) {
+          const hppRows = await this.dataSource.query(
+            `SELECT COALESCE(SUM(pli.qty_picked_base * pb.cost_price_per_base_uom), 0) AS total_hpp,
+                    MAX(pl.completed_at) AS completed_at
+             FROM picking_lists pl
+             JOIN picking_list_items pli ON pli.pl_id = pl.id
+             JOIN product_batches pb ON pb.id = pli.batch_id
+             WHERE pl.so_id = $1 AND pl.status = 'DONE'`,
+            [so.id]
+          );
+          const totalHpp = Number(hppRows?.[0]?.total_hpp || 0);
+          if (totalHpp > 0) {
+            const accCogs = await this.coaRepo.findOne({ where: { account_code: "5-10100" } });
+            const accInv = await this.coaRepo.findOne({ where: { account_code: "1-10400" } });
+            if (accCogs && accInv) {
+              const entryNumber = `JV-${new Date().toISOString().slice(0, 7).replace("-", "")}-${Math.floor(1000 + Math.random() * 9000)}`;
+              const completedDate = hppRows?.[0]?.completed_at
+                ? new Date(hppRows[0].completed_at).toISOString().split("T")[0]
+                : (so.orderDate ? new Date(so.orderDate).toISOString().split("T")[0] : new Date().toISOString().split("T")[0]);
+              const jv = this.journalRepo.create({
+                entryNumber,
+                transactionDate: completedDate,
+                referenceType: "OUTBOUND",
+                referenceCode: so.soNumber,
+                description: `Pengakuan HPP FEFO Pengeluaran Stok SO ${so.soNumber}`,
+                totalDebit: totalHpp,
+                totalCredit: totalHpp,
+                isPosted: true,
+              });
+              const savedJv = await this.journalRepo.save(jv);
+              await this.lineRepo.save([
+                this.lineRepo.create({
+                  journalId: savedJv.id,
+                  accountId: accCogs.id,
+                  description: `Beban Pokok Penjualan (HPP) FEFO SO ${so.soNumber}`,
+                  debitAmount: totalHpp,
+                  creditAmount: 0,
+                }),
+                this.lineRepo.create({
+                  journalId: savedJv.id,
+                  accountId: accInv.id,
+                  description: `Pengurangan Persediaan Es Krim Gudang SO ${so.soNumber}`,
+                  debitAmount: 0,
+                  creditAmount: totalHpp,
                 }),
               ]);
             }

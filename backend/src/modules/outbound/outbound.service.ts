@@ -142,7 +142,8 @@ export class OutboundService {
     }
 
     const soNumber = await this.generateSoNumber();
-    let subtotal = 0;
+    let grossSubtotal = 0;
+    let totalDiscount = 0;
     const soItems: SalesOrderItem[] = [];
 
     for (const item of dto.items) {
@@ -182,8 +183,10 @@ export class OutboundService {
         }
       }
 
-      const lineTotal = item.orderedQty * unitPrice * (1 - discountPct / 100);
-      subtotal += lineTotal;
+      const lineGross = item.orderedQty * unitPrice;
+      const lineDisc = lineGross * (discountPct / 100);
+      grossSubtotal += lineGross;
+      totalDiscount += lineDisc;
 
       const soItem = this.soItemRepo.create({
         productId: item.productId,
@@ -199,7 +202,7 @@ export class OutboundService {
       soItems.push(soItem);
     }
 
-    const totalAmount = subtotal; // Tanpa PPN tambahan atau PPN include
+    const totalAmount = grossSubtotal - totalDiscount; // Tanpa PPN tambahan atau PPN include
 
     const so = this.soRepo.create({
       soNumber,
@@ -208,8 +211,8 @@ export class OutboundService {
       requestedDate: dto.requestedDate,
       paymentType: dto.paymentType || "CREDIT",
       status: "DRAFT",
-      subtotal,
-      discountAmount: 0,
+      subtotal: grossSubtotal,
+      discountAmount: totalDiscount,
       totalAmount,
       notes: dto.notes,
       createdBy: userId,
