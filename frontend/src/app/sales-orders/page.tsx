@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
@@ -177,7 +177,7 @@ export default function SalesOrdersPage() {
     return 120000;
   };
 
-  const fetchDependencies = async () => {
+  const fetchDependencies = async (preserveForm = false) => {
     setIsLoadingStock(true);
     try {
       // 0. Ambil matriks harga resmi dari database (product_customer_prices)
@@ -264,15 +264,17 @@ export default function SalesOrdersPage() {
       let resolvedCategory: SalesOrderData["category"] = formData.category;
       if (mappedCusts.length > 0) {
         setCustomerList(mappedCusts);
-        const currentSelected = mappedCusts.find((c) => c.id === selectedCustomerId);
-        const defaultCust = currentSelected || mappedCusts[0];
-        resolvedCategory = defaultCust.categoryName;
-        setSelectedCustomerId(defaultCust.id);
-        setFormData((prev) => ({
-          ...prev,
-          customerName: defaultCust.name,
-          category: defaultCust.categoryName,
-        }));
+        if (!preserveForm) {
+          const currentSelected = mappedCusts.find((c) => c.id === selectedCustomerId);
+          const defaultCust = currentSelected || mappedCusts[0];
+          resolvedCategory = defaultCust.categoryName;
+          setSelectedCustomerId(defaultCust.id);
+          setFormData((prev) => ({
+            ...prev,
+            customerName: defaultCust.name,
+            category: defaultCust.categoryName,
+          }));
+        }
       }
 
       // 2. Ambil persediaan es krim yang TERSEDIA di stok atau rak gudang
@@ -332,8 +334,8 @@ export default function SalesOrdersPage() {
 
         setAvailableProducts(availList);
 
-        // Pre-fill initial form item dengan produk berstok aktual
-        if (availList.length > 0) {
+        // Pre-fill initial form item dengan produk berstok aktual hanya saat bukan mode Edit
+        if (!preserveForm && availList.length > 0) {
           const first = availList[0];
           const initQty = Math.min(5, first.availableDus > 0 ? first.availableDus : 1);
           const initPrice = getPriceForCustomerCategory(
@@ -403,6 +405,8 @@ export default function SalesOrdersPage() {
               sku: it.product?.sku || `SKU-${it.productId}`,
               name: it.product?.name || "Es Krim Korudo",
               uom: it.productUom?.uom_name ? `${it.productUom.uom_name} (${factor} Pcs)` : "DUS",
+              productId: it.productId || it.product?.id,
+              productUomId: it.productUomId || it.productUom?.id,
               orderedQty: qty,
               unitPrice: price,
               discountType: discType,
@@ -436,7 +440,7 @@ export default function SalesOrdersPage() {
 
   const handleOpenEditSo = (so: SalesOrderData) => {
     setEditingSo(so);
-    fetchDependencies();
+    fetchDependencies(true);
 
     const matchedCust = customerList.find(
       (c) => c.name.toLowerCase() === so.customerName.toLowerCase() || String(c.id) === so.id
@@ -759,7 +763,7 @@ export default function SalesOrdersPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={fetchDependencies}
+            onClick={() => fetchDependencies()}
             disabled={isLoadingStock}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition cursor-pointer disabled:opacity-50"
             title="Sinkronkan data stok dan pesanan dari database"
