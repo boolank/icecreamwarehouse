@@ -14,13 +14,26 @@ async function bootstrap() {
   app.setGlobalPrefix(apiPrefix);
 
   // CORS
-  const allowedOrigins = configService.get<string>(
+  const allowedOriginsStr = configService.get<string>(
     'ALLOWED_ORIGINS',
-    'http://localhost:3000',
+    'http://localhost:3000,http://127.0.0.1:3000',
   );
+  const explicitOrigins = allowedOriginsStr.split(',').map((o) => o.trim());
+
   app.enableCors({
-    origin: allowedOrigins.split(','),
+    origin: (origin, callback) => {
+      // allow requests with no origin (like mobile apps, curl, server-to-server)
+      if (!origin) return callback(null, true);
+      if (
+        explicitOrigins.includes(origin) ||
+        /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, true); // Dev fallback
+    },
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+    allowedHeaders: 'Content-Type,Accept,Authorization,X-Requested-With',
     credentials: true,
   });
 

@@ -116,41 +116,48 @@ export default function StockMutationPage() {
   const fetchStockMutation = async () => {
     setIsLoading(true);
     try {
-      const stocks = await api.inventory.getStocks();
-      if (Array.isArray(stocks) && stocks.length > 0) {
-        const mapped: StockMutationRecord[] = stocks.map((s: any, idx: number) => {
-          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
-          const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
-          const endingPcs = Number(s.quantityInBaseUom || 0);
-          const endingDus = Math.round(endingPcs / factor);
-          const hpp = Number(s.batch?.costPricePerBaseUom || 1000);
-          const loc = s.freezerLocation?.location_code || "FRZ-A1";
-          const expDate = s.batch?.expiredDate ? new Date(s.batch.expiredDate).toISOString().split("T")[0] : "2027-10-25";
-
-          return {
-            id: s.id || idx + 1,
-            productCode: s.product?.sku || `SKU-${s.productId}`,
-            productName: s.product?.name || "Es Krim Korudo",
-            batchNumber: s.batch?.batchNumber || s.batch?.batch_number || `BATCH-${s.id}`,
-            expiredDate: expDate,
-            locationCode: s.freezerLocation?.location_name ? `${loc} (${s.freezerLocation.location_name})` : `${loc} / RAK-01`,
-            initialStockDus: 0,
-            initialStockPcs: 0,
-            inflowDus: endingDus,
-            inflowPcs: endingPcs,
-            inflowDesc: "Penerimaan PO-DIS10114 (Inbound QC)",
-            outflowDus: 0,
-            outflowPcs: 0,
-            outflowDesc: "-",
-            endingStockDus: endingDus,
-            endingStockPcs: endingPcs,
-            hppPerPcs: Math.round(hpp),
-            endingValuation: endingPcs * hpp,
-          };
-        });
-        setLiveRecords(mapped);
+      const res = await api.accounting.getStockMovement();
+      const items = Array.isArray(res) ? res : res?.data;
+      if (Array.isArray(items) && items.length > 0) {
+        setLiveRecords(items);
       } else {
-        setLiveRecords([]);
+        // Fallback jika laporan spesifik belum terisi
+        const stocks = await api.inventory.getStocks();
+        if (Array.isArray(stocks) && stocks.length > 0) {
+          const mapped: StockMutationRecord[] = stocks.map((s: any, idx: number) => {
+            const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
+            const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+            const endingPcs = Number(s.quantityInBaseUom || 0);
+            const endingDus = Math.round(endingPcs / factor);
+            const hpp = Number(s.batch?.costPricePerBaseUom || 1000);
+            const loc = s.freezerLocation?.location_code || "FRZ-A1";
+            const expDate = s.batch?.expiredDate ? new Date(s.batch.expiredDate).toISOString().split("T")[0] : "2027-10-25";
+
+            return {
+              id: s.id || idx + 1,
+              productCode: s.product?.sku || `SKU-${s.productId}`,
+              productName: s.product?.name || "Es Krim Korudo",
+              batchNumber: s.batch?.batchNumber || s.batch?.batch_number || `BATCH-${s.id}`,
+              expiredDate: expDate,
+              locationCode: s.freezerLocation?.location_name ? `${loc} (${s.freezerLocation.location_name})` : `${loc} / RAK-01`,
+              initialStockDus: 0,
+              initialStockPcs: 0,
+              inflowDus: endingDus,
+              inflowPcs: endingPcs,
+              inflowDesc: "Penerimaan PO (Inbound QC)",
+              outflowDus: 0,
+              outflowPcs: 0,
+              outflowDesc: "-",
+              endingStockDus: endingDus,
+              endingStockPcs: endingPcs,
+              hppPerPcs: Math.round(hpp),
+              endingValuation: endingPcs * hpp,
+            };
+          });
+          setLiveRecords(mapped);
+        } else {
+          setLiveRecords([]);
+        }
       }
     } catch (e) {
       console.warn("Failed fetching stock mutation:", e);

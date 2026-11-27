@@ -64,6 +64,10 @@ export class JournalEngineService {
       "1-10300": ["1-10300", "1120", "1103"],
       "5101": ["5-10100", "5101", "5000"],
       "4101": ["4-10100", "4101", "4000"],
+      "4102": ["4-10100", "4102", "4101", "4000"],
+      "4103": ["4-10100", "4103", "4101", "4000"],
+      "4104": ["4-10100", "4104", "4101", "4000"],
+      "4-10100": ["4-10100", "4101", "4102", "4103", "4104", "4000"],
       "5201": ["6-10500", "5201"],
       "5203": ["6-10500", "5203"],
     };
@@ -72,7 +76,113 @@ export class JournalEngineService {
       const acc = await repo.findOne({ where: { account_code: code, is_active: true } });
       if (acc) return acc;
     }
+
+    // Fallback cerdas: cari akun yang cocok berdasarkan tipe atau nama
+    const cleanNumber = accountNumber.replace(/[^0-9]/g, "");
+    const allAccounts = await repo.find({ where: { is_active: true, is_header: false } });
+    const match = allAccounts.find(
+      (a) => a.account_code.replace(/[^0-9]/g, "").includes(cleanNumber) || cleanNumber.includes(a.account_code.replace(/[^0-9]/g, ""))
+    );
+    if (match) return match;
+
     throw new BadRequestException(`Akun COA '${accountNumber}' tidak ditemukan atau non-aktif.`);
+  }
+
+  /**
+   * Otomasi Jurnal Penjualan / Tagihan Faktur SO (Invoice Recognition):
+   * Debit: 1-10300 Piutang Usaha / Dagang
+   * Kredit: 4-10100 Pendapatan Penjualan Es Krim
+   */
+  async createSalesInvoiceJournal(params: {
+    soNumber: string;
+    customerName: string;
+    categoryCode?: string;
+    totalAmount: number;
+    userId?: number;
+    queryRunner?: QueryRunner;
+  }): Promise<JournalEntry | null> {
+    const { soNumber, customerName, categoryCode, totalAmount, userId, queryRunner } = params;
+    const runner = queryRunner || this.dataSource.createQueryRunner();
+    const isLocalRunner = !queryRunner;
+
+    if (isLocalRunner) {
+      await runner.connect();
+      await runner.startTransaction();
+    }
+
+    try {
+      // Cek apakah jurnal tagihan untuk SO ini sudah pernah dibuat
+      const existing = await runner.manager.findOne(JournalEntry, {
+        where: { referenceCode: soNumber, referenceType: "OUTBOUND_INVOICE" },
+      });
+      if (existing) {
+        if (isLocalRunner) await runner.release();
+        return existing;
+      }
+
+      // Juga cek jika sudah ada OUTBOUND biasa dengan deskripsi penjualan
+      const existingOutbound = await runner.manager.findOne(JournalEntry, {
+        where: { referenceCode: soNumber, referenceType: "OUTBOUND" },
+      });
+      if (existingOutbound && existingOutbound.description?.includes("Penjualan")) {
+        if (isLocalRunner) await runner.release();
+        return existingOutbound;
+      }
+
+      const accReceivable = await this.getAccountByNumber("1120", runner);
+      const accRevenue = await this.getAccountByNumber("4101", runner);
+
+      const entryNumber = await this.generateEntryNumber(runner);
+      const journal = runner.manager.create(JournalEntry, {
+        entryNumber,
+        transactionDate: new Date().toISOString().split("T")[0],
+        referenceType: "OUTBOUND_INVOICE",
+        referenceId: 0,
+        referenceCode: soNumber,
+        description: `Pengakuan Pendapatan & Piutang Penjualan SO ${soNumber} - ${customerName}`,
+        totalDebit: totalAmount,
+        totalCredit: totalAmount,
+        isPosted: true,
+        createdBy: userId || 1,
+        postedBy: userId || 1,
+        postedAt: new Date(),
+      });
+      const savedJournal = await runner.manager.save(journal);
+
+      const lineDebit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accReceivable.id,
+        description: `Piutang Usaha Penjualan SO ${soNumber} (${customerName})`,
+        debitAmount: totalAmount,
+        creditAmount: 0,
+      });
+
+      const lineCredit = runner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: accRevenue.id,
+        description: `Pendapatan Penjualan Es Krim SO ${soNumber} (${categoryCode || "GT"})`,
+        debitAmount: 0,
+        creditAmount: totalAmount,
+      });
+
+      await runner.manager.save([lineDebit, lineCredit]);
+      savedJournal.lines = [lineDebit, lineCredit];
+
+      if (isLocalRunner) {
+        await runner.commitTransaction();
+      }
+      return savedJournal;
+    } catch (err) {
+      if (isLocalRunner) {
+        await runner.rollbackTransaction();
+      }
+      console.warn("createSalesInvoiceJournal fallback:", err);
+      return null;
+    } finally {
+      if (isLocalRunner) {
+        await runner.release();
+      }
+    }
   }
 
   /**
@@ -230,39 +340,51 @@ export class JournalEngineService {
       const accInventory = await this.getAccountByNumber("1130", runner);
 
       // --- 1. JURNAL PENDAPATAN & PIUTANG ---
-      const entryNumRev = await this.generateEntryNumber(runner);
-      const revJournal = runner.manager.create(JournalEntry, {
-        entryNumber: entryNumRev,
-        transactionDate: new Date().toISOString().split("T")[0],
-        referenceType: "OUTBOUND",
-        referenceCode: soNumber,
-        description: `Penjualan Es Krim SO ${soNumber} kepada ${customerName}`,
-        totalDebit: revenueAmount,
-        totalCredit: revenueAmount,
-        isPosted: true,
-        createdBy: userId,
-        postedBy: userId,
-        postedAt: new Date(),
-      });
-      const savedRevJournal = await runner.manager.save(revJournal);
-
-      const lineRec = runner.manager.create(JournalLine, {
-        journalId: savedRevJournal.id,
-        accountId: accReceivable.id,
-        description: `Piutang Usaha Penjualan - ${customerName}`,
-        debitAmount: revenueAmount,
-        creditAmount: 0,
+      let savedRevJournal: JournalEntry;
+      const existingRev = await runner.manager.findOne(JournalEntry, {
+        where: [
+          { referenceCode: soNumber, referenceType: "OUTBOUND_INVOICE" },
+          { referenceCode: soNumber, referenceType: "OUTBOUND" },
+        ],
       });
 
-      const lineRev = runner.manager.create(JournalLine, {
-        journalId: savedRevJournal.id,
-        accountId: accRevenue.id,
-        description: `Pendapatan Penjualan Segmen ${categoryCode}`,
-        debitAmount: 0,
-        creditAmount: revenueAmount,
-      });
-      await runner.manager.save([lineRec, lineRev]);
-      savedRevJournal.lines = [lineRec, lineRev];
+      if (existingRev && existingRev.description?.includes("Penjualan")) {
+        savedRevJournal = existingRev;
+      } else {
+        const entryNumRev = await this.generateEntryNumber(runner);
+        const revJournal = runner.manager.create(JournalEntry, {
+          entryNumber: entryNumRev,
+          transactionDate: new Date().toISOString().split("T")[0],
+          referenceType: "OUTBOUND",
+          referenceCode: soNumber,
+          description: `Penjualan Es Krim SO ${soNumber} kepada ${customerName}`,
+          totalDebit: revenueAmount,
+          totalCredit: revenueAmount,
+          isPosted: true,
+          createdBy: userId,
+          postedBy: userId,
+          postedAt: new Date(),
+        });
+        savedRevJournal = await runner.manager.save(revJournal);
+
+        const lineRec = runner.manager.create(JournalLine, {
+          journalId: savedRevJournal.id,
+          accountId: accReceivable.id,
+          description: `Piutang Usaha Penjualan - ${customerName}`,
+          debitAmount: revenueAmount,
+          creditAmount: 0,
+        });
+
+        const lineRev = runner.manager.create(JournalLine, {
+          journalId: savedRevJournal.id,
+          accountId: accRevenue.id,
+          description: `Pendapatan Penjualan Segmen ${categoryCode}`,
+          debitAmount: 0,
+          creditAmount: revenueAmount,
+        });
+        await runner.manager.save([lineRec, lineRev]);
+        savedRevJournal.lines = [lineRec, lineRev];
+      }
 
       // --- 2. JURNAL BEBAN POKOK PENJUALAN (HPP FEFO) ---
       const entryNumCogs = await this.generateEntryNumber(runner);

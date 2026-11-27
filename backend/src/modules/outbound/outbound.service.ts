@@ -362,7 +362,22 @@ export class OutboundService {
     so.status = "CONFIRMED";
     so.approvedBy = userId;
     so.approvedAt = new Date();
-    return this.soRepo.save(so);
+    const savedSo = await this.soRepo.save(so);
+
+    // Otomatis terbitkan Jurnal Tagihan Piutang & Pendapatan Penjualan (Balanced)
+    try {
+      await this.journalEngine.createSalesInvoiceJournal({
+        soNumber: savedSo.soNumber,
+        customerName: savedSo.customer?.name || "Pelanggan",
+        categoryCode: savedSo.customer?.category?.category_code || "GT",
+        totalAmount: Number(savedSo.totalAmount || 0),
+        userId,
+      });
+    } catch (jErr) {
+      console.warn("confirmSalesOrder auto journal warning:", jErr);
+    }
+
+    return savedSo;
   }
 
   /**
@@ -783,6 +798,16 @@ export class OutboundService {
     await runner.startTransaction();
 
     try {
+      // Pastikan Jurnal Piutang Usaha & Pendapatan Penjualan sudah ada sebelum pelunasan
+      await this.journalEngine.createSalesInvoiceJournal({
+        soNumber: so.soNumber,
+        customerName: so.customer?.name || "Pelanggan",
+        categoryCode: so.customer?.category?.category_code || "GT",
+        totalAmount: Number(so.totalAmount || dto.amount),
+        userId,
+        queryRunner: runner,
+      });
+
       const journal = await this.journalEngine.createCustomerPaymentJournal({
         soNumber: so.soNumber,
         customerName: so.customer?.name || "Pelanggan",

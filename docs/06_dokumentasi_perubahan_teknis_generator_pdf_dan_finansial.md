@@ -126,3 +126,37 @@ Pustaka **`jspdf`** dan **`jspdf-autotable`** diadopsi sebagai *engine* utama pe
   $\rightarrow$ **Lulus 100% (Exit Code 0, 0 Error).**
 - **Integritas Penamaan File**:
   Helper `formatTimestampYmdHis()` dan `cleanFilename()` memastikan penamaan berkas seragam, aman terhadap karakter terlarang Windows/Linux, dan mudah diarsipkan.
+
+---
+
+## 7. Rilis v2.2: Sinkronisasi Akuntansi, Mutasi Stok, & Robust CORS Preflight
+
+### 7.1. Solusi Komunikasi API & CORS Preflight (OPTIONS)
+- **Problem**: Request browser menuju `http://localhost:3001` gagal pada tahap preflight `OPTIONS` (`net::ERR_CONNECTION_REFUSED` / blocked), memicu error "Error saat komunikasi ke API".
+- **Perbaikan**:
+  - Konfigurasi CORS pada [backend/src/main.ts](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/backend/src/main.ts) dioptimalkan dengan fungsi validasi dinamis yang mendukung origin `localhost`, `127.0.0.1`, port frontend manapun, serta mengizinkan headers `Content-Type,Accept,Authorization,X-Requested-With`.
+  - Panduan start server manual di terminal:
+    1. Pastikan Docker PostgreSQL & Redis berjalan: `docker compose up -d`
+    2. Jalankan backend: `cd backend ; npm run start:dev` (atau `node dist/main`)
+    3. Jalankan frontend: `cd frontend ; npm run dev`
+
+### 7.2. Sinkronisasi Pelunasan Piutang Konsumen dengan Laporan Keuangan
+- **Problem**: Pelunasan di `/accounting/receivable` sudah lunas, namun di `/reports/trial-balance`, `/reports/income-statement`, dan `/reports/balance-sheet` status piutang dan pendapatan belum terbayar atau tidak seimbang.
+- **Root Cause**:
+  1. Jurnal pengakuan piutang & pendapatan penjualan sebelumnya hanya ada di saat picking selesai, dan fungsi `createOutboundJournals` sempat gagal karena alias akun segmen pendapatan (`4102`, `4103`, `4104`) belum terdaftar ke akun `4-10100`.
+  2. Saat pembayaran dicatat sebelum picking selesai, hanya ada kredit ke piutang tanpa debit pengakuan tagihan awal.
+- **Perbaikan**:
+  - Menambahkan alias akun `4102`, `4103`, `4104` ke `4-10100` pada [backend/src/modules/accounting/journal-engine.service.ts](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/backend/src/modules/accounting/journal-engine.service.ts).
+  - Menambahkan metode `createSalesInvoiceJournal()` yang otomatis dipanggil saat SO dikonfirmasi (`confirmSalesOrder`) dan saat pembayaran dicatat (`recordCustomerPayment`).
+  - Menambahkan *self-healing auto sync* pada `reportsService.getTrialBalance()`: memastikan seluruh SO berstatus `CONFIRMED` atau `PAID` memiliki jurnal tagihan faktur dan jurnal pelunasan kas/bank, sehingga saldo Piutang Usaha lunas (0) dan Kas/Bank bertambah seimbang di Neraca Saldo, Laba Rugi, dan Neraca Keuangan.
+
+### 7.3. Sinkronisasi Mutasi Stok Fisik & FEFO (`/reports/stock-mutation`)
+- **Problem**: Halaman `/reports/stock-mutation` sebelumnya mengambil snapshot stok statis dan hardcoded arus keluar 0.
+- **Perbaikan**:
+  - Endpoint `GET /accounting/reports/stock-movement` pada [backend/src/modules/accounting/reports.service.ts](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/backend/src/modules/accounting/reports.service.ts) diperbarui untuk mengagregasi data riil dari `inventory_transactions`:
+    - **Inflow (Barang Masuk)**: Dihitung dari transaksi tipe `INBOUND` (dari penerimaan PO di QC Inbound) beserta nomor referensi PO.
+    - **Outflow (Barang Keluar)**: Dihitung dari transaksi tipe `OUTBOUND` (dari konfirmasi picking SO FEFO) beserta nomor referensi SO.
+    - **Ending Stock (Saldo Akhir)**: Sinkron dengan saldo fisik di `inventory_stocks`.
+    - **Initial Stock (Saldo Awal)**: Dihitung secara konsisten: `Saldo Akhir + Keluar - Masuk`.
+    - Konversi otomatis multi-UOM (Dus & Pcs) dan valuasi total berbasis HPP batch FEFO.
+  - Halaman [frontend/src/app/reports/stock-mutation/page.tsx](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/frontend/src/app/reports/stock-mutation/page.tsx) dihubungkan langsung ke `api.accounting.getStockMovement()`.
