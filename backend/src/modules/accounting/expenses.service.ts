@@ -195,6 +195,8 @@ export class ExpensesService {
       freezerLocationId?: number;
       referenceNo?: string;
       notes?: string;
+      isDraft?: boolean;
+      status?: 'DRAFT' | 'CONFIRMED';
     },
     userId?: number
   ) {
@@ -210,27 +212,31 @@ export class ExpensesService {
     const expenseNumber = await this.generateExpenseNumber();
     const expenseDate = data.expenseDate || new Date().toISOString().split('T')[0];
     const cashBankCode = data.cashBankAccountCode || (data.paymentMethod === 'CASH' ? '1-10100' : '1-10200');
+    const isDraft = data.isDraft === true || data.status === 'DRAFT';
 
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     await runner.startTransaction();
 
     try {
-      // 1. Buat Jurnal Umum Otomatis (Debit Beban, Kredit Kas/Bank)
-      const journal = await this.journalEngine.createExpenseJournal({
-        expenseNumber,
-        expenseDate,
-        expenseCategoryName: category.name,
-        expenseAccountCode: category.account_code,
-        amount: Number(data.amount),
-        paymentMethod: data.paymentMethod,
-        cashBankAccountCode: cashBankCode,
-        payee: data.payee,
-        referenceNo: data.referenceNo,
-        notes: data.notes,
-        userId: userId || 1,
-        queryRunner: runner,
-      });
+      let journal: any = null;
+      if (!isDraft) {
+        // 1. Buat Jurnal Umum Otomatis jika langsung diposting
+        journal = await this.journalEngine.createExpenseJournal({
+          expenseNumber,
+          expenseDate,
+          expenseCategoryName: category.name,
+          expenseAccountCode: category.account_code,
+          amount: Number(data.amount),
+          paymentMethod: data.paymentMethod,
+          cashBankAccountCode: cashBankCode,
+          payee: data.payee,
+          referenceNo: data.referenceNo,
+          notes: data.notes,
+          userId: userId || 1,
+          queryRunner: runner,
+        });
+      }
 
       // 2. Simpan Bukti Pengeluaran Kas Keluar (BKK)
       const expense = runner.manager.create(OperationalExpense, {
@@ -245,8 +251,8 @@ export class ExpensesService {
         freezer_location_id: data.freezerLocationId || null,
         reference_no: data.referenceNo || null,
         notes: data.notes || null,
-        journal_entry_id: journal.id,
-        status: 'CONFIRMED',
+        journal_entry_id: journal ? journal.id : null,
+        status: isDraft ? 'DRAFT' : 'CONFIRMED',
         created_by: userId || 1,
         updated_by: userId || 1,
       });
@@ -256,8 +262,69 @@ export class ExpensesService {
 
       return {
         success: true,
-        message: `Pengeluaran ${expenseNumber} senilai Rp ${Number(data.amount).toLocaleString('id-ID')} berhasil dicatat & dibukukan ke jurnal.`,
+        message: isDraft
+          ? `Pengeluaran ${expenseNumber} senilai Rp ${Number(data.amount).toLocaleString('id-ID')} berhasil dicatat sebagai DRAFT (belum diposting).`
+          : `Pengeluaran ${expenseNumber} senilai Rp ${Number(data.amount).toLocaleString('id-ID')} berhasil dicatat & dibukukan ke jurnal.`,
         data: savedExpense,
+        journalNumber: journal ? journal.entryNumber : null,
+      };
+    } catch (err) {
+      await runner.rollbackTransaction();
+      throw err;
+    } finally {
+      await runner.release();
+    }
+  }
+
+  async postExpense(id: number, userId?: number) {
+    const expense = await this.expenseRepo.findOne({
+      where: { id },
+      relations: ['category', 'journal_entry'],
+    });
+
+    if (!expense) {
+      throw new NotFoundException(`Pengeluaran ID ${id} tidak ditemukan.`);
+    }
+
+    if (expense.status === 'CONFIRMED' && expense.journal_entry_id) {
+      return {
+        success: true,
+        message: `Pengeluaran ${expense.expense_number} telah diposting sebelumnya.`,
+        data: expense,
+      };
+    }
+
+    const runner = this.dataSource.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+
+    try {
+      const journal = await this.journalEngine.createExpenseJournal({
+        expenseNumber: expense.expense_number,
+        expenseDate: expense.expense_date,
+        expenseCategoryName: expense.category.name,
+        expenseAccountCode: expense.category.account_code,
+        amount: Number(expense.amount),
+        paymentMethod: expense.payment_method,
+        cashBankAccountCode: expense.cash_bank_account_code,
+        payee: expense.payee,
+        referenceNo: expense.reference_no,
+        notes: expense.notes,
+        userId: userId || 1,
+        queryRunner: runner,
+      });
+
+      expense.journal_entry_id = journal.id;
+      expense.status = 'CONFIRMED';
+      expense.updated_by = userId || 1;
+
+      const saved = await runner.manager.save(expense);
+      await runner.commitTransaction();
+
+      return {
+        success: true,
+        message: `Pengeluaran ${expense.expense_number} berhasil diposting ke Buku Besar (${journal.entryNumber}).`,
+        data: saved,
         journalNumber: journal.entryNumber,
       };
     } catch (err) {

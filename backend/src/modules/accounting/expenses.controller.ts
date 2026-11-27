@@ -3,6 +3,7 @@ import {
   Get,
   Post,
   Put,
+  Patch,
   Delete,
   Body,
   Param,
@@ -84,5 +85,13 @@ export class ExpensesController {
   @Post('expenses')
   async createExpense(@Body() body: any, @CurrentUser('id') userId: number) {
     return this.expensesService.createExpense(body, userId);
+  }
+
+  @Patch('expenses/:id/post')
+  async postExpense(
+    @Param('id') id: string,
+    @CurrentUser('id') userId: number
+  ) {
+    return this.expensesService.postExpense(Number(id), userId);
   }
 }

@@ -55,5 +55,5 @@ export class OperationalExpense extends BaseAuditEntity {
   journal_entry: JournalEntry | null;
 
   @Column({ type: 'varchar', length: 20, default: 'CONFIRMED' })
-  status: 'CONFIRMED' | 'VOID';
+  status: 'CONFIRMED' | 'VOID' | 'DRAFT';
 }

@@ -540,6 +540,10 @@ export const api = {
       const res = await apiClient.post("/accounting/expenses", data);
       return res.data?.data || res.data;
     },
+    postExpense: async (id: number) => {
+      const res = await apiClient.patch(`/accounting/expenses/${id}/post`);
+      return res.data?.data || res.data;
+    },
 
     // Fasilitas Pinjaman & Utang Modal (Loans)
     getLoans: async () => {

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -26,6 +26,8 @@ import {
   Receipt,
   Download,
   Info,
+  Clock,
+  Send,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
@@ -46,7 +48,7 @@ interface ExpenseItem {
   reference_no: string | null;
   notes: string | null;
   journal_entry_id: number | null;
-  status: "CONFIRMED" | "VOID";
+  status: "CONFIRMED" | "VOID" | "DRAFT";
   created_at: string;
   category?: {
     id: number;
@@ -206,6 +208,24 @@ export default function ExpensesPage() {
   const openPrintVoucher = (expense: ExpenseItem) => {
     setSelectedExpenseForPrint(expense);
     setIsPrintModalOpen(true);
+  };
+
+  const handlePostExpense = async (id: number) => {
+    if (!confirm("Posting pengeluaran ini ke Jurnal Umum & Buku Besar sekarang?")) return;
+    try {
+      const res = await api.accounting.postExpense(id);
+      setNotification({
+        type: "success",
+        message: res?.message || "Pengeluaran berhasil diposting ke Buku Besar!",
+      });
+      await fetchData();
+    } catch (err: any) {
+      console.error("Gagal posting pengeluaran:", err);
+      setNotification({
+        type: "error",
+        message: err.response?.data?.message || err.message || "Gagal memposting pengeluaran.",
+      });
+    }
   };
 
   const selectedCategoryObj = categories.find((c) => c.id === Number(formData.categoryId));
@@ -532,18 +552,35 @@ export default function ExpensesPage() {
                       <div className="truncate">{exp.notes || "-"}</div>
                     </td>
                     <td className="py-3.5 px-4 text-center">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                        <Check className="w-3 h-3" /> {exp.journal_entry?.entry_number || "POSTED"}
-                      </span>
+                      {exp.status === "DRAFT" || !exp.journal_entry ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          <Clock className="w-3 h-3" /> DRAFT
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <Check className="w-3 h-3" /> {exp.journal_entry?.entry_number || "POSTED"}
+                        </span>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 text-right">
-                      <button
-                        onClick={() => openPrintVoucher(exp)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-medium border border-slate-700 transition ml-auto"
-                        title="Cetak Bukti Kas Keluar"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-emerald-400" /> Cetak BKK
-                      </button>
+                      <div className="flex items-center justify-end gap-2">
+                        {exp.status === "DRAFT" && (
+                          <button
+                            onClick={() => handlePostExpense(exp.id)}
+                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-xs font-medium border border-amber-500/30 transition cursor-pointer"
+                            title="Posting ke Jurnal Umum & Buku Besar"
+                          >
+                            <Send className="w-3 h-3" /> Posting
+                          </button>
+                        )}
+                        <button
+                          onClick={() => openPrintVoucher(exp)}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-medium border border-slate-700 transition"
+                          title="Cetak Bukti Kas Keluar"
+                        >
+                          <Printer className="w-3.5 h-3.5 text-emerald-400" /> BKK
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
