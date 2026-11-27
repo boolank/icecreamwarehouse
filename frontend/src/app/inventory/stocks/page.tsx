@@ -36,105 +36,6 @@ interface StockRecord {
   unitCostPcs: number;
 }
 
-const INITIAL_MIAMI_STOCKS: StockRecord[] = [
-  {
-    id: 1,
-    sku: "MIA-BLU-60",
-    name: "Blueberry Ice 60/114 (Miami)",
-    category: "Stick/Bar",
-    batchNumber: "B-IVH-BLU-1026",
-    expiryDate: "2027-10-25",
-    daysToExpiry: 355,
-    locationCode: "FRZ-A1 / RAK-01 / A-01",
-    zone: "Zona A",
-    temperature: "-21.4°C",
-    baseQtyPcs: 1500, // 25 Dus
-    conversionFactorDus: 60,
-    conversionFactorPack: 10,
-    unitCostPcs: 1081,
-  },
-  {
-    id: 2,
-    sku: "MIA-CRN-40",
-    name: "Choco Corn 40/140 (Miami)",
-    category: "Cone",
-    batchNumber: "B-IVH-CRN-1026",
-    expiryDate: "2027-10-26",
-    daysToExpiry: 356,
-    locationCode: "FRZ-A1 / RAK-02 / B-01",
-    zone: "Zona A",
-    temperature: "-21.4°C",
-    baseQtyPcs: 3000, // 75 Dus
-    conversionFactorDus: 40,
-    conversionFactorPack: 10,
-    unitCostPcs: 1441,
-  },
-  {
-    id: 3,
-    sku: "MIA-GLD-40",
-    name: "Golden Corn 40/140 (Miami)",
-    category: "Cone",
-    batchNumber: "B-IVH-GLD-1026",
-    expiryDate: "2027-10-26",
-    daysToExpiry: 356,
-    locationCode: "FRZ-B1 / RAK-01 / A-02",
-    zone: "Zona B",
-    temperature: "-20.8°C",
-    baseQtyPcs: 3200, // 80 Dus
-    conversionFactorDus: 40,
-    conversionFactorPack: 10,
-    unitCostPcs: 1441,
-  },
-  {
-    id: 4,
-    sku: "MIA-DBC-40",
-    name: "Double Crumble Cho - Isi 40 (Miami)",
-    category: "Stick/Bar",
-    batchNumber: "B-IVH-DBC-1026",
-    expiryDate: "2027-10-25",
-    daysToExpiry: 355,
-    locationCode: "FRZ-B1 / RAK-02 / B-02",
-    zone: "Zona B",
-    temperature: "-20.8°C",
-    baseQtyPcs: 1000, // 25 Dus
-    conversionFactorDus: 40,
-    conversionFactorPack: 10,
-    unitCostPcs: 2162,
-  },
-  {
-    id: 5,
-    sku: "MIA-DUR-60",
-    name: "King Durian 60 (Miami)",
-    category: "Stick/Bar",
-    batchNumber: "B-IVH-DUR-1026",
-    expiryDate: "2026-11-20", // Batch mendekati kedaluwarsa untuk tes FEFO!
-    daysToExpiry: 16,
-    locationCode: "FRZ-A2 / RAK-03 / A-01",
-    zone: "Zona A",
-    temperature: "-21.2°C",
-    baseQtyPcs: 1500, // 25 Dus
-    conversionFactorDus: 60,
-    conversionFactorPack: 10,
-    unitCostPcs: 991,
-  },
-  {
-    id: 6,
-    sku: "MIA-MIC-24",
-    name: "Micro Cone 24 (Miami)",
-    category: "Cone",
-    batchNumber: "B-IVH-MIC-1026",
-    expiryDate: "2027-10-25",
-    daysToExpiry: 355,
-    locationCode: "FRZ-B2 / RAK-01 / C-01",
-    zone: "Zona B",
-    temperature: "-21.0°C",
-    baseQtyPcs: 600, // 25 Dus
-    conversionFactorDus: 24,
-    conversionFactorPack: 6,
-    unitCostPcs: 2703,
-  },
-];
-
 export default function RealTimeStocksPage() {
   const [stocks, setStocks] = useState<StockRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -149,38 +50,52 @@ export default function RealTimeStocksPage() {
     try {
       const liveData = await api.inventory.getStocks();
       if (Array.isArray(liveData) && liveData.length > 0) {
-        const today = new Date("2026-11-06");
-        const mapped: StockRecord[] = liveData.map((s: any, idx: number) => {
-          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
-          const convDus = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
-          const packUom = s.product?.uoms?.find((u: any) => u.uom_name === "PACK" || u.uom_code === "PACK" || u.uomCode === "PACK");
-          const convPack = packUom?.conversion_factor || packUom?.conversionFactor || 10;
-          const expDateStr = s.batch?.expiredDate
-            ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
-            : "2027-10-25";
-          const expDate = new Date(expDateStr);
-          const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 3600 * 24));
-          const locCode = s.freezerLocation?.location_code || "FRZ-A1";
-          const zoneLetter = s.freezerLocation?.zone || (locCode.startsWith("FRZ-B") ? "B" : locCode.startsWith("FRZ-C") ? "C" : "A");
-          const zoneName = `Zona ${zoneLetter}`;
+        const today = new Date();
+        const mapped: StockRecord[] = liveData
+          .filter((s: any) => Number(s.quantityInBaseUom || 0) > 0)
+          .map((s: any, idx: number) => {
+            const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
+            const convDus = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+            const packUom = s.product?.uoms?.find((u: any) => u.uom_name === "PACK" || u.uom_code === "PACK" || u.uomCode === "PACK");
+            const convPack = packUom?.conversion_factor || packUom?.conversionFactor || 10;
+            const expDateStr = s.batch?.expiredDate
+              ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
+              : "2027-10-25";
+            const expDate = new Date(expDateStr);
+            const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 3600 * 24));
+            const locCode = s.freezerLocation?.location_code || "FRZ-A1";
+            const zoneName = locCode.startsWith("KRN")
+              ? "Zona Karantina"
+              : locCode.startsWith("FRZ-B")
+              ? "Zona B"
+              : locCode.startsWith("FRZ-C")
+              ? "Zona C"
+              : "Zona A";
 
-          return {
-            id: s.id || idx + 1,
-            sku: s.product?.sku || `SKU-${s.productId}`,
-            name: s.product?.name || "Es Krim Korudo",
-            category: s.product?.category?.name || "Es Krim Rantai Dingin",
-            batchNumber: s.batch?.batchNumber || s.batch?.batch_number || "BATCH-001",
-            expiryDate: expDateStr,
-            daysToExpiry: diffDays > 0 ? diffDays : 0,
-            locationCode: s.freezerLocation?.location_name ? `${locCode} (${s.freezerLocation.location_name})` : `${locCode} / RAK-01`,
-            zone: zoneName,
-            temperature: "-21.4°C",
-            baseQtyPcs: Number(s.quantityInBaseUom || 0),
-            conversionFactorDus: Number(convDus),
-            conversionFactorPack: Number(convPack),
-            unitCostPcs: Number(s.batch?.costPricePerBaseUom || 1000),
-          };
-        });
+            const minT = Number(s.freezerLocation?.min_temp);
+            const maxT = Number(s.freezerLocation?.max_temp);
+            const tempLabel =
+              !isNaN(minT) && !isNaN(maxT) && (minT !== 0 || maxT !== 0)
+                ? `${((minT + maxT) / 2).toFixed(1)}°C`
+                : "-21.4°C";
+
+            return {
+              id: s.id || idx + 1,
+              sku: s.product?.sku || `SKU-${s.productId}`,
+              name: s.product?.name || "Es Krim Korudo",
+              category: s.product?.category?.name || "Es Krim Rantai Dingin",
+              batchNumber: s.batch?.batchNumber || s.batch?.batch_number || "BATCH-001",
+              expiryDate: expDateStr,
+              daysToExpiry: diffDays > 0 ? diffDays : 0,
+              locationCode: s.freezerLocation?.location_name ? `${locCode} (${s.freezerLocation.location_name})` : `${locCode} / RAK-01`,
+              zone: zoneName,
+              temperature: tempLabel,
+              baseQtyPcs: Number(s.quantityInBaseUom || 0),
+              conversionFactorDus: Number(convDus),
+              conversionFactorPack: Number(convPack),
+              unitCostPcs: Number(s.batch?.costPricePerBaseUom || 0),
+            };
+          });
         setStocks(mapped);
       } else {
         setStocks([]);
@@ -214,9 +129,8 @@ export default function RealTimeStocksPage() {
   );
 
   const totalPcs = filteredStocks.reduce((s, i) => s + i.baseQtyPcs, 0);
-  const totalValuation = filteredStocks.reduce(
-    (s, i) => s + i.baseQtyPcs * i.unitCostPcs,
-    0
+  const totalValuation = Math.round(
+    filteredStocks.reduce((s, i) => s + i.baseQtyPcs * i.unitCostPcs, 0)
   );
   const criticalBatches = filteredStocks.filter((i) => i.daysToExpiry <= 30).length;
 
@@ -494,14 +408,14 @@ export default function RealTimeStocksPage() {
                         Gudang Kosong / Belum Ada Stok Pasokan
                       </p>
                       <p className="text-xs text-gray-400 mt-1 mb-4">
-                        Stok awal kosong untuk simulasi alur bisnis pra-inbound. Lakukan penerimaan barang di Inbound QC atau muat stok PO-DIS10114.
+                        Tidak ada stok tersedia saat ini. Lakukan penerimaan barang di menu Inbound QC untuk menambah stok.
                       </p>
                       <button
                         type="button"
-                        onClick={() => setStocks(INITIAL_MIAMI_STOCKS)}
+                        onClick={fetchStocks}
                         className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs transition cursor-pointer"
                       >
-                        Muat Stok Masuk PO-DIS10114 (560 Dus)
+                        Muat Ulang Data Stok
                       </button>
                     </div>
                   </td>
@@ -553,10 +467,13 @@ export default function RealTimeStocksPage() {
                     {renderQty(item)}
                   </td>
                   <td className="py-3 px-4 text-right font-mono text-gray-600 dark:text-gray-400">
-                    Rp {item.unitCostPcs.toLocaleString("id-ID")}
+                    <div>Rp {item.unitCostPcs.toLocaleString("id-ID", { maximumFractionDigits: 2 })}</div>
+                    <div className="text-[10px] text-gray-400">
+                      Rp {Math.round(item.unitCostPcs * item.conversionFactorDus).toLocaleString("id-ID")}/dus
+                    </div>
                   </td>
                   <td className="py-3 px-4 text-right font-mono font-bold text-gray-900 dark:text-white">
-                    Rp {(item.baseQtyPcs * item.unitCostPcs).toLocaleString("id-ID")}
+                    Rp {Math.round(item.baseQtyPcs * item.unitCostPcs).toLocaleString("id-ID")}
                   </td>
                 </tr>
               )))}
