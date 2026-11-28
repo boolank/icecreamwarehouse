@@ -1,6 +1,6 @@
 # Dokumentasi Perubahan Teknis: Operasional Gudang, Harga Jual, Sales Order & Sinkronisasi Akuntansi
 
-**Tanggal Pembaruan:** 28 November 2026  
+**Tanggal Pembaruan:** 29 November 2026
 **Cakupan Commit:** `4a24b2f` – `db9c6d4`  
 
 Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses**, **Master Data (Prices & Freezers)**, **Inventory Stocks**, **Outbound (SO/DO)**, dan **Accounting & Financial Reports**.
@@ -99,3 +99,54 @@ Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses
     - Jika `discountType === 'PERCENT'` → dibulatkan ke Rupiah penuh dengan `Math.round(lineGross × (discountPct / 100))`.
     - `updateSalesOrder()` juga melakukan *lookup* `unitPrice` ke `product_customer_prices` jika tidak dikirim dari frontend.
   - Hasilnya, seluruh nominal `subtotal`, `discount_amount`, dan `total_amount` SO selalu berupa **Rupiah bulat tanpa desimal**, sehingga pelunasan piutang bersih menjadi Rp 0 tanpa sisa pembulatan.
+
+---
+
+## 7. Integritas Konfirmasi SO, Picking FEFO, dan Data Delivery
+**Pembaruan:** 29 November 2026
+
+### A. Konfirmasi Sales Order yang Persisten
+- **File:** `frontend/src/app/sales-orders/page.tsx`
+- Tombol **Konfirmasi SO** kini memanggil `PATCH /outbound/so/:id/confirm` melalui `api.outbound.confirmSalesOrder()`.
+- Status lokal hanya berubah setelah API berhasil; tombol dikunci selama permintaan berlangsung dan error backend ditampilkan kepada pengguna.
+- SO tanpa ID numerik (belum tersimpan di database) tidak dapat dikonfirmasi melalui UI.
+
+### B. Kegagalan Picking Tidak Lagi Ditutupi Fallback
+- **File:** `frontend/src/app/picking/page.tsx`
+- Penyelesaian picking hanya bergantung pada `api.outbound.completePicking()`. Pembuatan DO fallback dengan SO hard-coded, nomor DO sementara, dan notifikasi sukses palsu telah dihapus.
+- Cache Delivery hanya diperbarui setelah backend berhasil menyelesaikan picking dan mengembalikan nomor DO; detail error backend ditampilkan.
+- Fallback Picking List contoh dua item dihapus. UI menampilkan data yang tersimpan di backend, termasuk item aktual SO, dan tidak lagi menganggap simulasi lokal sebagai keberhasilan.
+- Pemetaan nomor SO dan pelanggan dapat menggunakan relasi Sales Order pada item Picking List jika relasi langsung pada Picking List tidak tersedia.
+
+### C. Relasi SO pada Picking List dan Pesan Stok
+- **File:** `backend/src/modules/outbound/outbound.service.ts`
+- `findAllPickingLists()` memuat relasi `items.salesOrderItem.salesOrder` beserta pelanggan untuk mendukung pemetaan Picking List.
+- Query tersebut dipisahkan dari query Sales Order agar tidak meminta properti relasi yang tidak dimiliki entity `SalesOrderItem`.
+- Validasi stok saat penyelesaian picking menampilkan SKU, batch, lokasi, stok tersedia, dan kebutuhan dalam Pcs sehingga penyebab HTTP 400 lebih mudah ditindaklanjuti.
+
+---
+
+## 8. Rekonsiliasi Piutang dan Tampilan Dasbor Finansial
+**Pembaruan:** 29 November 2026
+
+### A. Saldo Piutang Dasbor
+- **File:** `frontend/src/app/dasbor-finansial/page.tsx`
+- Saldo akun piutang pada Trial Balance/Balance Sheet menjadi sumber utama. Saldo nol dianggap nilai valid dan tidak lagi diganti oleh fallback total Sales Order karena operator `||`.
+- Jika data ledger tidak tersedia, fallback operasional hanya menjumlahkan SO yang belum dibatalkan dan belum berstatus `PAID`; SO dengan status `PAID` tidak ikut dihitung walaupun API tidak mengirim `paymentStatus`.
+
+### B. Rekonsiliasi Jurnal SO-202611-0005 s.d. SO-202611-0010
+- Pemeriksaan ledger menemukan jurnal pembalik terdahulu untuk enam SO tersebut masih aktif, sementara jurnal pembayaran tetap tercatat. Akibatnya akun 1-10300 memiliki saldo kredit Rp15.306.000 meskipun SO telah lunas.
+- Setelah persetujuan pengguna, dibuat 12 jurnal koreksi bertipe `ADJUSTMENT_REVERSAL` yang membalik jurnal pembalik terdahulu tanpa menghapus atau mengubah jurnal sumber. Jurnal terkait memulihkan pengakuan penjualan, HPP, dan persediaan.
+- Verifikasi setelah koreksi: saldo neto akun 1-10300 Rp0, Trial Balance seimbang, dan Balance Sheet seimbang.
+- Koreksi dilakukan sebagai transaksi data pada database aktif; tidak ada perubahan skema database pada pembaruan ini.
+
+---
+
+## 9. Aksi Delivery untuk Transaksi Lunas
+**Pembaruan:** 29 November 2026
+
+- **File:** `frontend/src/app/delivery/page.tsx`
+- Status pembayaran SO dipetakan ke record Delivery dari relasi `salesOrder`.
+- Untuk transaksi berstatus `PAID`, tombol **Input Pembayaran** dan **Ubah Tanggal Kirim** tidak ditampilkan. Handler penyimpanan tanggal juga menolak perubahan jika record yang sedang diedit sudah berstatus lunas.
+- Status DO `CANCELLED` tetap ditampilkan sebagai **DIBATALKAN**, dapat difilter, dan tidak menyediakan aksi ubah tanggal.
+- Pencetakan Surat Jalan tetap tersedia sebagai akses dokumen transaksi.

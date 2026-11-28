@@ -530,9 +530,11 @@ export class OutboundService {
           },
         });
 
-        if (!stock || stock.quantityInBaseUom < item.qtyPickedBase) {
+        const availableQty = Number(stock?.quantityInBaseUom || 0);
+        const requiredQty = Number(item.qtyPickedBase || 0);
+        if (!stock || availableQty < requiredQty) {
           throw new BadRequestException(
-            `Stok fisik pada lokasi batch ${item.batch?.batchNumber} tidak mencukupi untuk pemotongan.`
+            `Stok SKU ${item.product?.sku || item.productId} pada batch ${item.batch?.batchNumber || item.batchId} dan lokasi ${item.freezerLocationId} tidak mencukupi: tersedia ${availableQty} Pcs, dibutuhkan ${requiredQty} Pcs.`
           );
         }
 
@@ -717,6 +719,9 @@ export class OutboundService {
         "salesOrder.customer",
         "salesOrder.customer.category",
         "items",
+        "items.salesOrderItem",
+        "items.salesOrderItem.salesOrder",
+        "items.salesOrderItem.salesOrder.customer",
         "items.product",
         "items.batch",
         "items.freezerLocation",

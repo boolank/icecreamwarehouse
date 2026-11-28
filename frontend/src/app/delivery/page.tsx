@@ -36,8 +36,9 @@ interface DeliveryRecord {
   dispatchTime: string;
   truckTemp: number; // in Celsius
   isTempCompliant: boolean;
-  status: "DIPROSES" | "DALAM_PENGIRIMAN" | "TERKIRIM";
+  status: "DIPROSES" | "DALAM_PENGIRIMAN" | "TERKIRIM" | "DIBATALKAN";
   totalBoxes: number;
+  isPaid: boolean;
   items?: any[];
 }
 
@@ -65,11 +66,13 @@ export default function DeliveryPage() {
       const doList = await api.outbound.getDeliveryOrders();
       if (Array.isArray(doList) && doList.length > 0) {
         mapped = doList.map((d: any) => {
-          let statusMapped: "DIPROSES" | "DALAM_PENGIRIMAN" | "TERKIRIM" = "DIPROSES";
+          let statusMapped: DeliveryRecord["status"] = "DIPROSES";
           if (d.status === "DELIVERED" || d.status === "TERKIRIM") {
             statusMapped = "TERKIRIM";
           } else if (d.status === "DELIVERING" || d.status === "DALAM_PENGIRIMAN") {
             statusMapped = "DALAM_PENGIRIMAN";
+          } else if (d.status === "CANCELLED" || d.status === "DIBATALKAN") {
+            statusMapped = "DIBATALKAN";
           }
 
           const boxes =
@@ -96,6 +99,9 @@ export default function DeliveryPage() {
             isTempCompliant: Number(d.departureTemp || -20.2) <= -18.0,
             status: statusMapped,
             totalBoxes: boxes,
+            isPaid:
+              d.salesOrder?.status === "PAID" ||
+              d.salesOrder?.paymentStatus === "PAID",
             items: d.salesOrder?.items || [],
           };
         });
@@ -165,6 +171,10 @@ export default function DeliveryPage() {
   const handleSaveDispatchDate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDispatchDo || !dispatchDateInput) return;
+    if (editingDispatchDo.isPaid) {
+      setEditingDispatchDo(null);
+      return;
+    }
     try {
       const isoDispatch = `${dispatchDateInput}T08:00:00`;
       if (editingDispatchDo.id < 1000000) {
@@ -219,6 +229,12 @@ export default function DeliveryPage() {
           <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 flex items-center gap-1 w-fit">
             <Clock className="w-3 h-3" />
             SEDANG DISIAPKAN
+          </span>
+        );
+      case "DIBATALKAN":
+        return (
+          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 flex items-center gap-1 w-fit">
+            DIBATALKAN
           </span>
         );
     }
@@ -343,6 +359,7 @@ export default function DeliveryPage() {
               <option value="DIPROSES">Sedang Disiapkan</option>
               <option value="DALAM_PENGIRIMAN">Dalam Perjalanan</option>
               <option value="TERKIRIM">Terkirim</option>
+              <option value="DIBATALKAN">Dibatalkan</option>
             </select>
           </div>
         </div>
@@ -463,7 +480,7 @@ export default function DeliveryPage() {
                         </button>
                       )}
 
-                      {item.status === "TERKIRIM" && (
+                      {item.status === "TERKIRIM" && !item.isPaid && (
                         <Link
                           href="/accounting/receivable"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100 dark:hover:bg-emerald-900 transition"
@@ -474,7 +491,7 @@ export default function DeliveryPage() {
                         </Link>
                       )}
 
-                      <button
+                      {item.status !== "DIBATALKAN" && !item.isPaid && <button
                         onClick={() => {
                           setEditingDispatchDo(item);
                           setDispatchDateInput(
@@ -485,7 +502,7 @@ export default function DeliveryPage() {
                         title="Ubah Tanggal Kirim DO"
                       >
                         <Calendar className="w-4 h-4" />
-                      </button>
+                      </button>}
 
                       <button
                         onClick={() => setSelectedDeliveryForPrint(item)}
@@ -840,5 +857,3 @@ export default function DeliveryPage() {
     </div>
   );
 }
-
-

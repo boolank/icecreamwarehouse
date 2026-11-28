@@ -116,25 +116,33 @@ export default function DasborFinansialPage() {
 
   // Piutang Usaha Riil dari Sales Orders yang belum lunas
   const outstandingSoAR = salesOrders
-    .filter((so: any) => so.status !== "CANCELLED" && (!so.paymentStatus || so.paymentStatus !== "PAID"))
+    .filter(
+      (so: any) =>
+        so.status !== "CANCELLED" &&
+        so.status !== "PAID" &&
+        so.paymentStatus !== "PAID"
+    )
     .reduce((sum, so) => sum + Number(so.totalAmount || 0), 0);
 
-  // Piutang Usaha: Akun 1-10300 atau 1120 atau dari akumulasi SO berjalan
-  const realAR = Math.max(
-    0,
-    findAccountBalance("1-10300") ||
-    findAccountBalance("1120") ||
-    Number(
-      balanceSheet?.assets?.items?.find(
-        (i: any) =>
-          i.accountCode?.includes("10300") ||
-          i.accountCode?.includes("1120") ||
-          i.account_code?.includes("10300") ||
-          i.account_code?.includes("1120")
-      )?.balance ?? 0
-    ) ||
-    outstandingSoAR
+  // A zero balance in the ledger is authoritative; only use SO totals if ledger data is unavailable.
+  const arTrialBalanceRow = tbRows.find(
+    (row) => row.accountCode === "1-10300" || row.accountCode === "1120"
   );
+  const arBalanceSheetRow = balanceSheet?.assets?.items?.find(
+    (item: any) =>
+      item.accountCode === "1-10300" ||
+      item.accountCode === "1120" ||
+      item.account_code === "1-10300" ||
+      item.account_code === "1120"
+  );
+  const ledgerARBalance = arTrialBalanceRow
+    ? arTrialBalanceRow.normalBalance === "CREDIT"
+      ? Number(arTrialBalanceRow.credit || 0) - Number(arTrialBalanceRow.debit || 0)
+      : Number(arTrialBalanceRow.debit || 0) - Number(arTrialBalanceRow.credit || 0)
+    : arBalanceSheetRow
+      ? Number(arBalanceSheetRow.debit || 0) - Number(arBalanceSheetRow.credit || 0)
+      : null;
+  const realAR = Math.max(0, ledgerARBalance ?? outstandingSoAR);
 
   // PPN Masukan: Akun 1-10600
   const realPpnIn = Math.max(0, findAccountBalance("1-10600"));

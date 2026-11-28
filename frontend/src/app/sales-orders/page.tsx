@@ -112,6 +112,7 @@ export default function SalesOrdersPage() {
   const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [isLoadingStock, setIsLoadingStock] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [confirmingSoId, setConfirmingSoId] = useState<string | null>(null);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -566,11 +567,25 @@ export default function SalesOrdersPage() {
     }
   };
 
-  const handleConfirmSo = (id: string) => {
-    setSoList((prev) =>
-      prev.map((so) => (so.id === id ? { ...so, status: "CONFIRMED" } : so))
-    );
-    alert("Pesanan Penjualan (SO) berhasil dikonfirmasi! Jadwal picking FEFO siap dijalankan.");
+  const handleConfirmSo = async (id: string, soNumber: string) => {
+    if (isNaN(Number(id))) {
+      alert(`Sales Order ${soNumber} tidak tersimpan di database sehingga tidak dapat dikonfirmasi.`);
+      return;
+    }
+
+    setConfirmingSoId(id);
+    try {
+      await api.outbound.confirmSalesOrder(Number(id));
+      setSoList((prev) =>
+        prev.map((so) => (so.id === id ? { ...so, status: "CONFIRMED" } : so))
+      );
+      alert("Pesanan Penjualan (SO) berhasil dikonfirmasi! Jadwal picking FEFO siap dijalankan.");
+    } catch (err: any) {
+      console.error(`Gagal mengonfirmasi SO ${soNumber}:`, err);
+      alert(err?.response?.data?.message || err?.message || `Gagal mengonfirmasi Sales Order ${soNumber}.`);
+    } finally {
+      setConfirmingSoId(null);
+    }
   };
 
   const handleAddItemRow = () => {
@@ -1006,10 +1021,11 @@ export default function SalesOrdersPage() {
                           </button>
 
                           <button
-                            onClick={() => handleConfirmSo(so.id)}
+                            onClick={() => handleConfirmSo(so.id, so.soNumber)}
+                            disabled={confirmingSoId === so.id}
                             className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-[11px] transition shadow-sm cursor-pointer"
                           >
-                            Konfirmasi SO
+                            {confirmingSoId === so.id ? "Memproses..." : "Konfirmasi SO"}
                           </button>
                         </>
                       )}
@@ -2011,4 +2027,3 @@ export default function SalesOrdersPage() {
     </div>
   );
 }
-

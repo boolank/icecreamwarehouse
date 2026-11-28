@@ -81,20 +81,32 @@ export default function PickingListPage() {
     try {
       const plData = await api.outbound.getPickingLists();
       if (Array.isArray(plData) && plData.length > 0) {
-        const mapped: PickingListRecord[] = plData.map((pl: any) => ({
-          id: pl.id,
-          plNumber: pl.plNumber || pl.pl_number,
-          soNumber: pl.salesOrder?.soNumber || pl.salesOrder?.so_number || `SO-${pl.soId}`,
-          customerName: pl.salesOrder?.customer?.name || "Pelanggan",
-          customerCategory: pl.salesOrder?.customer?.category?.name || "General Trade / Retail",
-          date: pl.createdAt
-            ? new Date(pl.createdAt).toISOString().replace("T", " ").substring(0, 16)
-            : "2026-11-07 10:00",
-          status: pl.status === "DONE" ? "SELESAI" : "DIPROSES",
-          pickerName: pl.assignee?.name || "Budi Santoso",
-          totalItems: (pl.items || []).length || 1,
-          pickedItems: (pl.items || []).filter((i: any) => i.isDone || i.is_done).length,
-          items: (pl.items || []).map((it: any) => {
+        const mapped: PickingListRecord[] = plData.map((pl: any) => {
+          const items = pl.items || [];
+          const linkedSalesOrder = items.find(
+            (item: any) =>
+              item.salesOrderItem?.salesOrder || item.sales_order_item?.sales_order
+          );
+          const salesOrder =
+            pl.salesOrder ||
+            linkedSalesOrder?.salesOrderItem?.salesOrder ||
+            linkedSalesOrder?.sales_order_item?.sales_order;
+          const customer = salesOrder?.customer;
+
+          return {
+            id: pl.id,
+            plNumber: pl.plNumber || pl.pl_number,
+            soNumber: salesOrder?.soNumber || salesOrder?.so_number || (pl.soId ? `SO-${pl.soId}` : "SO tidak diketahui"),
+            customerName: customer?.name || "Pelanggan",
+            customerCategory: customer?.category?.name || "General Trade / Retail",
+            date: pl.createdAt
+              ? new Date(pl.createdAt).toISOString().replace("T", " ").substring(0, 16)
+              : "2026-11-07 10:00",
+            status: pl.status === "DONE" ? "SELESAI" : "DIPROSES",
+            pickerName: pl.assignee?.name || "Budi Santoso",
+            totalItems: items.length || 1,
+            pickedItems: items.filter((i: any) => i.isDone || i.is_done).length,
+            items: items.map((it: any) => {
             const qtyDus = Math.round((it.qtyToPickBase || it.qty_to_pick_base || 600) / 60);
             return {
               id: it.id,
@@ -113,7 +125,8 @@ export default function PickingListPage() {
               sellingPrice: 120000,
             };
           }),
-        }));
+          };
+        });
         setPickingLists(mapped);
         setSelectedPL(mapped[0]);
       } else {
@@ -241,45 +254,11 @@ export default function PickingListPage() {
     setIsCompleting(true);
 
     try {
-      let doNum = "";
+      const completion = await api.outbound.completePicking(activePL.id);
+      const doNum = completion?.doNumber;
 
-      // 1. Simpan ke database via API completePicking
-      if (activePL.id) {
-        try {
-          const res = await api.outbound.completePicking(activePL.id);
-          if (res?.doNumber) {
-            doNum = res.doNumber;
-          }
-        } catch (apiErr: any) {
-          console.warn("Backend completePicking warning:", apiErr);
-        }
-      }
-
-      // 2. Jika backend belum mengembalikan doNumber (misal fallback ID), buat DO langsung ke backend
-      if (!doNum) {
-        try {
-          const createdDo = await api.outbound.createDeliveryOrder({
-            soId: 2,
-            vehiclePlate: "B 9124 KLD (Truk Reefer 4 Roda)",
-            departureTemp: -20.2,
-            notes: `Surat Jalan Outbound otomatis dari Picking List ${activePL.plNumber}`,
-          });
-          if (createdDo?.doNumber) {
-            doNum = createdDo.doNumber;
-          }
-        } catch (doErr) {
-          console.warn("Fallback createDeliveryOrder:", doErr);
-        }
-      }
-
-      if (!doNum) {
-        const now = new Date();
-        const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
-        doNum = `SJ-${ym}-0001`;
-      }
-
-      // 3. Simpan data Surat Jalan ke localStorage agar sinkron seketika ke halaman /delivery
-      if (typeof window !== "undefined") {
+      // Cache hanya diperbarui setelah backend berhasil menyelesaikan picking dan menerbitkan DO.
+      if (typeof window !== "undefined" && doNum) {
         try {
           const existingCache = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
           const totalBoxes = activePL.items.reduce((s, i) => s + (i.requestedQty || 10), 0) || 20;
@@ -326,7 +305,11 @@ export default function PickingListPage() {
       );
 
       setSuccessMessage(
-        `Picking List ${activePL.plNumber} berhasil diselesaikan! Stok reservasi dipotong di database, 2 Jurnal Otomatis terbit, dan Dokumen Surat Jalan ${doNum} telah diterbitkan dan tersedia di menu Pengiriman & Surat Jalan (Delivery).`
+        `Picking List ${activePL.plNumber} berhasil diselesaikan! Stok telah dipotong di database dan ${
+          doNum
+            ? `Surat Jalan ${doNum} telah diterbitkan dan tersedia di menu Pengiriman & Surat Jalan (Delivery).`
+            : "Surat Jalan telah diterbitkan."
+        }`
       );
       setTimeout(() => setSuccessMessage(null), 12000);
 
@@ -334,7 +317,16 @@ export default function PickingListPage() {
       loadPickingLists();
     } catch (err: any) {
       console.error("Gagal menyelesaikan picking:", err);
-      alert("Terjadi kendala saat konfirmasi picking: " + (err.message || ""));
+      const responseMessage =
+        err?.response?.data?.error?.message ??
+        err?.response?.data?.message ??
+        err?.message;
+      alert(
+        "Terjadi kendala saat konfirmasi picking: " +
+          (Array.isArray(responseMessage)
+            ? responseMessage.join(", ")
+            : responseMessage || "Kesalahan tidak diketahui.")
+      );
     } finally {
       setIsCompleting(false);
     }
@@ -937,82 +929,30 @@ export default function PickingListPage() {
               <button
                 type="button"
                 onClick={async () => {
-                  const chosenSo = availableSos.find((s) => s.id === selectedSoId);
                   setIsGenerating(true);
                   try {
-                    let backendDone = false;
-                    if (selectedSoId && Number(selectedSoId) < 1000000) {
-                      try {
-                        const res = await api.outbound.generatePickingList(Number(selectedSoId));
-                        if (res) {
-                          backendDone = true;
-                          await loadPickingLists();
-                          setSuccessMessage(
-                            `Picking list ${res.plNumber || "baru"} berhasil dibuat dengan rekomendasi batch FEFO dari stok rak gudang!`
-                          );
-                        }
-                      } catch (beErr: any) {
-                        console.warn("Backend generate picking list error:", beErr);
-                      }
+                    const res = await api.outbound.generatePickingList(Number(selectedSoId));
+                    if (!res?.id) {
+                      throw new Error("Server tidak mengembalikan Picking List yang tersimpan.");
                     }
-
-                    if (!backendDone && chosenSo) {
-                      const newPl: PickingListRecord = {
-                        id: Date.now(),
-                        plNumber: `PL-202611-${String(pickingLists.length + 1).padStart(3, "0")}`,
-                        soNumber: chosenSo.soNumber,
-                        customerName: chosenSo.customerName,
-                        customerCategory: "General Trade / Retail",
-                        date: new Date().toISOString().replace("T", " ").substring(0, 16),
-                        status: "DIPROSES",
-                        pickerName: "Budi Santoso",
-                        totalItems: 2,
-                        pickedItems: 0,
-                        items: [
-                          {
-                            id: 201,
-                            productCode: "KRD-MAN-60",
-                            productName: "Big Mango",
-                            batchNumber: "B-KRD-MAN-1126",
-                            expiryDate: "2027-10-15",
-                            daysToExpiry: 345,
-                            locationCode: "FRZ-A / RAK-01",
-                            requestedQty: 10,
-                            uomName: "DUS (60 Pcs)",
-                            baseQtyPcs: 600,
-                            pickedQty: 0,
-                            isPicked: false,
-                            unitCost: 66000,
-                            sellingPrice: 120000,
-                          },
-                          {
-                            id: 202,
-                            productCode: "KRD-GLD-40",
-                            productName: "Golden Corn",
-                            batchNumber: "B-KRD-GLD-1126",
-                            expiryDate: "2027-09-10",
-                            daysToExpiry: 310,
-                            locationCode: "FRZ-B / RAK-01",
-                            requestedQty: 10,
-                            uomName: "DUS (40 Pcs)",
-                            baseQtyPcs: 400,
-                            pickedQty: 0,
-                            isPicked: false,
-                            unitCost: 64000,
-                            sellingPrice: 120000,
-                          },
-                        ],
-                      };
-                      setPickingLists([newPl, ...pickingLists]);
-                      setSelectedPL(newPl);
-                      setSuccessMessage(
-                        "Picking list baru berhasil dibuat dengan rekomendasi batch FEFO!"
-                      );
-                    }
+                    await loadPickingLists();
+                    setSuccessMessage(
+                      `Picking list ${res.plNumber || res.pl_number || "baru"} berhasil dibuat dengan rekomendasi batch FEFO dari stok rak gudang!`
+                    );
                     setShowGenerateModal(false);
                     setTimeout(() => setSuccessMessage(null), 8000);
                   } catch (err: any) {
-                    alert("Gagal memproses picking list: " + (err.message || ""));
+                    console.error("Gagal membuat picking list:", err);
+                    const responseMessage =
+                      err?.response?.data?.error?.message ??
+                      err?.response?.data?.message ??
+                      err?.message;
+                    alert(
+                      "Gagal memproses picking list: " +
+                        (Array.isArray(responseMessage)
+                          ? responseMessage.join(", ")
+                          : responseMessage || "Kesalahan tidak diketahui.")
+                    );
                   } finally {
                     setIsGenerating(false);
                   }
@@ -1214,5 +1154,3 @@ export default function PickingListPage() {
     </div>
   );
 }
-
-
