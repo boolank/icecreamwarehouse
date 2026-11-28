@@ -84,8 +84,6 @@ export class SalesOrderItem {
     precision: 15,
     scale: 2,
     default: 0.0,
-    insert: false,
-    update: false,
   })
   subtotal: number;
 

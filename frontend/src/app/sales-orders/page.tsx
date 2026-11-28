@@ -401,7 +401,7 @@ export default function SalesOrdersPage() {
             const price = Number(it.unitPrice || it.unit_price || 0);
             const discAmt = discType === "PER_PCS" && discPerPcs > 0
               ? qty * factor * discPerPcs
-              : (qty * price * discPct) / 100;
+              : Math.round((qty * price * discPct) / 100);
             return {
               sku: it.product?.sku || `SKU-${it.productId}`,
               name: it.product?.name || "Es Krim Korudo",
@@ -415,7 +415,7 @@ export default function SalesOrdersPage() {
               conversionRatio: factor,
               discountPct: discPct,
               discountAmount: discAmt,
-              subtotal: Number(it.subtotal || (qty * price - discAmt)),
+              subtotal: Number(it.subtotal ?? (qty * price - discAmt)),
             };
           }),
           notes: so.notes,
@@ -631,7 +631,7 @@ export default function SalesOrdersPage() {
     if (item.discountType === "PER_PCS") {
       return sum + item.orderedQty * factor * (item.discountPerPcs || 0);
     }
-    return sum + item.orderedQty * item.unitPrice * (item.discountPct / 100);
+    return sum + Math.round(item.orderedQty * item.unitPrice * (item.discountPct / 100));
   }, 0);
   const formTotalDiscount = formItemDiscount + Number(formData.orderDiscountAmount || 0);
   const formDpp = Math.max(0, formGross - formTotalDiscount);

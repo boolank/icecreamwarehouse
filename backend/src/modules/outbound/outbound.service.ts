@@ -168,23 +168,29 @@ export class OutboundService {
         unitPrice = 120000; // Standar harga Dus
       }
 
+      const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
+      const factor = Number(uom?.conversion_factor || 60);
+
       let discountPct = Number(item.discountPct || 0);
       const discountPerPcs = Number(item.discountPerPcs || 0);
       const discountType = item.discountType || (discountPerPcs > 0 ? "PER_PCS" : "PERCENT");
 
+      const lineGross = item.orderedQty * unitPrice;
+      let lineDisc = 0;
+
       if (discountType === "PER_PCS" && discountPerPcs > 0) {
-        // Ambil uom untuk tahu rasio konversi dus ke pcs (misal: 1 dus = 60 pcs)
-        const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
-        const factor = Number(uom?.conversion_factor || 60);
-        const discPerDus = discountPerPcs * factor;
+        // Hitung langsung nominal diskon eksak per pcs (tanpa lewat pembulatan %)
+        lineDisc = item.orderedQty * factor * discountPerPcs;
         if (unitPrice > 0) {
-          // Hitung persentase diskon ekuivalen untuk kolom subtotal generated DB
-          discountPct = Number(((discPerDus / unitPrice) * 100).toFixed(4));
+          // Simpan persentase ekuivalen hanya sebagai informasi display
+          discountPct = Number((((discountPerPcs * factor) / unitPrice) * 100).toFixed(2));
         }
+      } else {
+        // Diskon persentase: bulatkan ke Rupiah penuh (Math.round)
+        lineDisc = Math.round(lineGross * (discountPct / 100));
       }
 
-      const lineGross = item.orderedQty * unitPrice;
-      const lineDisc = lineGross * (discountPct / 100);
+      const lineSubtotal = Math.max(0, lineGross - lineDisc);
       grossSubtotal += lineGross;
       totalDiscount += lineDisc;
 
@@ -197,6 +203,7 @@ export class OutboundService {
         discountPct,
         discountType,
         discountPerPcs,
+        subtotal: lineSubtotal,
         createdBy: userId,
       });
       soItems.push(soItem);
@@ -288,11 +295,28 @@ export class OutboundService {
       let totalDiscount = 0;
       const soItems: SalesOrderItem[] = [];
 
+      const effectiveCustomer = await this.customerRepo.findOne({
+        where: { id: so.customerId },
+      });
+
       for (const item of dto.items) {
         const uom = await this.uomRepo.findOne({ where: { id: item.productUomId } });
         const factor = Number(uom?.conversion_factor || 60);
 
         let unitPrice = Number(item.unitPrice || 0);
+        if (unitPrice <= 0 && effectiveCustomer?.category_id) {
+          const matrixPrice = await this.priceRepo.findOne({
+            where: {
+              product_id: item.productId,
+              product_uom_id: item.productUomId,
+              category_id: effectiveCustomer.category_id,
+              is_active: true,
+            },
+          });
+          if (matrixPrice) {
+            unitPrice = Number(matrixPrice.price);
+          }
+        }
         if (unitPrice <= 0) {
           unitPrice = 120000;
         }
@@ -301,16 +325,19 @@ export class OutboundService {
         const discountPerPcs = Number(item.discountPerPcs || 0);
         const discountType = item.discountType || (discountPerPcs > 0 ? "PER_PCS" : "PERCENT");
 
+        const lineGross = item.orderedQty * unitPrice;
+        let lineDisc = 0;
+
         if (discountType === "PER_PCS" && discountPerPcs > 0) {
-          const discPerDus = discountPerPcs * factor;
+          lineDisc = item.orderedQty * factor * discountPerPcs;
           if (unitPrice > 0) {
-            discountPct = Number(((discPerDus / unitPrice) * 100).toFixed(2));
+            discountPct = Number((((discountPerPcs * factor) / unitPrice) * 100).toFixed(2));
           }
+        } else {
+          lineDisc = Math.round(lineGross * (discountPct / 100));
         }
 
-        const lineGross = item.orderedQty * unitPrice;
-        const lineDisc = lineGross * (discountPct / 100);
-
+        const lineSubtotal = Math.max(0, lineGross - lineDisc);
         grossSubtotal += lineGross;
         totalDiscount += lineDisc;
 
@@ -324,6 +351,7 @@ export class OutboundService {
           discountPct,
           discountType,
           discountPerPcs,
+          subtotal: lineSubtotal,
           createdBy: userId,
         });
         soItems.push(soItem);
