@@ -47,4 +47,7 @@ Thumbs.db
 # Scratch scripts
 scratch/
 
+# Live data folder
+LIVEDATA/
+
 
