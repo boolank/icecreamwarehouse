@@ -207,7 +207,7 @@ export class OutboundService {
     const so = this.soRepo.create({
       soNumber,
       customerId: dto.customerId,
-      orderDate: new Date().toISOString().split("T")[0],
+      orderDate: dto.orderDate || new Date().toISOString().split("T")[0],
       requestedDate: dto.requestedDate,
       paymentType: dto.paymentType || "CREDIT",
       status: "DRAFT",
@@ -276,6 +276,7 @@ export class OutboundService {
     }
 
     if (dto.paymentType) so.paymentType = dto.paymentType;
+    if (dto.orderDate !== undefined) so.orderDate = dto.orderDate;
     if (dto.notes !== undefined) so.notes = dto.notes;
     if (dto.requestedDate !== undefined) so.requestedDate = dto.requestedDate;
 
@@ -719,7 +720,7 @@ export class OutboundService {
    */
   async updateDeliveryStatus(
     id: number,
-    dto: { status: string; truckTemp?: number; notes?: string },
+    dto: { status?: string; truckTemp?: number; departureTime?: string; deliveredAt?: string; notes?: string },
     userId?: number
   ) {
     const doRecord = await this.doRepo.findOne({
@@ -732,16 +733,22 @@ export class OutboundService {
 
     if (dto.status) doRecord.status = dto.status;
     if (dto.truckTemp !== undefined) doRecord.departureTemp = dto.truckTemp;
+    if (dto.departureTime) doRecord.departureTime = new Date(dto.departureTime);
+    if (dto.deliveredAt) doRecord.deliveredAt = new Date(dto.deliveredAt);
     if (dto.notes) doRecord.notes = dto.notes;
 
     if (dto.status === "DALAM_PENGIRIMAN") {
-      doRecord.departureTime = new Date();
+      if (!dto.departureTime) {
+        doRecord.departureTime = new Date();
+      }
       if (doRecord.salesOrder) {
         doRecord.salesOrder.status = "DELIVERING";
         await this.soRepo.save(doRecord.salesOrder);
       }
     } else if (dto.status === "TERKIRIM") {
-      doRecord.deliveredAt = new Date();
+      if (!dto.deliveredAt) {
+        doRecord.deliveredAt = new Date();
+      }
       if (doRecord.salesOrder) {
         doRecord.salesOrder.status = "DELIVERED";
         await this.soRepo.save(doRecord.salesOrder);
@@ -756,7 +763,7 @@ export class OutboundService {
    * 11. Buat Surat Jalan (Delivery Order)
    */
   async createDeliveryOrder(
-    dto: { soId?: number; vehiclePlate?: string; departureTemp?: number; notes?: string },
+    dto: { soId?: number; vehiclePlate?: string; departureTemp?: number; departureTime?: string; notes?: string },
     userId?: number
   ): Promise<DeliveryOrder> {
     const doNumber = await this.generateDoNumber();
@@ -765,6 +772,7 @@ export class OutboundService {
       soId: dto.soId || 2,
       vehiclePlate: dto.vehiclePlate || "B 9124 KLD (Truk Reefer 4 Roda)",
       departureTemp: dto.departureTemp || -20.2,
+      departureTime: dto.departureTime ? new Date(dto.departureTime) : undefined,
       status: "DIPROSES",
       notes: dto.notes || "Surat Jalan Outbound Resmi Cold Chain",
       createdBy: userId,

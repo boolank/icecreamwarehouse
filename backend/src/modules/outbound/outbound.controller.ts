@@ -102,7 +102,7 @@ export class OutboundController {
 
   @Post("delivery-orders")
   async createDeliveryOrder(
-    @Body() dto: { soId?: number; vehiclePlate?: string; departureTemp?: number; notes?: string },
+    @Body() dto: { soId?: number; vehiclePlate?: string; departureTemp?: number; departureTime?: string; notes?: string },
     @CurrentUser() user: any
   ) {
     return this.outboundService.createDeliveryOrder(dto, user?.userId);
@@ -117,7 +117,7 @@ export class OutboundController {
   @Roles("ADMIN_SISTEM", "STAF_GUDANG", "MANAJER_OPERASIONAL", "PENGEMUDI")
   async updateDeliveryStatus(
     @Param("id", ParseIntPipe) id: number,
-    @Body() dto: { status: string; truckTemp?: number; notes?: string },
+    @Body() dto: { status?: string; truckTemp?: number; departureTime?: string; deliveredAt?: string; notes?: string },
     @CurrentUser() user: any
   ) {
     return this.outboundService.updateDeliveryStatus(id, dto, user?.userId);

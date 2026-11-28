@@ -117,6 +117,7 @@ export default function SalesOrdersPage() {
   const [formData, setFormData] = useState({
     customerName: "Minimarket Fresh Express",
     category: "Modern Trade" as SalesOrderData["category"],
+    orderDate: new Date().toISOString().split("T")[0],
     paymentType: "CREDIT" as SalesOrderData["paymentType"],
     notes: "",
     orderDiscountAmount: 0,
@@ -434,6 +435,10 @@ export default function SalesOrdersPage() {
 
   const handleOpenCreateModal = () => {
     setEditingSo(null);
+    setFormData((prev) => ({
+      ...prev,
+      orderDate: new Date().toISOString().split("T")[0],
+    }));
     fetchDependencies();
     setIsModalOpen(true);
   };
@@ -452,6 +457,7 @@ export default function SalesOrdersPage() {
     setFormData({
       customerName: so.customerName,
       category: so.category,
+      orderDate: so.orderDate || new Date().toISOString().split("T")[0],
       paymentType: so.paymentType,
       notes: so.notes || "",
       orderDiscountAmount: so.orderDiscountAmount || 0,
@@ -655,6 +661,7 @@ export default function SalesOrdersPage() {
     try {
       const payload = {
         customerId: selectedCustomerId,
+        orderDate: formData.orderDate,
         paymentType: formData.paymentType,
         notes: formData.notes || `Sales order mitra ${formData.customerName}`,
         items: formData.items.map((it) => {
@@ -1042,7 +1049,7 @@ export default function SalesOrdersPage() {
             </div>
 
             <form onSubmit={handleSaveSo} className="mt-4 space-y-4 flex-1 overflow-y-auto pr-1 sm:pr-2">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Mitra Pelanggan (Database) <span className="text-rose-500">*</span>
@@ -1156,6 +1163,24 @@ export default function SalesOrdersPage() {
                     <option value="CREDIT">Kredit (Term of Payment)</option>
                     <option value="CASH">Tunai (Cash On Delivery)</option>
                   </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    Tanggal SO <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={formData.orderDate}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        orderDate: e.target.value,
+                      })
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
+                  />
                 </div>
               </div>
 

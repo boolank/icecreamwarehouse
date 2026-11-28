@@ -50,6 +50,10 @@ export class CreateSalesOrderDto {
 
   @IsOptional()
   @IsString()
+  orderDate?: string;
+
+  @IsOptional()
+  @IsString()
   requestedDate?: string;
 
   @IsOptional()

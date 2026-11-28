@@ -47,6 +47,10 @@ export default function DeliveryPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [selectedDeliveryForPrint, setSelectedDeliveryForPrint] = useState<DeliveryRecord | null>(null);
+  const [editingDispatchDo, setEditingDispatchDo] = useState<DeliveryRecord | null>(null);
+  const [dispatchDateInput, setDispatchDateInput] = useState<string>(
+    new Date().toISOString().split("T")[0]
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
 
@@ -155,6 +159,32 @@ export default function DeliveryPage() {
     } catch (err: any) {
       console.error("Gagal update status pengiriman:", err);
       alert("Gagal update status: " + (err.message || ""));
+    }
+  };
+
+  const handleSaveDispatchDate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDispatchDo || !dispatchDateInput) return;
+    try {
+      const isoDispatch = `${dispatchDateInput}T08:00:00`;
+      if (editingDispatchDo.id < 1000000) {
+        await api.outbound.updateDeliveryStatus(editingDispatchDo.id, {
+          departureTime: isoDispatch,
+        });
+      }
+      setDeliveries((prev) =>
+        prev.map((d) =>
+          d.id === editingDispatchDo.id
+            ? { ...d, dispatchTime: `${dispatchDateInput} 08:00` }
+            : d
+        )
+      );
+      setSuccessNotice(`Tanggal kirim DO ${editingDispatchDo.deliveryNumber} berhasil diperbarui ke ${dispatchDateInput}.`);
+      setTimeout(() => setSuccessNotice(null), 5000);
+      setEditingDispatchDo(null);
+      loadDeliveries();
+    } catch (err: any) {
+      alert("Gagal menyimpan tanggal kirim: " + (err.message || ""));
     }
   };
 
@@ -329,6 +359,7 @@ export default function DeliveryPage() {
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 <th className="py-3 px-4">No. Surat Jalan & SO</th>
+                <th className="py-3 px-4">Tanggal Kirim</th>
                 <th className="py-3 px-4">Tujuan / Pelanggan</th>
                 <th className="py-3 px-4">Armada & Supir</th>
                 <th className="py-3 px-4 text-center">Suhu Truk</th>
@@ -340,7 +371,7 @@ export default function DeliveryPage() {
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {filteredDeliveries.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 px-4 text-center">
+                  <td colSpan={8} className="py-12 px-4 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-slate-400">
                       <Truck className="w-10 h-10 mb-2 stroke-1 text-slate-300 dark:text-slate-600" />
                       <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">
@@ -371,6 +402,12 @@ export default function DeliveryPage() {
                     <p className="font-mono text-[10px] text-slate-400 mt-0.5">
                       Ref: {item.soNumber}
                     </p>
+                  </td>
+                  <td className="py-3.5 px-4">
+                    <div className="flex items-center gap-1.5 font-mono text-xs text-slate-700 dark:text-slate-300">
+                      <Calendar className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                      <span>{item.dispatchTime?.split(" ")[0] || "-"}</span>
+                    </div>
                   </td>
                   <td className="py-3.5 px-4">
                     <p className="font-semibold text-slate-900 dark:text-white">
@@ -436,6 +473,19 @@ export default function DeliveryPage() {
                           <span>Input Pembayaran</span>
                         </Link>
                       )}
+
+                      <button
+                        onClick={() => {
+                          setEditingDispatchDo(item);
+                          setDispatchDateInput(
+                            item.dispatchTime?.split(" ")[0] || new Date().toISOString().split("T")[0]
+                          );
+                        }}
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100 dark:hover:bg-slate-800 transition border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        title="Ubah Tanggal Kirim DO"
+                      >
+                        <Calendar className="w-4 h-4" />
+                      </button>
 
                       <button
                         onClick={() => setSelectedDeliveryForPrint(item)}
@@ -728,6 +778,62 @@ export default function DeliveryPage() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Atur Tanggal Kirim DO */}
+      {editingDispatchDo && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Atur Tanggal Kirim (Delivery Order)
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    {editingDispatchDo.deliveryNumber} • {editingDispatchDo.customerName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingDispatchDo(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveDispatchDate} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Tanggal Pengiriman (Surat Jalan) <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={dispatchDateInput}
+                  onChange={(e) => setDispatchDateInput(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingDispatchDo(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+                >
+                  Simpan Tanggal Kirim
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
