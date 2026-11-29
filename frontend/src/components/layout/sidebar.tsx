@@ -1,8 +1,10 @@
 "use client";
+import { showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { clearAuthSession } from "@/lib/api";
 import {
   LayoutDashboard,
   ThermometerSnowflake,
@@ -147,9 +149,9 @@ export function Sidebar({
   const router = useRouter();
 
   const [currentUser, setCurrentUser] = useState({
-    name: "Bambang Pratama",
-    role: "Manajer Gudang (Admin)",
-    initials: "BP",
+    name: "Pengguna",
+    role: "Staf",
+    initials: "US",
   });
 
   useEffect(() => {
@@ -162,10 +164,10 @@ export function Sidebar({
     } catch (e) {}
   }, []);
 
-  const handleLogout = () => {
-    if (confirm("Apakah Anda yakin ingin keluar dari sistem?")) {
-      localStorage.removeItem("icecream_user_session");
-      router.push("/login");
+  const handleLogout = async () => {
+    if (await confirm("Apakah Anda yakin ingin keluar dari sistem?")) {
+      clearAuthSession();
+      router.replace("/login");
     }
   };
 

@@ -1,6 +1,9 @@
 "use client";
+import { showAlert as alert } from "@/lib/dialogs";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import axios from "axios";
+import { api, ApiRole, ApiUser, ApiUserChangeLog } from "@/lib/api";
 import {
   Users,
   Plus,
@@ -26,14 +29,13 @@ import {
 } from "lucide-react";
 
 interface UserAccount {
-  id: string;
+  id: number;
   userCode: string;
   fullName: string;
   username: string;
   email: string;
   phone: string;
-  role: "ADMIN_SISTEM" | "MANAJER_GUDANG" | "OPERATOR_INBOUND" | "OPERATOR_COLDCHAIN" | "DRIVER_LOGISTIK" | "STAF_FINANCE";
-  roleName: string;
+  roles: ApiRole[];
   lastLoginAt: string;
   isActive: boolean;
 }
@@ -42,7 +44,7 @@ interface UserAuditLog {
   id: string;
   userCode: string;
   fullName: string;
-  action: "TAMBAH_PENGGUNA" | "UPDATE_DATA" | "UBAH_ROLE" | "RESET_PASSWORD" | "UBAH_STATUS";
+  action: string;
   changedBy: string;
   changedAt: string;
   notes: string;
@@ -53,147 +55,82 @@ interface UserAuditLog {
   }[];
 }
 
-const INITIAL_USERS: UserAccount[] = [
-  {
-    id: "u1",
-    userCode: "USR-001",
-    fullName: "Bambang Pratama",
-    username: "admin_gudang",
-    email: "bambang.pratama@frostflow.id",
-    phone: "0812-3456-7890",
-    role: "MANAJER_GUDANG",
-    roleName: "Manajer Gudang (Admin)",
-    lastLoginAt: "2026-10-31 08:30:12",
-    isActive: true,
-  },
-  {
-    id: "u2",
-    userCode: "USR-002",
-    fullName: "Nadia Rahma",
-    username: "nadia_ops",
-    email: "nadia.rahma@frostflow.id",
-    phone: "0813-8889-1122",
-    role: "OPERATOR_COLDCHAIN",
-    roleName: "Operator Cold Chain & Picking",
-    lastLoginAt: "2026-10-31 09:15:40",
-    isActive: true,
-  },
-  {
-    id: "u3",
-    userCode: "USR-003",
-    fullName: "Hendra Wijaya",
-    username: "hendra_finance",
-    email: "hendra.wijaya@frostflow.id",
-    phone: "0818-9990-2233",
-    role: "STAF_FINANCE",
-    roleName: "Staf Finance & Akuntansi",
-    lastLoginAt: "2026-10-30 17:45:00",
-    isActive: true,
-  },
-  {
-    id: "u4",
-    userCode: "USR-004",
-    fullName: "Siti Rahma",
-    username: "siti_inbound",
-    email: "siti.rahma@frostflow.id",
-    phone: "0817-2233-4455",
-    role: "OPERATOR_INBOUND",
-    roleName: "Operator Inbound & QC Suhu",
-    lastLoginAt: "2026-10-31 07:45:20",
-    isActive: true,
-  },
-  {
-    id: "u5",
-    userCode: "USR-005",
-    fullName: "Agus Santoso",
-    username: "agus_driver01",
-    email: "agus.santoso@frostflow.id",
-    phone: "0819-5566-7788",
-    role: "DRIVER_LOGISTIK",
-    roleName: "Driver Armada Truk Reefer",
-    lastLoginAt: "2026-10-30 14:10:05",
-    isActive: true,
-  },
-  {
-    id: "u6",
-    userCode: "USR-006",
-    fullName: "Rian Hidayat",
-    username: "rian_superadmin",
-    email: "rian.hidayat@frostflow.id",
-    phone: "0811-1234-5678",
-    role: "ADMIN_SISTEM",
-    roleName: "Administrator Sistem (IT)",
-    lastLoginAt: "2026-10-29 11:22:15",
-    isActive: true,
-  },
-  {
-    id: "u7",
-    userCode: "USR-007",
-    fullName: "Dimas Anggara",
-    username: "dimas_magang",
-    email: "dimas.anggara@frostflow.id",
-    phone: "0856-7890-1234",
-    role: "OPERATOR_COLDCHAIN",
-    roleName: "Operator Cold Chain & Picking",
-    lastLoginAt: "2026-10-25 16:00:00",
-    isActive: false,
-  },
-];
+const formatDateTime = (value: string | null | undefined) => {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleString("id-ID");
+};
 
-const INITIAL_AUDIT_LOGS: UserAuditLog[] = [
-  {
-    id: "aud-u-1",
-    userCode: "USR-001",
-    fullName: "Bambang Pratama",
-    action: "UPDATE_DATA",
-    changedBy: "Administrator Sistem (IT)",
-    changedAt: "2026-10-28 14:10:20",
-    notes: "Pembaruan nomor kontak darurat manajer gudang.",
-    changes: [
-      { field: "phone", oldValue: "0812-0000-1111", newValue: "0812-3456-7890" },
-    ],
-  },
-  {
-    id: "aud-u-2",
-    userCode: "USR-007",
-    fullName: "Dimas Anggara",
-    action: "UBAH_STATUS",
-    changedBy: "Bambang Pratama (Manajer Gudang)",
-    changedAt: "2026-10-26 09:00:00",
-    notes: "Penonaktifan akun staf magang selesai kontrak.",
-    changes: [
-      { field: "isActive", oldValue: "Aktif", newValue: "Non-Aktif" },
-    ],
-  },
-  {
-    id: "aud-u-3",
-    userCode: "USR-005",
-    fullName: "Agus Santoso",
-    action: "RESET_PASSWORD",
-    changedBy: "Bambang Pratama (Manajer Gudang)",
-    changedAt: "2026-10-24 10:15:00",
-    notes: "Permintaan reset kata sandi akun driver armada pengiriman.",
-    changes: [
-      { field: "password", oldValue: "******", newValue: "[Diperbarui]" },
-    ],
-  },
-];
+const getRequestErrorMessage = (error: unknown) => {
+  if (axios.isAxiosError<{ error?: { message?: string }; message?: string }>(error)) {
+    return error.response?.data?.error?.message ||
+      error.response?.data?.message ||
+      error.message ||
+      "Permintaan ke server gagal.";
+  }
+  return error instanceof Error ? error.message : "Permintaan ke server gagal.";
+};
 
-const ROLE_OPTIONS = [
-  { value: "MANAJER_GUDANG", label: "Manajer Gudang (Admin)", badgeClass: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20" },
-  { value: "OPERATOR_COLDCHAIN", label: "Operator Cold Chain & Picking", badgeClass: "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20" },
-  { value: "OPERATOR_INBOUND", label: "Operator Inbound & QC Suhu", badgeClass: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20" },
-  { value: "STAF_FINANCE", label: "Staf Finance & Akuntansi", badgeClass: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20" },
-  { value: "DRIVER_LOGISTIK", label: "Driver Armada Truk Reefer", badgeClass: "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20" },
-  { value: "ADMIN_SISTEM", label: "Administrator Sistem (IT)", badgeClass: "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20" },
-];
+const mapApiUser = (user: ApiUser): UserAccount => ({
+  id: user.id,
+  userCode: user.user_code,
+  fullName: user.full_name,
+  username: user.username,
+  email: user.email || "",
+  phone: user.phone || "",
+  roles: user.user_roles.map((userRole) => userRole.role),
+  lastLoginAt: formatDateTime(user.last_login_at),
+  isActive: user.is_active,
+});
+
+const formatAuditValue = (value: unknown) => {
+  if (value === null || value === undefined || value === "") return "-";
+  if (typeof value === "boolean") return value ? "Aktif" : "Nonaktif";
+  return typeof value === "string" ? value : JSON.stringify(value) || String(value);
+};
+
+const mapAuditLog = (log: ApiUserChangeLog, user: UserAccount): UserAuditLog => {
+  const changedColumns = log.changed_columns || [];
+  const action = log.operation === "INSERT"
+    ? "TAMBAH_PENGGUNA"
+    : changedColumns.includes("password_hash")
+      ? "RESET_PASSWORD"
+      : changedColumns.includes("is_active") && changedColumns.length === 1
+        ? "UBAH_STATUS"
+    : changedColumns.some((field) => field.includes("role"))
+      ? "UBAH_ROLE"
+      : "UPDATE_DATA";
+
+  return {
+    id: String(log.id),
+    userCode: user.userCode,
+    fullName: user.fullName,
+    action,
+    changedBy: log.user?.full_name || "Sistem",
+    changedAt: formatDateTime(log.created_at),
+    notes: changedColumns.length
+      ? `${log.operation}: ${changedColumns.join(", ")}`
+      : log.operation,
+    changes: changedColumns.map((field) => ({
+      field,
+      oldValue: formatAuditValue(log.old_data?.[field]),
+      newValue: formatAuditValue(log.new_data?.[field]),
+    })),
+  };
+};
 
 export default function UserManagementPage() {
-  const [users, setUsers] = useState<UserAccount[]>(INITIAL_USERS);
-  const [auditLogs, setAuditLogs] = useState<UserAuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [roles, setRoles] = useState<ApiRole[]>([]);
+  const [auditLogs, setAuditLogs] = useState<UserAuditLog[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [roleFilter, setRoleFilter] = useState("SEMUA");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [isAuditLoading, setIsAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -212,7 +149,7 @@ export default function UserManagementPage() {
     password: "",
     email: "",
     phone: "",
-    role: "OPERATOR_COLDCHAIN" as UserAccount["role"],
+    roles: [] as number[],
     isActive: true,
   });
 
@@ -221,7 +158,7 @@ export default function UserManagementPage() {
     fullName: "",
     email: "",
     phone: "",
-    role: "OPERATOR_COLDCHAIN" as UserAccount["role"],
+    roles: [] as number[],
     isActive: true,
   });
 
@@ -232,20 +169,57 @@ export default function UserManagementPage() {
     reason: "",
   });
 
+  const loadData = React.useCallback(async () => {
+    setIsLoading(true);
+    setRequestError(null);
+    try {
+      const apiRoles = await api.users.getRoles();
+      const apiUsers = await api.users.getAll();
+      setUsers(apiUsers.map(mapApiUser));
+      setRoles(apiRoles);
+    } catch (error) {
+      setRequestError(getRequestErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3000);
   };
 
-  const getRoleBadge = (role: UserAccount["role"]) => {
-    const item = ROLE_OPTIONS.find((r) => r.value === role);
-    return item ? item.badgeClass : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+  const getRoleBadge = (roleCode: string) => {
+    switch (roleCode) {
+      case "ADMIN_SISTEM":
+        return "bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20";
+      case "MANAJER_GUDANG":
+      case "OWNER":
+        return "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20";
+      case "OPERATOR_INBOUND":
+        return "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20";
+      case "OPERATOR_OUTBOUND":
+      case "PETUGAS_GUDANG":
+        return "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20";
+      case "DRIVER":
+        return "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20";
+      case "STAF_FINANCE":
+        return "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20";
+      default:
+        return "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 border-slate-300 dark:border-slate-700";
+    }
   };
 
-  const getRoleLabel = (role: UserAccount["role"]) => {
-    const item = ROLE_OPTIONS.find((r) => r.value === role);
-    return item ? item.label : role;
-  };
+  const getRoleLabel = (role: ApiRole) => role.role_name;
+
+  const toggleRoleSelection = (roleIds: number[], roleId: number) =>
+    roleIds.includes(roleId)
+      ? roleIds.filter((selectedRoleId) => selectedRoleId !== roleId)
+      : [...roleIds, roleId];
 
   const filteredUsers = users.filter((u) => {
     const matchesSearch =
@@ -253,71 +227,67 @@ export default function UserManagementPage() {
       u.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
       u.userCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
       u.email.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesRole = roleFilter === "SEMUA" || u.role === roleFilter;
+    const matchesRole = roleFilter === "SEMUA" ||
+      u.roles.some((role) => role.role_code === roleFilter);
     return matchesSearch && matchesRole;
   });
 
   // Open Add Modal
   const openAddModal = () => {
-    const nextNum = String(users.length + 1).padStart(3, "0");
+    const lastCode = users.reduce((maxCode, user) => {
+      const match = user.userCode.match(/(\d+)$/);
+      return Math.max(maxCode, match ? Number(match[1]) : 0);
+    }, 0);
+    const nextNum = String(lastCode + 1).padStart(4, "0");
     setNewUserData({
       userCode: `USR-${nextNum}`,
       fullName: "",
       username: "",
-      password: "password123",
+      password: "",
       email: "",
       phone: "",
-      role: "OPERATOR_COLDCHAIN",
+      roles: [],
       isActive: true,
     });
+    setRequestError(null);
     setIsAddModalOpen(true);
   };
 
   // Save Add Modal
-  const handleSaveUser = (e: React.FormEvent) => {
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newUserData.fullName.trim() || !newUserData.username.trim()) {
       alert("Nama lengkap dan username wajib diisi!");
       return;
     }
 
-    if (users.some((u) => u.username.toLowerCase() === newUserData.username.trim().toLowerCase())) {
-      alert(`Username '${newUserData.username}' sudah digunakan oleh pengguna lain!`);
+    if (newUserData.roles.length === 0) {
+      alert("Pilih minimal satu peran / hak akses!");
       return;
     }
 
-    const createdUser: UserAccount = {
-      id: `u-${Date.now()}`,
-      userCode: newUserData.userCode.trim().toUpperCase(),
-      fullName: newUserData.fullName.trim(),
-      username: newUserData.username.trim().toLowerCase(),
-      email: newUserData.email.trim() || `${newUserData.username.trim()}@frostflow.id`,
-      phone: newUserData.phone.trim() || "-",
-      role: newUserData.role,
-      roleName: getRoleLabel(newUserData.role),
-      lastLoginAt: "-",
-      isActive: newUserData.isActive,
-    };
-
-    const newLog: UserAuditLog = {
-      id: `aud-${Date.now()}`,
-      userCode: createdUser.userCode,
-      fullName: createdUser.fullName,
-      action: "TAMBAH_PENGGUNA",
-      changedBy: "Bambang Pratama (Manajer Gudang)",
-      changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-      notes: `Pendaftaran pengguna baru ${createdUser.fullName} (${createdUser.roleName})`,
-      changes: [
-        { field: "userCode", oldValue: "-", newValue: createdUser.userCode },
-        { field: "fullName", oldValue: "-", newValue: createdUser.fullName },
-        { field: "role", oldValue: "-", newValue: createdUser.roleName },
-      ],
-    };
-
-    setUsers([createdUser, ...users]);
-    setAuditLogs([newLog, ...auditLogs]);
-    setIsAddModalOpen(false);
-    showToast(`Pengguna ${createdUser.fullName} berhasil ditambahkan!`);
+    setIsSaving(true);
+    setRequestError(null);
+    try {
+      const created = await api.users.create({
+        user_code: newUserData.userCode.trim().toUpperCase(),
+        full_name: newUserData.fullName.trim(),
+        username: newUserData.username.trim().toLowerCase(),
+        password: newUserData.password,
+        email: newUserData.email.trim() || null,
+        phone: newUserData.phone.trim() || null,
+        is_active: newUserData.isActive,
+        role_ids: newUserData.roles,
+      });
+      const createdUser = mapApiUser(created);
+      setUsers((currentUsers) => [...currentUsers, createdUser]);
+      setIsAddModalOpen(false);
+      showToast(`Pengguna ${createdUser.fullName} berhasil ditambahkan!`);
+    } catch (error) {
+      setRequestError(getRequestErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Open Edit Modal
@@ -327,94 +297,71 @@ export default function UserManagementPage() {
       fullName: user.fullName,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      roles: user.roles.map((role) => role.id),
       isActive: user.isActive,
     });
+    setRequestError(null);
     setIsEditModalOpen(true);
   };
 
   // Save Edit Modal
-  const handleUpdateUser = (e: React.FormEvent) => {
+  const handleUpdateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeUser) return;
 
-    const diffs: { field: string; oldValue: string; newValue: string }[] = [];
-    if (activeUser.fullName !== editUserData.fullName) {
-      diffs.push({ field: "fullName", oldValue: activeUser.fullName, newValue: editUserData.fullName });
-    }
-    if (activeUser.email !== editUserData.email) {
-      diffs.push({ field: "email", oldValue: activeUser.email, newValue: editUserData.email });
-    }
-    if (activeUser.phone !== editUserData.phone) {
-      diffs.push({ field: "phone", oldValue: activeUser.phone, newValue: editUserData.phone });
-    }
-    if (activeUser.role !== editUserData.role) {
-      diffs.push({ field: "role", oldValue: activeUser.roleName, newValue: getRoleLabel(editUserData.role) });
-    }
-    if (activeUser.isActive !== editUserData.isActive) {
-      diffs.push({ field: "isActive", oldValue: activeUser.isActive ? "Aktif" : "Non-Aktif", newValue: editUserData.isActive ? "Aktif" : "Non-Aktif" });
+    if (editUserData.roles.length === 0) {
+      alert("Pilih minimal satu peran / hak akses!");
+      return;
     }
 
-    const updatedUsers = users.map((u) => {
-      if (u.id === activeUser.id) {
-        return {
-          ...u,
-          fullName: editUserData.fullName.trim(),
-          email: editUserData.email.trim(),
-          phone: editUserData.phone.trim(),
-          role: editUserData.role,
-          roleName: getRoleLabel(editUserData.role),
-          isActive: editUserData.isActive,
-        };
-      }
-      return u;
-    });
-
-    if (diffs.length > 0) {
-      const newLog: UserAuditLog = {
-        id: `aud-${Date.now()}`,
-        userCode: activeUser.userCode,
-        fullName: editUserData.fullName,
-        action: "UPDATE_DATA",
-        changedBy: "Bambang Pratama (Manajer Gudang)",
-        changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-        notes: `Pembaruan data profil pengguna ${activeUser.userCode}`,
-        changes: diffs,
-      };
-      setAuditLogs([newLog, ...auditLogs]);
+    setIsSaving(true);
+    setRequestError(null);
+    try {
+      const updated = await api.users.update(activeUser.id, {
+        full_name: editUserData.fullName.trim(),
+        email: editUserData.email.trim() || null,
+        phone: editUserData.phone.trim() || null,
+        role_ids: editUserData.roles,
+        is_active: editUserData.isActive,
+      });
+      const updatedUser = mapApiUser(updated);
+      setUsers((currentUsers) =>
+        currentUsers.map((user) => user.id === updatedUser.id ? updatedUser : user),
+      );
+      setIsEditModalOpen(false);
+      showToast(`Data pengguna ${updatedUser.fullName} berhasil diperbarui!`);
+    } catch (error) {
+      setRequestError(getRequestErrorMessage(error));
+    } finally {
+      setIsSaving(false);
     }
-
-    setUsers(updatedUsers);
-    setIsEditModalOpen(false);
-    showToast(`Data pengguna ${activeUser.fullName} berhasil diperbarui!`);
   };
 
   // Toggle User Active Status
-  const handleToggleStatus = (user: UserAccount) => {
-    if (user.role === "ADMIN_SISTEM" && user.isActive) {
+  const handleToggleStatus = async (user: UserAccount) => {
+    if (user.roles.some((role) => role.role_code === "ADMIN_SISTEM") && user.isActive) {
       alert("Administrator Sistem utama tidak dapat dinonaktifkan demi keselamatan operasional server!");
       return;
     }
 
     const nextStatus = !user.isActive;
-    const updatedUsers = users.map((u) => (u.id === user.id ? { ...u, isActive: nextStatus } : u));
-
-    const newLog: UserAuditLog = {
-      id: `aud-${Date.now()}`,
-      userCode: user.userCode,
-      fullName: user.fullName,
-      action: "UBAH_STATUS",
-      changedBy: "Bambang Pratama (Manajer Gudang)",
-      changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-      notes: `Perubahan status akun ${user.userCode} menjadi ${nextStatus ? "AKTIF" : "NON-AKTIF"}`,
-      changes: [
-        { field: "isActive", oldValue: user.isActive ? "Aktif" : "Non-Aktif", newValue: nextStatus ? "Aktif" : "Non-Aktif" },
-      ],
-    };
-
-    setUsers(updatedUsers);
-    setAuditLogs([newLog, ...auditLogs]);
-    showToast(`Status pengguna ${user.fullName} diubah menjadi ${nextStatus ? "AKTIF" : "NON-AKTIF"}`);
+    setRequestError(null);
+    setIsSaving(true);
+    try {
+      await api.users.toggleStatus(user.id);
+      setUsers((currentUsers) =>
+        currentUsers.map((currentUser) =>
+          currentUser.id === user.id
+            ? { ...currentUser, isActive: nextStatus }
+            : currentUser,
+        ),
+      );
+      showToast(`Status pengguna ${user.fullName} diubah menjadi ${nextStatus ? "AKTIF" : "NON-AKTIF"}`);
+    } catch (error) {
+      setRequestError(getRequestErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Open Reset Password Modal
@@ -429,7 +376,7 @@ export default function UserManagementPage() {
   };
 
   // Save Reset Password Modal
-  const handleSaveResetPassword = (e: React.FormEvent) => {
+  const handleSaveResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeUser) return;
 
@@ -443,28 +390,37 @@ export default function UserManagementPage() {
       return;
     }
 
-    const newLog: UserAuditLog = {
-      id: `aud-${Date.now()}`,
-      userCode: activeUser.userCode,
-      fullName: activeUser.fullName,
-      action: "RESET_PASSWORD",
-      changedBy: "Bambang Pratama (Manajer Gudang)",
-      changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-      notes: `Reset kata sandi pengguna: ${resetPasswordData.reason}`,
-      changes: [
-        { field: "password", oldValue: "******", newValue: "[Kata Sandi Baru Disimpan]" },
-      ],
-    };
-
-    setAuditLogs([newLog, ...auditLogs]);
-    setIsResetPasswordModalOpen(false);
-    showToast(`Kata sandi pengguna ${activeUser.fullName} berhasil direset!`);
+    setIsSaving(true);
+    setRequestError(null);
+    try {
+      await api.users.resetPassword(activeUser.id, {
+        new_password: resetPasswordData.newPassword,
+        reason: resetPasswordData.reason.trim(),
+      });
+      setIsResetPasswordModalOpen(false);
+      showToast(`Kata sandi pengguna ${activeUser.fullName} berhasil direset!`);
+    } catch (error) {
+      setRequestError(getRequestErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Open Audit Modal
-  const openAuditModal = (user: UserAccount) => {
+  const openAuditModal = async (user: UserAccount) => {
     setActiveUser(user);
     setIsAuditModalOpen(true);
+    setAuditLogs([]);
+    setAuditError(null);
+    setIsAuditLoading(true);
+    try {
+      const records = await api.users.getAuditLogs(user.id);
+      setAuditLogs(records.map((record) => mapAuditLog(record, user)));
+    } catch (error) {
+      setAuditError(getRequestErrorMessage(error));
+    } finally {
+      setIsAuditLoading(false);
+    }
   };
 
   const getActionBadgeClass = (action: UserAuditLog["action"]) => {
@@ -483,9 +439,7 @@ export default function UserManagementPage() {
     }
   };
 
-  const activeAuditRecords = activeUser
-    ? auditLogs.filter((log) => log.userCode === activeUser.userCode)
-    : [];
+  const activeAuditRecords = auditLogs;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -494,6 +448,15 @@ export default function UserManagementPage() {
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 bg-emerald-600 text-white rounded-xl shadow-lg animate-in fade-in slide-in-from-bottom-2 duration-200 text-xs font-semibold">
           <CheckCircle2 className="w-4 h-4" />
           <span>{toastMsg}</span>
+        </div>
+      )}
+      {requestError && (
+        <div role="alert" className="fixed top-5 right-5 z-[60] flex max-w-lg items-center gap-2.5 px-4 py-3 bg-rose-600 text-white rounded-xl shadow-lg text-xs font-semibold">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{requestError}</span>
+          <button type="button" onClick={() => setRequestError(null)} aria-label="Tutup pesan error">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
@@ -517,6 +480,7 @@ export default function UserManagementPage() {
 
         <button
           onClick={openAddModal}
+          disabled={isLoading || roles.length === 0}
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
         >
           <Plus className="w-4 h-4" />
@@ -549,7 +513,7 @@ export default function UserManagementPage() {
             Operasional Cold Chain
           </span>
           <span className="text-2xl font-bold text-cyan-600 dark:text-cyan-400 mt-1 block">
-            {users.filter((u) => u.role.includes("OPERATOR") || u.role.includes("GUDANG")).length} <span className="text-xs font-normal text-slate-400">Personel</span>
+            {users.filter((u) => u.roles.some((role) => role.role_code.includes("OPERATOR") || role.role_code.includes("GUDANG"))).length} <span className="text-xs font-normal text-slate-400">Personel</span>
           </span>
         </div>
 
@@ -558,7 +522,7 @@ export default function UserManagementPage() {
             Finance &amp; Logistik
           </span>
           <span className="text-2xl font-bold text-indigo-600 dark:text-indigo-400 mt-1 block">
-            {users.filter((u) => u.role === "STAF_FINANCE" || u.role === "DRIVER_LOGISTIK").length} <span className="text-xs font-normal text-slate-400">Personel</span>
+            {users.filter((u) => u.roles.some((role) => role.role_code === "STAF_FINANCE" || role.role_code === "DRIVER")).length} <span className="text-xs font-normal text-slate-400">Personel</span>
           </span>
         </div>
       </div>
@@ -588,17 +552,17 @@ export default function UserManagementPage() {
           >
             Semua Peran
           </button>
-          {ROLE_OPTIONS.map((opt) => (
+          {roles.map((opt) => (
             <button
-              key={opt.value}
-              onClick={() => setRoleFilter(opt.value)}
+              key={opt.id}
+              onClick={() => setRoleFilter(opt.role_code)}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                roleFilter === opt.value
+                roleFilter === opt.role_code
                   ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
                   : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 border border-transparent"
               }`}
             >
-              {opt.label.split(" ")[0]}
+              {opt.role_name}
             </button>
           ))}
         </div>
@@ -620,7 +584,19 @@ export default function UserManagementPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {filteredUsers.map((user) => (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                    Memuat data pengguna dari database...
+                  </td>
+                </tr>
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-10 text-center text-slate-500">
+                    Tidak ada pengguna yang cocok dengan pencarian.
+                  </td>
+                </tr>
+              ) : filteredUsers.map((user) => (
                 <tr
                   key={user.id}
                   className={`hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors ${
@@ -650,13 +626,16 @@ export default function UserManagementPage() {
                   </td>
 
                   <td className="px-5 py-3.5">
-                    <span
-                      className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold border ${getRoleBadge(
-                        user.role
-                      )}`}
-                    >
-                      {user.roleName}
-                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {user.roles.map((role) => (
+                        <span
+                          key={role.id}
+                          className={`inline-flex px-2 py-0.5 rounded text-[10px] font-semibold border ${getRoleBadge(role.role_code)}`}
+                        >
+                          {getRoleLabel(role)}
+                        </span>
+                      ))}
+                    </div>
                   </td>
 
                   <td className="px-5 py-3.5 text-slate-500 dark:text-slate-400 space-y-0.5">
@@ -678,8 +657,9 @@ export default function UserManagementPage() {
                     <button
                       type="button"
                       onClick={() => handleToggleStatus(user)}
+                      disabled={isSaving}
                       title={user.isActive ? "Klik untuk nonaktifkan" : "Klik untuk aktifkan"}
-                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium transition cursor-pointer disabled:opacity-60 ${
                         user.isActive
                           ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20"
                           : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border border-slate-300 dark:border-slate-700 hover:bg-slate-200"
@@ -767,22 +747,23 @@ export default function UserManagementPage() {
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Peran / Hak Akses <span className="text-rose-500">*</span>
                   </label>
-                  <select
-                    value={newUserData.role}
-                    onChange={(e) =>
-                      setNewUserData({
-                        ...newUserData,
-                        role: e.target.value as UserAccount["role"],
-                      })
-                    }
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500/40"
-                  >
-                    {ROLE_OPTIONS.map((r) => (
-                      <option key={r.value} value={r.value}>
-                        {r.label}
-                      </option>
+                  <div className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 space-y-2">
+                    {roles.map((r) => (
+                      <label key={r.id} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newUserData.roles.includes(r.id)}
+                          onChange={() => setNewUserData({
+                            ...newUserData,
+                            roles: toggleRoleSelection(newUserData.roles, r.id),
+                          })}
+                          className="rounded text-cyan-600 focus:ring-0 cursor-pointer"
+                        />
+                        {r.role_name}
+                      </label>
                     ))}
-                  </select>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-400">Pilih satu atau lebih peran.</p>
                 </div>
               </div>
 
@@ -886,9 +867,10 @@ export default function UserManagementPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-medium shadow-sm transition"
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-xs font-medium shadow-sm transition"
                 >
-                  Simpan Pengguna
+                  {isSaving ? "Menyimpan..." : "Simpan Pengguna"}
                 </button>
               </div>
             </form>
@@ -940,22 +922,23 @@ export default function UserManagementPage() {
                 <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Peran / Hak Akses
                 </label>
-                <select
-                  value={editUserData.role}
-                  onChange={(e) =>
-                    setEditUserData({
-                      ...editUserData,
-                      role: e.target.value as UserAccount["role"],
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-                >
-                  {ROLE_OPTIONS.map((r) => (
-                    <option key={r.value} value={r.value}>
-                      {r.label}
-                    </option>
+                <div className="w-full rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-2.5 space-y-2">
+                  {roles.map((r) => (
+                  <label key={r.id} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                      checked={editUserData.roles.includes(r.id)}
+                        onChange={() => setEditUserData({
+                          ...editUserData,
+                        roles: toggleRoleSelection(editUserData.roles, r.id),
+                        })}
+                        className="rounded text-indigo-600 focus:ring-0 cursor-pointer"
+                      />
+                    {r.role_name}
+                    </label>
                   ))}
-                </select>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-400">Pilih satu atau lebih peran.</p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1016,9 +999,10 @@ export default function UserManagementPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium shadow-sm transition"
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-medium shadow-sm transition"
                 >
-                  Simpan Perubahan
+                  {isSaving ? "Menyimpan..." : "Simpan Perubahan"}
                 </button>
               </div>
             </form>
@@ -1109,9 +1093,10 @@ export default function UserManagementPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-medium shadow-sm transition"
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white text-xs font-medium shadow-sm transition"
                 >
-                  Simpan Kata Sandi
+                  {isSaving ? "Menyimpan..." : "Simpan Kata Sandi"}
                 </button>
               </div>
             </form>
@@ -1146,7 +1131,15 @@ export default function UserManagementPage() {
             </div>
 
             <div className="mt-4 max-h-[60vh] overflow-y-auto space-y-3 pr-1">
-              {activeAuditRecords.length === 0 ? (
+              {isAuditLoading ? (
+                <div className="p-8 text-center text-slate-400 text-xs">
+                  Memuat riwayat audit...
+                </div>
+              ) : auditError ? (
+                <div role="alert" className="p-8 text-center text-rose-500 text-xs">
+                  {auditError}
+                </div>
+              ) : activeAuditRecords.length === 0 ? (
                 <div className="p-8 text-center text-slate-400 text-xs">
                   Belum ada catatan riwayat perubahan untuk akun ini.
                 </div>

@@ -1,57 +1,19 @@
 "use client";
+import { showAlert as alert } from "@/lib/dialogs";
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Snowflake, Lock, User, Eye, EyeOff, ShieldCheck, ThermometerSnowflake, CheckCircle2 } from "lucide-react";
-
-const DEMO_ACCOUNTS = [
-  {
-    name: "Bambang Pratama",
-    username: "admin_gudang",
-    role: "Manajer Gudang (Admin)",
-    email: "bambang.pratama@frostflow.id",
-    initials: "BP",
-    password: "password123",
-  },
-  {
-    name: "Nadia Rahma",
-    username: "nadia_ops",
-    role: "Operator Cold Chain & Picking",
-    email: "nadia.rahma@frostflow.id",
-    initials: "NR",
-    password: "password123",
-  },
-  {
-    name: "Hendra Wijaya",
-    username: "hendra_finance",
-    role: "Staf Finance & Akuntansi",
-    email: "hendra.wijaya@frostflow.id",
-    initials: "HW",
-    password: "password123",
-  },
-  {
-    name: "Siti Rahma",
-    username: "siti_inbound",
-    role: "Operator Inbound & QC Suhu",
-    email: "siti.rahma@frostflow.id",
-    initials: "SR",
-    password: "password123",
-  },
-];
+import axios from "axios";
+import { Snowflake, Lock, User, Eye, EyeOff, ShieldCheck, ThermometerSnowflake } from "lucide-react";
+import { api, clearAuthSession } from "@/lib/api";
 
 export default function LoginPage() {
-  const [username, setUsername] = useState("admin_gudang");
-  const [password, setPassword] = useState("password123");
+  const [username, setUsername] = useState("deri_atr");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
-
-  const handleSelectDemo = (acc: typeof DEMO_ACCOUNTS[0]) => {
-    setUsername(acc.username);
-    setPassword(acc.password);
-    setError(null);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,50 +23,39 @@ export default function LoginPage() {
     try {
       if (!username || !password) {
         setError("Nama pengguna dan kata sandi wajib diisi!");
-        setLoading(false);
         return;
       }
 
-      // Hubungkan ke Backend PostgreSQL /api/v1/auth/login
-      const res = await fetch("http://localhost:3001/api/v1/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
-      });
-
-      const json = await res.json();
-      if (json.success && json.data?.access_token) {
-        const token = json.data.access_token;
-        const user = json.data.user;
-        localStorage.setItem("token", token);
-        localStorage.setItem("access_token", token);
+      clearAuthSession();
+      const user = await api.auth.login(username.trim(), password);
+      if (user?.access_token && user.user) {
         localStorage.setItem("icecream_user_session", JSON.stringify({
-          name: user.full_name,
-          username: user.username,
-          role: user.roles?.join(", ") || "Operator",
-          email: user.email,
-          initials: user.full_name?.substring(0, 2).toUpperCase() || "US",
+          name: user.user.full_name,
+          username: user.user.username,
+          role: user.user.roles?.join(", ") || "User",
+          email: user.user.email,
+          initials: user.user.full_name?.substring(0, 2).toUpperCase() || "US",
         }));
-        router.push("/");
+        router.replace("/");
       } else {
-        const msg = json.error?.message || "Nama pengguna atau kata sandi tidak valid.";
-        setError(Array.isArray(msg) ? msg.join(", ") : msg);
-        setLoading(false);
+        clearAuthSession();
+        setError("Respons autentikasi tidak valid. Silakan coba lagi.");
       }
-    } catch (err: any) {
-      console.warn("Login API error, fallback session:", err);
-      // Fallback untuk offline mode
-      const matched = DEMO_ACCOUNTS.find(
-        (a) => a.username.toLowerCase() === username.trim().toLowerCase()
-      ) || {
-        name: username.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
-        username: username.trim(),
-        role: "Manajer Gudang (Admin)",
-        email: `${username.trim()}@frostflow.id`,
-        initials: username.substring(0, 2).toUpperCase(),
-      };
-      localStorage.setItem("icecream_user_session", JSON.stringify(matched));
-      router.push("/");
+    } catch (err: unknown) {
+      clearAuthSession();
+      if (axios.isAxiosError<{ error?: { message?: string }; message?: string }>(err)) {
+        setError(
+          err.response?.data?.error?.message ||
+            err.response?.data?.message ||
+            (err.response
+              ? "Nama pengguna atau kata sandi tidak valid."
+              : "Tidak dapat menghubungi server autentikasi."),
+        );
+      } else {
+        setError(err instanceof Error ? err.message : "Login gagal. Silakan coba lagi.");
+      }
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -220,29 +171,6 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {/* Quick Demo Credentials Footer */}
-        <div className="mt-6 pt-5 border-t border-slate-800 text-center">
-          <p className="text-[11px] font-semibold text-slate-400 mb-2">
-            Pilih Akun Demo Cepat (Klik untuk Mengisi):
-          </p>
-          <div className="grid grid-cols-2 gap-2 text-[11px]">
-            {DEMO_ACCOUNTS.map((acc) => (
-              <button
-                key={acc.username}
-                type="button"
-                onClick={() => handleSelectDemo(acc)}
-                className={`p-2 rounded-xl border text-left transition cursor-pointer ${
-                  username === acc.username
-                    ? "bg-cyan-500/10 border-cyan-500/40 text-cyan-300"
-                    : "bg-slate-800/60 border-slate-700/60 text-slate-300 hover:bg-slate-800"
-                }`}
-              >
-                <div className="font-bold truncate">{acc.name}</div>
-                <div className="text-[10px] text-slate-400 truncate">{acc.role.split(" ")[0]}</div>
-              </button>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );

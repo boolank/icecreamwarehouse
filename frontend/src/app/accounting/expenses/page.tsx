@@ -1,4 +1,5 @@
 "use client";
+import { showAlert as alert, showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -211,7 +212,7 @@ export default function ExpensesPage() {
   };
 
   const handlePostExpense = async (id: number) => {
-    if (!confirm("Posting pengeluaran ini ke Jurnal Umum & Buku Besar sekarang?")) return;
+    if (!await confirm("Posting pengeluaran ini ke Jurnal Umum & Buku Besar sekarang?")) return;
     try {
       const res = await api.accounting.postExpense(id);
       setNotification({

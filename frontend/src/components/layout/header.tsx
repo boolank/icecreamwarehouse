@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { clearAuthSession } from "@/lib/api";
 import {
   Menu,
   Search,
@@ -33,13 +34,13 @@ export function Header({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
-  // Active current user (read from localStorage or default to Admin Gudang)
+  // Active current user (read from the authenticated session)
   const [currentUser, setCurrentUser] = useState({
-    name: "Bambang Pratama",
-    username: "admin_gudang",
-    role: "Manajer Gudang (Admin)",
-    email: "bambang.pratama@frostflow.id",
-    initials: "BP",
+    name: "Pengguna",
+    username: "",
+    role: "Staf",
+    email: "",
+    initials: "US",
   });
 
   useEffect(() => {
@@ -90,9 +91,9 @@ export function Header({
   };
 
   const handleLogout = () => {
-    localStorage.removeItem("icecream_user_session");
+    clearAuthSession();
     setIsLogoutModalOpen(false);
-    router.push("/login");
+    router.replace("/login");
   };
 
   return (

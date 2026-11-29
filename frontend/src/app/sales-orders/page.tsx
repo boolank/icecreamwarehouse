@@ -1,4 +1,5 @@
 "use client";
+import { showAlert as alert, showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
@@ -490,7 +491,7 @@ export default function SalesOrdersPage() {
   };
 
   const handleDeleteSo = async (id: string, soNumber: string) => {
-    const confirmed = confirm(
+    const confirmed = await confirm(
       `Apakah Anda yakin ingin menghapus Sales Order ${soNumber}?\n\nPenghapusan ini hanya diizinkan untuk pesanan yang belum dikonfirmasi (DRAFT).`
     );
     if (!confirmed) return;
@@ -665,7 +666,7 @@ export default function SalesOrdersPage() {
     for (const it of formData.items) {
       const avail = availableProducts.find((p) => p.sku === it.sku);
       if (avail && it.orderedQty > avail.availableDus) {
-        const proceed = confirm(
+        const proceed = await confirm(
           `⚠️ Perhatian: Jumlah pesanan untuk ${it.name} (${it.orderedQty} Dus) melebihi stok yang tersedia di rak gudang (${avail.availableDus} Dus).\n\nApakah Anda yakin ingin tetap membuat pesanan ini?`
         );
         if (!proceed) return;

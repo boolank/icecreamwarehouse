@@ -1,4 +1,5 @@
 "use client";
+import { showAlert as alert, showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -173,7 +174,7 @@ export default function MasterExpensesPage() {
   };
 
   const handleDelete = async (item: ExpenseCategoryItem) => {
-    if (!confirm(`Yakin ingin menonaktifkan/menghapus pos biaya '${item.name}'?`)) return;
+    if (!await confirm(`Yakin ingin menonaktifkan/menghapus pos biaya '${item.name}'?`)) return;
     try {
       await api.accounting.deleteExpenseCategory(item.id);
       setNotification({ type: "success", message: `Pos Biaya ${item.name} berhasil dihapus.` });

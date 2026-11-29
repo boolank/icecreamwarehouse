@@ -73,9 +73,14 @@ export class UsersController {
   @Roles('ADMIN_SISTEM', 'MANAJER_GUDANG')
   async resetPassword(
     @Param('id', ParseIntPipe) id: number,
-    @Body('new_password') newPassword: string,
+    @Body() body: { new_password: string; reason?: string },
     @CurrentUser('id') currentUserId: number,
   ) {
-    return this.usersService.resetPassword(id, newPassword, currentUserId);
+    return this.usersService.resetPassword(
+      id,
+      body.new_password,
+      currentUserId,
+      body.reason,
+    );
   }
 }

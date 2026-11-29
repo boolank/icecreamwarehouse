@@ -57,6 +57,7 @@ export class UsersService {
       password: string;
       email?: string;
       phone?: string;
+      is_active?: boolean;
       role_ids?: number[];
     },
     createdBy?: number,
@@ -79,6 +80,7 @@ export class UsersService {
       password_hash,
       email: data.email || null,
       phone: data.phone || null,
+      is_active: data.is_active ?? true,
       created_by: createdBy || null,
     });
 
@@ -108,8 +110,9 @@ export class UsersService {
         username: savedUser.username,
         email: savedUser.email,
         phone: savedUser.phone,
+        role_ids: data.role_ids || [],
       },
-      changed_columns: ['user_code', 'full_name', 'username', 'email', 'phone'],
+      changed_columns: ['user_code', 'full_name', 'username', 'email', 'phone', 'role_ids'],
       changed_by: createdBy || null,
     });
     await this.dataChangeLogRepository.save(log);
@@ -134,6 +137,7 @@ export class UsersService {
       email: user.email,
       phone: user.phone,
       is_active: user.is_active,
+      role_ids: user.user_roles.map((userRole) => userRole.role_id),
     };
     const changedCols: string[] = [];
 
@@ -169,7 +173,7 @@ export class UsersService {
         );
         await this.userRoleRepository.save(userRoles);
       }
-      changedCols.push('roles');
+      changedCols.push('role_ids');
     }
 
     if (changedCols.length > 0) {
@@ -183,6 +187,9 @@ export class UsersService {
           email: user.email,
           phone: user.phone,
           is_active: user.is_active,
+          role_ids:
+            data.role_ids ??
+            user.user_roles.map((userRole) => userRole.role_id),
         },
         changed_columns: changedCols,
         changed_by: updatedBy || null,
@@ -213,7 +220,12 @@ export class UsersService {
     return saved;
   }
 
-  async resetPassword(id: number, newPassword: string, updatedBy?: number) {
+  async resetPassword(
+    id: number,
+    newPassword: string,
+    updatedBy?: number,
+    reason?: string,
+  ) {
     const user = await this.userRepository.findOne({
       where: { id, is_deleted: false },
     });
@@ -231,8 +243,8 @@ export class UsersService {
       table_name: 'users',
       record_id: id,
       operation: 'UPDATE',
-      old_data: { action: 'password_reset_attempted' },
-      new_data: { action: 'password_reset_successful' },
+      old_data: { action: 'password_reset_attempted', reason: reason || null },
+      new_data: { action: 'password_reset_successful', reason: reason || null },
       changed_columns: ['password_hash'],
       changed_by: updatedBy || null,
     });

@@ -1,4 +1,5 @@
 ﻿"use client";
+import { showAlert as alert, showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -406,7 +407,7 @@ export default function PurchaseOrdersPage() {
   };
 
   const handleDeletePo = async (id: string, poNumber: string) => {
-    const isConfirmed = window.confirm(
+    const isConfirmed = await confirm(
       `Apakah Anda yakin ingin menghapus Purchase Order ${poNumber}? Tindakan ini akan menghapus dokumen draf secara permanen.`
     );
     if (!isConfirmed) return;

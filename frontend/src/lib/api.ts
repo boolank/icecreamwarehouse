@@ -1,5 +1,40 @@
-import axios, { AxiosInstance, AxiosRequestConfig } from "axios";
+import axios, { AxiosInstance } from "axios";
 import { MASTER_PRODUCTS, ProductItem } from "./products-data";
+
+export interface ApiRole {
+  id: number;
+  role_code: string;
+  role_name: string;
+  description: string | null;
+  is_active: boolean;
+}
+
+export interface ApiUser {
+  id: number;
+  user_code: string;
+  full_name: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  is_active: boolean;
+  last_login_at: string | null;
+  user_roles: { role_id: number; role: ApiRole }[];
+}
+
+export interface ApiUserChangeLog {
+  id: number | string;
+  operation: string;
+  old_data: Record<string, unknown> | null;
+  new_data: Record<string, unknown> | null;
+  changed_columns: string[] | null;
+  created_at: string;
+  user: { full_name: string } | null;
+}
+
+interface ApiEnvelope<T> {
+  success: boolean;
+  data: T;
+}
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1";
@@ -13,45 +48,21 @@ export const apiClient: AxiosInstance = axios.create({
   timeout: 10000,
 });
 
-// Helper to get or renew token
-let cachedToken: string | null = null;
-let isRefreshing = false;
+const AUTH_SOURCE_KEY = "icecream_auth_source";
+
+export function clearAuthSession() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("token");
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("user");
+  localStorage.removeItem("icecream_user_session");
+  localStorage.removeItem(AUTH_SOURCE_KEY);
+}
 
 export async function getAuthToken(): Promise<string | null> {
-  if (typeof window !== "undefined") {
-    const stored = localStorage.getItem("token") || localStorage.getItem("access_token");
-    if (stored) return stored;
-  }
-
-  if (cachedToken) return cachedToken;
-
-  // Auto-login background untuk prototype agar integrasi DB berjalan mulus tanpa user harus login ulang
-  if (!isRefreshing) {
-    isRefreshing = true;
-    try {
-      const res = await axios.post(`${API_BASE_URL}/auth/login`, {
-        username: "admin_gudang",
-        password: "password123",
-      });
-      const token = res.data?.data?.access_token || res.data?.access_token;
-      if (token) {
-        cachedToken = token;
-        if (typeof window !== "undefined") {
-          localStorage.setItem("token", token);
-          localStorage.setItem("access_token", token);
-          if (res.data?.data?.user) {
-            localStorage.setItem("user", JSON.stringify(res.data.data.user));
-          }
-        }
-        isRefreshing = false;
-        return token;
-      }
-    } catch (e) {
-      console.warn("Auto-login fallback warning:", e);
-    }
-    isRefreshing = false;
-  }
-  return null;
+  if (typeof window === "undefined") return null;
+  if (localStorage.getItem(AUTH_SOURCE_KEY) !== "real") return null;
+  return localStorage.getItem("token") || localStorage.getItem("access_token");
 }
 
 // Request interceptor to inject Authorization header
@@ -69,10 +80,9 @@ apiClient.interceptors.response.use(
   async (error) => {
     // If 401 Unauthorized, clear cached token so next request re-authenticates
     if (error.response?.status === 401) {
-      cachedToken = null;
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("token");
-        localStorage.removeItem("access_token");
+      clearAuthSession();
+      if (typeof window !== "undefined" && window.location.pathname !== "/login") {
+        window.location.assign("/login");
       }
     }
     return Promise.reject(error);
@@ -87,11 +97,16 @@ export const api = {
   // 1. AUTH
   auth: {
     login: async (username: string, password: string) => {
-      const res = await apiClient.post("/auth/login", { username, password });
+      const res = await axios.post(`${API_BASE_URL}/auth/login`, { username, password }, {
+        headers: { "Content-Type": "application/json" },
+        timeout: 10000,
+      });
       const data = res.data?.data || res.data;
       if (data?.access_token && typeof window !== "undefined") {
+        clearAuthSession();
         localStorage.setItem("token", data.access_token);
         localStorage.setItem("access_token", data.access_token);
+        localStorage.setItem(AUTH_SOURCE_KEY, "real");
         if (data.user) {
           localStorage.setItem("user", JSON.stringify(data.user));
         }
@@ -101,6 +116,59 @@ export const api = {
     getProfile: async () => {
       const res = await apiClient.get("/auth/me");
       return res.data?.data || res.data;
+    },
+  },
+
+  // 1.5 USER MANAGEMENT
+  users: {
+    getAll: async (): Promise<ApiUser[]> => {
+      const res = await apiClient.get<ApiEnvelope<ApiUser[]>>("/users");
+      return res.data.data;
+    },
+    getRoles: async (): Promise<ApiRole[]> => {
+      const res = await apiClient.get<ApiEnvelope<ApiRole[]>>("/roles");
+      return res.data.data;
+    },
+    create: async (data: {
+      user_code: string;
+      full_name: string;
+      username: string;
+      password: string;
+      email: string | null;
+      phone: string | null;
+      is_active: boolean;
+      role_ids: number[];
+    }): Promise<ApiUser> => {
+      const res = await apiClient.post<ApiEnvelope<ApiUser>>("/users", data);
+      return res.data.data;
+    },
+    update: async (
+      id: number,
+      data: {
+        full_name: string;
+        email: string | null;
+        phone: string | null;
+        is_active: boolean;
+        role_ids: number[];
+      },
+    ): Promise<ApiUser> => {
+      const res = await apiClient.put<ApiEnvelope<ApiUser>>(`/users/${id}`, data);
+      return res.data.data;
+    },
+    toggleStatus: async (id: number): Promise<void> => {
+      await apiClient.patch(`/users/${id}/toggle-status`);
+    },
+    resetPassword: async (
+      id: number,
+      data: { new_password: string; reason: string },
+    ): Promise<void> => {
+      await apiClient.post(`/users/${id}/reset-password`, data);
+    },
+    getAuditLogs: async (id: number): Promise<ApiUserChangeLog[]> => {
+      const res = await apiClient.get<ApiEnvelope<ApiUserChangeLog[]>>(
+        `/users/${id}/audit-logs`,
+      );
+      return res.data.data;
     },
   },
 

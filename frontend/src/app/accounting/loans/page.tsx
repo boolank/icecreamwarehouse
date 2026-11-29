@@ -1,4 +1,5 @@
 "use client";
+import { showAlert as alert, showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -332,7 +333,7 @@ export default function ExternalLoansPage() {
 
   // Delete Loan & Reverse Journal
   const handleDeleteLoan = async (loanId: string | number, facilityName: string) => {
-    if (!confirm(`Hapus fasilitas pinjaman "${facilityName}"? Jurnal pencairan & pembayaran terkait di buku besar juga akan dibatalkan.`)) {
+    if (!await confirm(`Hapus fasilitas pinjaman "${facilityName}"? Jurnal pencairan & pembayaran terkait di buku besar juga akan dibatalkan.`)) {
       return;
     }
     try {
@@ -391,7 +392,7 @@ export default function ExternalLoansPage() {
           </button>
           <button
             onClick={async () => {
-              if (confirm("Kosongkan seluruh data pinjaman dari database dan batalkan jurnal terkait?")) {
+              if (await confirm("Kosongkan seluruh data pinjaman dari database dan batalkan jurnal terkait?")) {
                 await api.accounting.resetAllLoans();
                 await loadLoans();
                 showToast("Seluruh pinjaman berhasil dikosongkan dari database.");

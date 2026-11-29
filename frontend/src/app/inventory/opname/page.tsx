@@ -1,4 +1,5 @@
 "use client";
+import { showConfirm as confirm } from "@/lib/dialogs";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -190,7 +191,7 @@ export default function StockOpnamePage() {
 
   const handlePostOpname = async () => {
     if (!activeDoc) return;
-    const confirmPost = window.confirm(
+    const confirmPost = await confirm(
       `Apakah Anda yakin ingin memposting Stock Opname ${activeDoc.opnameCode}?\n\n` +
       `Sistem akan memperbarui saldo stok fisik di gudang dan otomatis menerbitkan Jurnal Penyesuaian Selisih Stok ke Akun 1130 & 5203.`
     );

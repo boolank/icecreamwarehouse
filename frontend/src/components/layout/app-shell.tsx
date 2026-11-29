@@ -1,14 +1,18 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./sidebar";
 import { Header } from "./header";
+import { api, clearAuthSession, getAuthToken } from "@/lib/api";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
   const pathname = usePathname();
+  const router = useRouter();
 
   useEffect(() => {
     try {
@@ -18,6 +22,51 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
     } catch (e) {}
   }, []);
+
+  useEffect(() => {
+    if (pathname === "/login") return;
+
+    let active = true;
+    const validateSession = async () => {
+      setIsAuthLoading(true);
+      const token = await getAuthToken();
+      if (!token) {
+        clearAuthSession();
+        router.replace("/login");
+        setIsAuthenticated(false);
+        setIsAuthLoading(false);
+        return;
+      }
+
+      try {
+        const profile = await api.auth.getProfile();
+        if (!active) return;
+        const previousSession = localStorage.getItem("icecream_user_session");
+        const session = previousSession ? JSON.parse(previousSession) : {};
+        localStorage.setItem("icecream_user_session", JSON.stringify({
+          ...session,
+          name: profile.full_name,
+          username: profile.username,
+          role: profile.roles?.join(", ") || "User",
+          initials: profile.full_name?.substring(0, 2).toUpperCase() || "US",
+        }));
+        setIsAuthenticated(true);
+      } catch {
+        if (active) {
+          clearAuthSession();
+          setIsAuthenticated(false);
+          router.replace("/login");
+        }
+      } finally {
+        if (active) setIsAuthLoading(false);
+      }
+    };
+
+    void validateSession();
+    return () => {
+      active = false;
+    };
+  }, [pathname, router]);
 
   const handleToggleSidebar = () => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
@@ -35,6 +84,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (pathname === "/login") {
     return <>{children}</>;
+  }
+
+  if (isAuthLoading || !isAuthenticated) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300 text-sm">
+        Memeriksa sesi login...
+      </div>
+    );
   }
 
   return (
