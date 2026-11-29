@@ -6,10 +6,12 @@ import {
   Param,
   Body,
   ParseIntPipe,
+  Query,
 } from "@nestjs/common";
 import { OpnameService } from "./opname.service";
 import { CreateOpnameDto } from "./dto/create-opname.dto";
 import { SubmitCountDto } from "./dto/submit-count.dto";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
 
 @Controller("opname")
 export class OpnameController {
@@ -21,8 +23,11 @@ export class OpnameController {
   }
 
   @Get()
-  async findAll() {
-    return this.opnameService.findAll();
+  async findAll(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.opnameService.findAll(query, status);
   }
 
   @Get(":id")

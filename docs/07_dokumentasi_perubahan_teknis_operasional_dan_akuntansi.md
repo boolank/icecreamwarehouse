@@ -150,3 +150,32 @@ Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses
 - Untuk transaksi berstatus `PAID`, tombol **Input Pembayaran** dan **Ubah Tanggal Kirim** tidak ditampilkan. Handler penyimpanan tanggal juga menolak perubahan jika record yang sedang diedit sudah berstatus lunas.
 - Status DO `CANCELLED` tetap ditampilkan sebagai **DIBATALKAN**, dapat difilter, dan tidak menyediakan aksi ubah tanggal.
 - Pencetakan Surat Jalan tetap tersedia sebagai akses dokumen transaksi.
+
+---
+
+## 10. Pemuatan Asynchronous dan Paginasi Sisi Server
+**Pembaruan:** 29 November 2026
+
+### A. Fondasi Query dan Kontrak Respons
+- **File backend:** `backend/src/common/dto/pagination-query.dto.ts`, `backend/src/common/utils/pagination.ts`, dan `backend/src/common/interceptors/transform.interceptor.ts`.
+- DTO query memvalidasi `page`, `limit` (maksimum 100), `search`, rentang `startDate`/`endDate`, serta filter yang relevan untuk endpoint tertentu.
+- `paginateQuery()` membatasi hasil query TypeORM di database dan mengembalikan metadata `page`, `limit`, `total`, dan `totalPages`. `paginateArray()` tetap tersedia untuk hasil yang masih dihitung di memori.
+- Permintaan legacy tanpa `page`/`limit` tetap mengembalikan array agar konsumen API lama tidak berubah. Respons paginasi dinormalisasi menjadi `{ success, data, meta, ...metadata }` oleh interceptor.
+- Dukungan query diterapkan pada endpoint list operasional dan akuntansi terkait, termasuk SO, picking list, delivery order, PO, stok, log suhu, opname, retur/karantina, pengeluaran, serta laporan jurnal, buku besar, mutasi stok, dan penjualan. Implementasi paginasi belum merata pada seluruh tabel UI.
+
+### B. Laporan Penjualan (`/reports/sales`)
+- **File backend:** `backend/src/modules/accounting/reports.service.ts`; **frontend:** `frontend/src/app/reports/sales/page.tsx`.
+- Frontend memuat data master produk/pelanggan terpisah dari konten laporan. Perubahan rentang tanggal, produk, pelanggan, halaman, ukuran halaman, atau kata kunci memicu permintaan API baru; kata kunci di-debounce 300 ms.
+- `GET /api/v1/accounting/reports/sales` menerima filter tanggal, produk, pelanggan, pencarian, `page`, dan `limit`. Pencarian mencakup nomor SO, nama pelanggan, SKU, dan nama produk.
+- Baris detail diambil langsung dari query database dengan batas halaman. Metadata total, KPI, rekap pelanggan, dan rekap produk dihitung terhadap seluruh hasil filter, bukan hanya baris halaman aktif.
+- Bagian laporan menampilkan status pemuatan dan pesan error. Ekspor CSV/PDF mengambil seluruh halaman hasil terfilter agar paginasi layar tidak memotong dokumen ekspor.
+
+### C. Halaman yang Menggunakan Paginasi di Antarmuka
+- `/sales-orders`, `/inbound/po`, `/picking`, `/delivery`, `/inventory/stocks`, `/inventory/temperature-logs`, dan `/reports/sales` menggunakan metadata server untuk navigasi halaman.
+- Pencarian/filter yang tersedia dikirim sebagai parameter query API. Stok menggunakan ringkasan seluruh hasil terfilter untuk KPI; log suhu mengirim ID lokasi freezer dan rentang tanggal.
+- Halaman laporan lain, retur/disposisi, monitoring suhu, breakdown, dan tabel detail opname masih memerlukan integrasi UI atau validasi lanjutan sebelum cakupannya dapat dianggap selesai.
+
+### D. Verifikasi
+- `backend`: `npm run build` lulus; Jest helper paginasi lulus (3 tes).
+- `frontend`: `npx tsc --noEmit` dan `npm run build` lulus.
+- Pemeriksaan endpoint saat runtime belum dilakukan pada pembaruan ini; browser pengujian sebelumnya mengembalikan `ERR_CONNECTION_REFUSED`, sehingga konektivitas API/database perlu diverifikasi saat layanan berjalan.

@@ -116,14 +116,24 @@ const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2, CURRENT_YEAR + 
 
 export default function SalesReportPage() {
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"ITEMS" | "CUSTOMERS" | "PRODUCTS">("ITEMS");
 
   // Master Data Options
   const [productsList, setProductsList] = useState<any[]>([]);
   const [customersList, setCustomersList] = useState<any[]>([]);
 
-  // Raw Sales Orders
-  const [rawOrders, setRawOrders] = useState<any[]>([]);
+  const [reportItems, setReportItems] = useState<SalesItemReport[]>([]);
+  const [summaryMetrics, setSummaryMetrics] = useState({
+    totalRevenue: 0,
+    totalDus: 0,
+    totalPcs: 0,
+    totalOrders: 0,
+    aov: 0,
+  });
+  const [customerSummary, setCustomerSummary] = useState<CustomerSummary[]>([]);
+  const [productSummary, setProductSummary] = useState<ProductSummary[]>([]);
+  const [pageMeta, setPageMeta] = useState({ page: 1, limit: 12, total: 0, totalPages: 0 });
 
   // Filter States
   const [periodType, setPeriodType] = useState<PeriodType>("BULANAN");
@@ -142,33 +152,31 @@ export default function SalesReportPage() {
   const [selectedProductId, setSelectedProductId] = useState<string>("ALL");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("ALL");
   const [searchKeyword, setSearchKeyword] = useState<string>("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [isExporting, setIsExporting] = useState(false);
 
   // Pagination State for Items Tab
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 12;
+  const [pageSize, setPageSize] = useState(12);
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  // 1. Fetch Master Data & Initial Sales Orders
-  const loadData = async () => {
-    setLoading(true);
+  // Load filter options independently from report content.
+  const loadMasterData = async () => {
     try {
-      const [prods, custs, sos] = await Promise.all([
+      const [prods, custs] = await Promise.all([
         api.products.getAll(),
         api.customers.getAll(),
-        api.outbound.getSalesOrders(),
       ]);
 
       setProductsList(Array.isArray(prods) ? prods : []);
       setCustomersList(Array.isArray(custs) ? custs : []);
-      setRawOrders(Array.isArray(sos) ? sos : []);
     } catch (err) {
-      console.warn("Error loading sales report data:", err);
-    } finally {
-      setLoading(false);
+      console.error("Error loading sales report filter options:", err);
     }
   };
 
   useEffect(() => {
-    loadData();
+    void loadMasterData();
   }, []);
 
   // 2. Compute Active Date Range based on Period Type
@@ -240,172 +248,123 @@ export default function SalesReportPage() {
     customEndDate,
   ]);
 
-  // 3. Filter Sales Orders & Extract Items
-  const filteredReportItems: SalesItemReport[] = useMemo(() => {
-    const list: SalesItemReport[] = [];
+  const reportQuery = (page: number, limit: number, searchTerm = debouncedSearch) => ({
+    page,
+    limit,
+    startDate: dateRange.start || undefined,
+    endDate: dateRange.end || undefined,
+    productId: selectedProductId === "ALL" ? undefined : Number(selectedProductId),
+    customerId: selectedCustomerId === "ALL" ? undefined : Number(selectedCustomerId),
+    search: searchTerm.trim() || undefined,
+  });
 
-    rawOrders.forEach((so: any) => {
-      const orderDateStr = String(so.orderDate || so.order_date || "").slice(0, 10);
+  const normalizeSalesItem = (row: any): SalesItemReport => ({
+    ...row,
+    soId: Number(row.soId),
+    customerId: Number(row.customerId),
+    itemId: Number(row.itemId),
+    productId: Number(row.productId),
+    orderDate: String(row.orderDate || "").slice(0, 10),
+    dueDate: String(row.dueDate || "").slice(0, 10),
+    conversionFactor: Number(row.conversionFactor || 1),
+    orderedQty: Number(row.orderedQty || 0),
+    orderedQtyPcs: Number(row.orderedQtyPcs || 0),
+    deliveredQty: Number(row.deliveredQty || 0),
+    unitPrice: Number(row.unitPrice || 0),
+    discountPct: Number(row.discountPct || 0),
+    discountPerPcs: Number(row.discountPerPcs || 0),
+    discountAmount: Number(row.discountAmount || 0),
+    subtotal: Number(row.subtotal || 0),
+  });
 
-      // Filter Periode
-      if (dateRange.start && orderDateStr < dateRange.start) return;
-      if (dateRange.end && orderDateStr > dateRange.end) return;
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setErrorMessage(null);
 
-      // Filter Konsumen
-      const cId = Number(so.customerId || so.customer_id || so.customer?.id);
-      if (selectedCustomerId !== "ALL" && cId !== Number(selectedCustomerId)) return;
+    api.accounting.getSalesReportPage(reportQuery(currentPage, pageSize))
+      .then((result) => {
+        if (!active) return;
+        const items = result.items.map(normalizeSalesItem);
+        const summary = (result.summary || {}) as Record<string, unknown>;
 
-      const items = Array.isArray(so.items) ? so.items : [];
-      items.forEach((it: any) => {
-        const pId = Number(it.productId || it.product_id || it.product?.id);
-        if (selectedProductId !== "ALL" && pId !== Number(selectedProductId)) return;
-
-        const factor = Number(it.productUom?.conversion_factor || it.conversionRatio || 1);
-        const qtyDus = Number(it.orderedQty || it.ordered_qty || 0);
-        const qtyPcs = qtyDus * factor;
-        const price = Number(it.unitPrice || it.unit_price || 0);
-        const discType = it.discountType || it.discount_type || (it.discount_per_pcs > 0 ? "PER_PCS" : "PERCENT");
-        const discPerPcs = Number(it.discountPerPcs || it.discount_per_pcs || 0);
-        const disc = Number(it.discountPct || it.discount_pct || 0);
-        const discAmount = discType === "PER_PCS" && discPerPcs > 0
-          ? qtyDus * factor * discPerPcs
-          : (qtyDus * price * disc) / 100;
-        const lineSubtotal = Number(it.subtotal || Math.max(0, qtyDus * price - discAmount));
-
-        const itemRow: SalesItemReport = {
-          soId: Number(so.id),
-          soNumber: so.soNumber || so.so_number || `SO-${so.id}`,
-          orderDate: orderDateStr,
-          dueDate: String(so.dueDate || so.due_date || "").slice(0, 10),
-          status: so.status || "CONFIRMED",
-          paymentType: so.paymentType || so.payment_type || "CREDIT",
-          customerId: cId,
-          customerName: so.customer?.name || so.customerName || "-",
-          customerCode: so.customer?.customer_code || so.customerCode || "-",
-          customerCategory: so.customer?.category?.category_name || so.category || "General Trade",
-          itemId: it.id,
-          productId: pId,
-          sku: it.product?.sku || it.sku || "-",
-          productName: it.product?.name || it.name || it.productName || "Es Krim",
-          uom: it.productUom?.uom_name || it.uom || "DUS",
-          conversionFactor: factor,
-          orderedQty: qtyDus,
-          orderedQtyPcs: qtyPcs,
-          deliveredQty: Number(it.deliveredQty || it.delivered_qty || 0),
-          unitPrice: price,
-          discountPct: disc,
-          discountType: discType,
-          discountPerPcs: discPerPcs,
-          discountAmount: discAmount,
-          subtotal: lineSubtotal,
-        };
-
-        // Filter search keyword
-        if (searchKeyword.trim()) {
-          const q = searchKeyword.toLowerCase();
-          const matchSo = itemRow.soNumber.toLowerCase().includes(q);
-          const matchCust = itemRow.customerName.toLowerCase().includes(q);
-          const matchSku = itemRow.sku.toLowerCase().includes(q);
-          const matchProd = itemRow.productName.toLowerCase().includes(q);
-          if (!matchSo && !matchCust && !matchSku && !matchProd) return;
-        }
-
-        list.push(itemRow);
+        setReportItems(items);
+        setPageMeta(result.meta);
+        setSummaryMetrics({
+          totalRevenue: Number(summary.totalRevenue || 0),
+          totalDus: Number(summary.totalVolumeDus || 0),
+          totalPcs: Number(summary.totalVolumePcs || 0),
+          totalOrders: Number(summary.totalOrders || 0),
+          aov: Number(summary.averageOrderValue || 0),
+        });
+        setCustomerSummary((result.salesByCustomer || []).map((row: any) => ({
+          ...row,
+          customerId: Number(row.customerId),
+          orderCount: Number(row.orderCount || 0),
+          totalDus: Number(row.totalDus || 0),
+          totalPcs: Number(row.totalPcs || 0),
+          totalAmount: Number(row.totalAmount || 0),
+          revenueContributionPct: Number(row.revenueContributionPct || 0),
+        })));
+        setProductSummary((result.salesByProduct || []).map((row: any) => ({
+          ...row,
+          productId: Number(row.productId),
+          totalDus: Number(row.totalDus || 0),
+          totalPcs: Number(row.totalPcs || 0),
+          totalRevenue: Number(row.totalRevenue || 0),
+          revenueContributionPct: Number(row.revenueContributionPct || 0),
+        })));
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error("Gagal memuat laporan penjualan:", err);
+        setReportItems([]);
+        setPageMeta({ page: 1, limit: pageSize, total: 0, totalPages: 0 });
+        setSummaryMetrics({
+          totalRevenue: 0,
+          totalDus: 0,
+          totalPcs: 0,
+          totalOrders: 0,
+          aov: 0,
+        });
+        setCustomerSummary([]);
+        setProductSummary([]);
+        setErrorMessage(err instanceof Error ? err.message : "Gagal memuat laporan penjualan.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
-    });
 
-    return list;
-  }, [rawOrders, dateRange, selectedCustomerId, selectedProductId, searchKeyword]);
+    return () => {
+      active = false;
+    };
+  }, [
+    currentPage,
+    pageSize,
+    dateRange.start,
+    dateRange.end,
+    selectedProductId,
+    selectedCustomerId,
+    debouncedSearch,
+    refreshKey,
+  ]);
 
-  // 4. Summaries & Aggregations
-  const summaryMetrics = useMemo(() => {
-    const totalRevenue = filteredReportItems.reduce((acc, it) => acc + it.subtotal, 0);
-    const totalDus = filteredReportItems.reduce((acc, it) => acc + it.orderedQty, 0);
-    const totalPcs = filteredReportItems.reduce((acc, it) => acc + it.orderedQtyPcs, 0);
-    const uniqueSoNumbers = new Set(filteredReportItems.map((it) => it.soNumber));
-    const totalOrders = uniqueSoNumbers.size;
-    const aov = totalOrders > 0 ? totalRevenue / totalOrders : 0;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchKeyword);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchKeyword]);
 
-    return { totalRevenue, totalDus, totalPcs, totalOrders, aov };
-  }, [filteredReportItems]);
-
-  // Aggregation per Customer
-  const customerSummary: CustomerSummary[] = useMemo(() => {
-    const map = new Map<number, any>();
-    filteredReportItems.forEach((it) => {
-      const existing = map.get(it.customerId) || {
-        customerId: it.customerId,
-        customerName: it.customerName,
-        customerCode: it.customerCode,
-        customerCategory: it.customerCategory,
-        soSet: new Set<string>(),
-        totalDus: 0,
-        totalPcs: 0,
-        totalAmount: 0,
-      };
-      existing.soSet.add(it.soNumber);
-      existing.totalDus += it.orderedQty;
-      existing.totalPcs += it.orderedQtyPcs;
-      existing.totalAmount += it.subtotal;
-      map.set(it.customerId, existing);
-    });
-
-    const tot = summaryMetrics.totalRevenue;
-    return Array.from(map.values())
-      .map((c) => ({
-        customerId: c.customerId,
-        customerName: c.customerName,
-        customerCode: c.customerCode,
-        customerCategory: c.customerCategory,
-        orderCount: c.soSet.size,
-        totalDus: c.totalDus,
-        totalPcs: c.totalPcs,
-        totalAmount: c.totalAmount,
-        revenueContributionPct: tot > 0 ? (c.totalAmount / tot) * 100 : 0,
-      }))
-      .sort((a, b) => b.totalAmount - a.totalAmount);
-  }, [filteredReportItems, summaryMetrics.totalRevenue]);
-
-  // Aggregation per Product
-  const productSummary: ProductSummary[] = useMemo(() => {
-    const map = new Map<number, any>();
-    filteredReportItems.forEach((it) => {
-      const existing = map.get(it.productId) || {
-        productId: it.productId,
-        sku: it.sku,
-        productName: it.productName,
-        uom: it.uom,
-        totalDus: 0,
-        totalPcs: 0,
-        totalRevenue: 0,
-      };
-      existing.totalDus += it.orderedQty;
-      existing.totalPcs += it.orderedQtyPcs;
-      existing.totalRevenue += it.subtotal;
-      map.set(it.productId, existing);
-    });
-
-    const tot = summaryMetrics.totalRevenue;
-    return Array.from(map.values())
-      .map((p) => ({
-        productId: p.productId,
-        sku: p.sku,
-        productName: p.productName,
-        uom: p.uom,
-        totalDus: p.totalDus,
-        totalPcs: p.totalPcs,
-        totalRevenue: p.totalRevenue,
-        revenueContributionPct: tot > 0 ? (p.totalRevenue / tot) * 100 : 0,
-      }))
-      .sort((a, b) => b.totalRevenue - a.totalRevenue);
-  }, [filteredReportItems, summaryMetrics.totalRevenue]);
+  const filteredReportItems = reportItems;
 
   // Segment Breakdown by Channel (Modern Trade, General Trade, Horeka, Agen)
   const channelBreakdown = useMemo(() => {
     const channels: Record<string, number> = {};
-    filteredReportItems.forEach((it) => {
-      const ch = it.customerCategory || "General Trade";
-      channels[ch] = (channels[ch] || 0) + it.subtotal;
+    customerSummary.forEach((customer) => {
+      const channel = customer.customerCategory || "General Trade";
+      channels[channel] = (channels[channel] || 0) + customer.totalAmount;
     });
     const tot = summaryMetrics.totalRevenue;
     return Object.entries(channels).map(([name, amount]) => ({
@@ -413,13 +372,9 @@ export default function SalesReportPage() {
       amount,
       pct: tot > 0 ? (amount / tot) * 100 : 0,
     })).sort((a, b) => b.amount - a.amount);
-  }, [filteredReportItems, summaryMetrics.totalRevenue]);
+  }, [customerSummary, summaryMetrics.totalRevenue]);
 
-  // Paginated Items
-  const paginatedItems = useMemo(() => {
-    const startIdx = (currentPage - 1) * pageSize;
-    return filteredReportItems.slice(startIdx, startIdx + pageSize);
-  }, [filteredReportItems, currentPage, pageSize]);
+  const paginatedItems = filteredReportItems;
 
   // Dropdown Select Options
   const productOptions: SelectOption[] = useMemo(() => {
@@ -448,61 +403,118 @@ export default function SalesReportPage() {
     return list;
   }, [customersList]);
 
-  // Export to CSV
-  const handleExportCsv = () => {
-    if (filteredReportItems.length === 0) {
-      alert("Tidak ada data penjualan untuk diekspor.");
-      return;
-    }
-
-    const headers = [
-      "No. SO",
-      "Tanggal Order",
-      "Konsumen",
-      "Kategori Konsumen",
-      "SKU Produk",
-      "Nama Produk",
-      "Satuan",
-      "Qty (Dus)",
-      "Qty (Pcs)",
-      "Harga DPP / Dus",
-      "Diskon (%)",
-      "Subtotal (Rp)",
-      "Tipe Pembayaran",
-      "Status",
-    ];
-
-    const rows = filteredReportItems.map((it) => [
-      it.soNumber,
-      it.orderDate,
-      `"${it.customerName.replace(/"/g, '""')}"`,
-      `"${it.customerCategory}"`,
-      it.sku,
-      `"${it.productName.replace(/"/g, '""')}"`,
-      it.uom,
-      it.orderedQty,
-      it.orderedQtyPcs,
-      it.unitPrice,
-      it.discountPct,
-      it.subtotal,
-      it.paymentType,
-      it.status,
-    ]);
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
-
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Laporan_Penjualan_${periodLabel.replace(/[\s\/:\\-]/g, "_")}.csv`
+  const fetchAllFilteredItems = async () => {
+    const firstPage = await api.accounting.getSalesReportPage(
+      reportQuery(1, 100, searchKeyword)
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const rows = firstPage.items.slice();
+    for (let page = 2; page <= firstPage.meta.totalPages; page += 1) {
+      const result = await api.accounting.getSalesReportPage(
+        reportQuery(page, 100, searchKeyword)
+      );
+      rows.push(...result.items);
+    }
+    return rows.map(normalizeSalesItem);
+  };
+
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const items = await fetchAllFilteredItems();
+      if (items.length === 0) {
+        alert("Tidak ada data penjualan untuk diekspor.");
+        return;
+      }
+
+      const headers = [
+        "No. SO",
+        "Tanggal Order",
+        "Konsumen",
+        "Kategori Konsumen",
+        "SKU Produk",
+        "Nama Produk",
+        "Satuan",
+        "Qty (Dus)",
+        "Qty (Pcs)",
+        "Harga DPP / Dus",
+        "Diskon (%)",
+        "Subtotal (Rp)",
+        "Tipe Pembayaran",
+        "Status",
+      ];
+
+      const rows = items.map((it) => [
+        it.soNumber,
+        it.orderDate,
+        `"${it.customerName.replace(/"/g, '""')}"`,
+        `"${it.customerCategory}"`,
+        it.sku,
+        `"${it.productName.replace(/"/g, '""')}"`,
+        it.uom,
+        it.orderedQty,
+        it.orderedQtyPcs,
+        it.unitPrice,
+        it.discountPct,
+        it.subtotal,
+        it.paymentType,
+        it.status,
+      ]);
+
+      const csvContent =
+        "data:text/csv;charset=utf-8," +
+        [headers.join(","), ...rows.map((row) => row.join(","))].join("\n");
+      const link = document.createElement("a");
+      link.setAttribute("href", encodeURI(csvContent));
+      link.setAttribute(
+        "download",
+        `Laporan_Penjualan_${periodLabel.replace(/[\s\/:\\-]/g, "_")}.csv`
+      );
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } catch (err) {
+      console.error("Gagal mengekspor laporan penjualan:", err);
+      alert(err instanceof Error ? err.message : "Gagal mengekspor laporan penjualan.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handlePrintPdf = async () => {
+    setIsExporting(true);
+    try {
+      const items = await fetchAllFilteredItems();
+      if (items.length === 0) {
+        alert("Tidak ada data penjualan untuk dicetak.");
+        return;
+      }
+      generateSalesReportPdf({
+        periodLabel,
+        kpi: {
+          totalOmzet: summaryMetrics.totalRevenue,
+          totalDus: summaryMetrics.totalDus,
+          totalPcs: summaryMetrics.totalPcs,
+          totalTransaksi: summaryMetrics.totalOrders,
+        },
+        items: items.map((item) => ({
+          orderDate: item.orderDate,
+          soNumber: item.soNumber,
+          customerName: item.customerName,
+          productName: item.productName,
+          sku: item.sku,
+          orderedQty: item.orderedQty,
+          uom: item.uom,
+          unitPrice: item.unitPrice,
+          discountAmount: item.discountAmount || 0,
+          subtotal: item.subtotal,
+        })),
+      });
+    } catch (err) {
+      console.error("Gagal membuat PDF laporan penjualan:", err);
+      alert(err instanceof Error ? err.message : "Gagal membuat PDF laporan penjualan.");
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const handleResetFilter = () => {
@@ -593,7 +605,8 @@ export default function SalesReportPage() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={loadData}
+            onClick={() => setRefreshKey((key) => key + 1)}
+            disabled={loading}
             className="p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition border border-slate-200 dark:border-slate-800"
             title="Refresh Data"
           >
@@ -603,40 +616,20 @@ export default function SalesReportPage() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
+            disabled={isExporting}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
           >
-            <FileSpreadsheet className="w-4 h-4" /> Ekspor CSV
+            <FileSpreadsheet className="w-4 h-4" /> {isExporting ? "Menyiapkan..." : "Ekspor CSV"}
           </button>
 
           <button
             type="button"
-            onClick={() => {
-              generateSalesReportPdf({
-                periodLabel,
-                kpi: {
-                  totalOmzet: summaryMetrics.totalRevenue,
-                  totalDus: summaryMetrics.totalDus,
-                  totalPcs: summaryMetrics.totalPcs,
-                  totalTransaksi: summaryMetrics.totalOrders,
-                },
-                items: filteredReportItems.map((it) => ({
-                  orderDate: it.orderDate,
-                  soNumber: it.soNumber,
-                  customerName: it.customerName,
-                  productName: it.productName,
-                  sku: it.sku,
-                  orderedQty: it.orderedQty,
-                  uom: it.uom,
-                  unitPrice: it.unitPrice,
-                  discountAmount: it.discountAmount || 0,
-                  subtotal: it.subtotal,
-                })),
-              });
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer"
+            onClick={handlePrintPdf}
+            disabled={isExporting}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-xl text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
             title="Download Laporan Penjualan Resmi format PDF A4 Landscape"
           >
-            <Printer className="w-4 h-4" /> Cetak / PDF
+            <Printer className="w-4 h-4" /> {isExporting ? "Menyiapkan..." : "Cetak / PDF"}
           </button>
         </div>
       </div>
@@ -967,6 +960,23 @@ export default function SalesReportPage() {
       </div>
 
       {/* KPI METRICS CARDS (Ringkasan Performa Periode Terpilih) */}
+      {loading && (
+        <div role="status" className="rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-3 text-xs text-cyan-800 dark:border-cyan-900 dark:bg-cyan-950/40 dark:text-cyan-200">
+          Memuat konten laporan penjualan...
+        </div>
+      )}
+      {errorMessage && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+          Gagal memuat laporan: {errorMessage}
+          <button
+            type="button"
+            className="ml-2 font-bold underline"
+            onClick={() => setRefreshKey((key) => key + 1)}
+          >
+            Coba lagi
+          </button>
+        </div>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Total Omset */}
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -1012,7 +1022,7 @@ export default function SalesReportPage() {
             {summaryMetrics.totalOrders} <span className="text-xs font-normal text-slate-400">Faktur</span>
           </p>
           <p className="text-[11px] text-slate-400 mt-1">
-            {filteredReportItems.length} baris item terpesan
+            {pageMeta.total} baris item terpesan
           </p>
         </div>
 
@@ -1121,7 +1131,7 @@ export default function SalesReportPage() {
             : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
         >
-          <Layers className="w-3.5 h-3.5" /> Rincian Item Penjualan ({filteredReportItems.length})
+          <Layers className="w-3.5 h-3.5" /> Rincian Item Penjualan ({pageMeta.total})
         </button>
 
         <button
@@ -1167,7 +1177,19 @@ export default function SalesReportPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {paginatedItems.length === 0 ? (
+                {loading ? (
+                  <tr>
+                    <td colSpan={10} role="status" className="px-4 py-12 text-center text-slate-500">
+                      Memuat data penjualan...
+                    </td>
+                  </tr>
+                ) : errorMessage ? (
+                  <tr>
+                    <td colSpan={10} role="alert" className="px-4 py-12 text-center text-rose-600">
+                      {errorMessage}
+                    </td>
+                  </tr>
+                ) : paginatedItems.length === 0 ? (
                   <tr>
                     <td colSpan={10} className="px-4 py-12 text-center text-slate-400">
                       <div className="flex flex-col items-center justify-center gap-2">
@@ -1254,18 +1276,23 @@ export default function SalesReportPage() {
           </div>
 
           {/* Pagination Controls */}
-          {filteredReportItems.length > pageSize && (
+          {pageMeta.total > pageSize && (
             <div className="p-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between print:hidden">
               <span className="text-xs text-slate-500 font-mono">
                 Menampilkan {(currentPage - 1) * pageSize + 1} -{" "}
-                {Math.min(currentPage * pageSize, filteredReportItems.length)} dari{" "}
-                {filteredReportItems.length} baris
+                {Math.min(currentPage * pageSize, pageMeta.total)} dari{" "}
+                {pageMeta.total} baris
               </span>
               <Pagination
-                currentPage={currentPage}
-                totalItems={filteredReportItems.length}
-                pageSize={pageSize}
+                currentPage={pageMeta.page}
+                totalItems={pageMeta.total}
+                pageSize={pageMeta.limit}
                 onPageChange={(p) => setCurrentPage(p)}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                }}
+                pageSizeOptions={[12, 25, 50, 100]}
               />
             </div>
           )}

@@ -9,6 +9,7 @@ import {
   Patch,
   UseGuards,
   ParseIntPipe,
+  Query,
 } from "@nestjs/common";
 import { OutboundService } from "./outbound.service";
 import { CreateSalesOrderDto } from "./dto/create-sales-order.dto";
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
 
 @Controller("outbound")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -33,8 +35,11 @@ export class OutboundController {
   }
 
   @Get("so")
-  async findAllSalesOrders() {
-    return this.outboundService.findAllSalesOrders();
+  async findAllSalesOrders(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.outboundService.findAllSalesOrders(query, status);
   }
 
   @Get("so/:id")
@@ -77,13 +82,19 @@ export class OutboundController {
   }
 
   @Get("picking-lists")
-  async findAllPickingLists() {
-    return this.outboundService.findAllPickingLists();
+  async findAllPickingLists(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.outboundService.findAllPickingLists(query, status);
   }
 
   @Get("picking")
-  async findAllPickingAlias() {
-    return this.outboundService.findAllPickingLists();
+  async findAllPickingAlias(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.outboundService.findAllPickingLists(query, status);
   }
 
   @Patch("picking-lists/:id/complete")
@@ -96,8 +107,11 @@ export class OutboundController {
   }
 
   @Get("delivery-orders")
-  async findAllDeliveryOrders() {
-    return this.outboundService.findAllDeliveryOrders();
+  async findAllDeliveryOrders(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.outboundService.findAllDeliveryOrders(query, status);
   }
 
   @Post("delivery-orders")
@@ -109,8 +123,11 @@ export class OutboundController {
   }
 
   @Get("deliveries")
-  async findAllDeliveriesAlias() {
-    return this.outboundService.findAllDeliveryOrders();
+  async findAllDeliveriesAlias(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.outboundService.findAllDeliveryOrders(query, status);
   }
 
   @Patch("delivery-orders/:id/status")

@@ -49,14 +49,38 @@
 }
 ```
 
-### Query Parameter Pagination (semua endpoint GET list)
-| Param | Default | Deskripsi |
+### Query Parameter Pagination (endpoint yang sudah mendukung)
+
+Pagination saat ini hanya aktif pada endpoint list yang telah mengintegrasikannya; endpoint GET list lain tetap mengikuti kontrak masing-masing.
+
+| Param | Default / Validasi | Deskripsi |
 |---|---|---|
-| `page` | 1 | Halaman aktif |
-| `limit` | 20 | Jumlah data per halaman (max: 100) |
-| `search` | - | Pencarian teks bebas |
-| `sort` | `created_at` | Field pengurutan |
-| `order` | `desc` | `asc` atau `desc` |
+| `page` | 1, minimum 1 | Nomor halaman. Jika dikirim, respons berisi data halaman dan `meta`. |
+| `limit` | 20, minimum 1, maksimum 100 | Jumlah baris per halaman. |
+| `search` | Opsional, maksimal 100 karakter | Pencarian teks; karakter wildcard SQL di-escape. |
+| `startDate` | Opsional, format tanggal ISO | Batas tanggal awal (inklusif), jika didukung endpoint. |
+| `endDate` | Opsional, format tanggal ISO | Batas tanggal akhir (inklusif), jika didukung endpoint. |
+| `status` | Opsional | Filter status spesifik endpoint. |
+| `productId`, `customerId` | Bilangan bulat positif | Filter tambahan laporan penjualan. |
+| `zone`, `freezerId`, `returnType`, `referenceType` | Nilai tervalidasi | Filter tambahan pada endpoint operasional terkait. |
+
+`sort` dan `order` belum menjadi parameter generik yang didukung. Urutan data ditetapkan oleh masing-masing endpoint. Pemanggilan tanpa `page` dan `limit` mempertahankan bentuk respons array lama untuk kompatibilitas.
+
+Endpoint list yang sudah mendukung query pagination meliputi `/outbound/so`, `/outbound/picking-lists`, `/outbound/delivery-orders`, `/inbound/po`, `/inbound/stocks`, `/inbound/temperature-logs`, `/opname`, `/returns`, `/returns/quarantine-stocks`, `/accounting/expenses`, dan sejumlah endpoint laporan di `/accounting/reports`.
+
+**Contoh respons endpoint paginasi:**
+```json
+{
+  "success": true,
+  "data": [{ "id": 101 }],
+  "meta": {
+    "page": 2,
+    "limit": 20,
+    "total": 150,
+    "totalPages": 8
+  }
+}
+```
 
 ---
 
@@ -515,6 +539,21 @@ Ambil profil user yang sedang login.
 | `GET` | `/reports/balance-sheet` | Neraca | STAF_FINANCE, OWNER |
 | `GET` | `/reports/stock-mutation` | Laporan Mutasi Stok | Semua |
 | `GET` | `/reports/temperature-log` | Log Suhu Harian | MANAJER_GUDANG, OWNER |
+
+### Implementasi Laporan Penjualan
+
+Endpoint aktual pada aplikasi: `GET /api/v1/accounting/reports/sales`.
+
+| Query | Deskripsi |
+|---|---|
+| `page`, `limit` | Paginasi baris detail penjualan; `limit` maksimum 100. |
+| `startDate`, `endDate` | Rentang tanggal order, kedua batas inklusif. |
+| `productId`, `customerId` | Filter produk dan pelanggan. |
+| `search` | Mencari nomor SO, nama pelanggan, SKU, atau nama produk. |
+
+Untuk permintaan paginasi, respons mengembalikan detail baris pada `data` dan metadata halaman pada `meta`. `summary`, `salesByCustomer`, dan `salesByProduct` dihitung untuk seluruh hasil yang cocok dengan filter—bukan hanya baris pada halaman aktif. Ringkasan meliputi total omzet, volume Dus/Pcs, jumlah SO, dan rata-rata nilai order. Urutan detail stabil berdasarkan tanggal order terbaru, nomor SO, lalu ID item.
+
+Halaman `/reports/sales` memuat opsi produk/pelanggan dan konten laporan secara asynchronous. Pencarian teks di-debounce sebelum permintaan API. Ekspor CSV dan PDF mengambil semua halaman yang cocok agar isi ekspor tidak terbatas pada halaman yang sedang ditampilkan.
 
 **Query Parameter Laporan Keuangan:**
 ```

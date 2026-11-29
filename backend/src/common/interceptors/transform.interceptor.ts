@@ -25,10 +25,11 @@ export class TransformInterceptor<T> implements NestInterceptor<T, ApiResponse<T
 
         // Handle pagination metadata if returned
         if (res && typeof res === 'object' && 'items' in res && 'meta' in res) {
+          const { items, ...metadata } = res;
           return {
             success: true,
-            data: res.items,
-            meta: res.meta,
+            data: items,
+            ...metadata,
           };
         }
 

@@ -13,6 +13,7 @@ import {
   Loader2,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import Pagination from "@/components/ui/pagination";
 
 interface TempLog {
   id: number;
@@ -29,19 +30,35 @@ export default function TemperatureLogsPage() {
   const [logs, setLogs] = useState<TempLog[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
-  const [typeFilter, setTypeFilter] = useState("ALL");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [freezerId, setFreezerId] = useState("");
+  const [freezers, setFreezers] = useState<any[]>([]);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageMeta, setPageMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const loadLogs = async () => {
     try {
       setIsLoading(true);
-      const data = await api.inbound.getTemperatureLogs();
-      if (Array.isArray(data) && data.length > 0) {
-        const mapped: TempLog[] = data.map((l: any) => {
+      setErrorMessage(null);
+      const result = await api.inbound.getTemperatureLogsPage({
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        freezerId: freezerId ? Number(freezerId) : undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setPageMeta(result.meta);
+      const mapped: TempLog[] = result.items.map((l: any) => {
           const temp = Number(l.temperatureCelsius ?? l.temperature_celsius ?? -20);
           return {
             id: Number(l.id),
-            locationCode: l.freezerLocation?.code || `LOC-${l.freezerLocationId || "01"}`,
-            locationName: l.freezerLocation?.name || "Freezer Cold Storage",
+            locationCode: l.freezerLocation?.location_code || `LOC-${l.freezerLocationId || "01"}`,
+            locationName: l.freezerLocation?.location_name || "Freezer Cold Storage",
             type: l.freezerLocation?.location_type || "COLD_ROOM",
             recordedAt: new Date(l.recordedAt || l.createdAt || l.recorded_at).toLocaleString("id-ID"),
             temperature: temp,
@@ -49,30 +66,38 @@ export default function TemperatureLogsPage() {
             status: temp <= -18 ? "NORMAL" : temp <= -15 ? "WARNING" : "CRITICAL",
           };
         });
-        setLogs(mapped);
-      } else {
-        setLogs([]);
-      }
+      setLogs(mapped);
     } catch (err) {
       console.error("Gagal memuat log suhu dari API:", err);
       setLogs([]);
+      setErrorMessage(err instanceof Error ? err.message : "Gagal memuat log suhu.");
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadLogs();
+    api.freezers.getAll()
+      .then((data) => setFreezers(Array.isArray(data) ? data : []))
+      .catch((err) => {
+        console.error("Gagal memuat lokasi freezer:", err);
+        setErrorMessage(err instanceof Error ? err.message : "Gagal memuat lokasi freezer.");
+      });
   }, []);
 
-  const filteredLogs = logs.filter((l) => {
-    const matchesSearch =
-      l.locationCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.locationName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      l.sensorId.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesType = typeFilter === "ALL" || l.type === typeFilter;
-    return matchesSearch && matchesType;
-  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void loadLogs();
+  }, [currentPage, pageSize, debouncedSearch, freezerId, startDate, endDate]);
+
+  const filteredLogs = logs;
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -137,19 +162,50 @@ export default function TemperatureLogsPage() {
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-slate-400" />
             <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              value={freezerId}
+              onChange={(e) => {
+                setFreezerId(e.target.value);
+                setCurrentPage(1);
+              }}
               className="text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
             >
-              <option value="ALL">Semua Jenis Lokasi</option>
-              <option value="COLD_ROOM">Ruang Cold Room / Deep Freezer</option>
-              <option value="FREEZER_RACK">Rak Penyimpanan</option>
-              <option value="REEFER_TRUCK">Armada Truk Reefer</option>
+              <option value="">Semua Lokasi</option>
+              {freezers.map((freezer) => (
+                <option key={freezer.id} value={freezer.id}>
+                  {freezer.location_code || freezer.locationCode} - {freezer.location_name || freezer.locationName}
+                </option>
+              ))}
             </select>
           </div>
+          <label className="text-[10px] text-slate-500">
+            Dari
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="mt-1 block rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+            />
+          </label>
+          <label className="text-[10px] text-slate-500">
+            Sampai
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="mt-1 block rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+            />
+          </label>
         </div>
         <div className="text-xs text-slate-400">
-          Total Log Terdata: <span className="font-bold text-slate-700 dark:text-slate-200">{filteredLogs.length}</span> baris
+          Total Log Terdata: <span className="font-bold text-slate-700 dark:text-slate-200">{pageMeta.total}</span> baris
         </div>
       </div>
 
@@ -172,6 +228,12 @@ export default function TemperatureLogsPage() {
                   <td colSpan={5} className="py-12 text-center text-slate-400">
                     <Loader2 className="w-6 h-6 animate-spin mx-auto text-cyan-500 mb-2" />
                     Memuat riwayat sensor suhu dari database...
+                  </td>
+                </tr>
+              ) : errorMessage ? (
+                <tr>
+                  <td colSpan={5} role="alert" className="py-12 text-center text-rose-600">
+                    {errorMessage}
                   </td>
                 </tr>
               ) : filteredLogs.length > 0 ? (
@@ -237,6 +299,16 @@ export default function TemperatureLogsPage() {
           </table>
         </div>
       </div>
+      {pageMeta.total > 0 && (
+        <Pagination
+          currentPage={pageMeta.page}
+          totalItems={pageMeta.total}
+          pageSize={pageMeta.limit}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={setPageSize}
+          pageSizeOptions={[10, 20, 50, 100]}
+        />
+      )}
     </div>
   );
 }

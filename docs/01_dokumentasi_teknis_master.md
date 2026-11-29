@@ -938,7 +938,7 @@ icecream/                              ← Root proyek (monorepo)
 
 ## 14. Status Realisasi & Capaian Proyek
 
-> **Pembaruan Terakhir:** 2026-10-31  
+> **Pembaruan Terakhir:** 2026-11-29
 > **Status Fase:** Seluruh Sprint (Sprint 1, Sprint 2, Sprint 3, & Sprint 4) Selesai 100% (Total Progress 168 SP / 168 SP = 100%)  
 > **Repositori Git:** `https://github.com/boolank/icecreamwarehouse.git` (Branch: `main`)
 
@@ -955,6 +955,13 @@ icecream/                              ← Root proyek (monorepo)
 - **Aplikasi Mobile (React Native):** Sesuai arahan owner/stakeholder, pengerjaan aplikasi mobile ditangguhkan (*skipped*), sehingga seluruh alokasi waktu dan story point difokuskan pada penguatan antarmuka Web Admin dan keandalan REST API Backend.
 - **Rantai Dingin (Cold Chain):** Seluruh visualisasi dan logika validasi suhu $\le -18^\circ\text{C}$ telah diterapkan secara konsisten pada antarmuka web, formulir inbound, log suhu, dan picking list FEFO.
 
+### 14.3 Pembaruan Teknis — Paginasi dan Pemuatan Konten
+- Query pagination bersama mendukung `page`, `limit` (maksimum 100), pencarian, rentang tanggal, dan filter spesifik endpoint. Respons paginasi menyertakan `meta.totalPages`; pemanggilan legacy tanpa parameter halaman mempertahankan bentuk respons sebelumnya.
+- Halaman SO, PO, Picking, Delivery, Stok, Log Suhu, dan Laporan Penjualan telah mengonsumsi data berhalaman dari API. Laporan Penjualan melakukan agregasi KPI/rekap untuk semua hasil filter di backend, sementara baris detail dibatasi ke halaman yang diminta.
+- Cakupan migrasi UI ke server-side pagination masih berlangsung; halaman retur/disposisi, sejumlah laporan, monitoring suhu, breakdown, dan tabel detail opname belum seluruhnya terintegrasi.
+- Build backend dan frontend serta tes helper paginasi telah lulus. Uji endpoint dengan layanan/database berjalan masih diperlukan.
+- Detail endpoint, parameter, respons, serta daftar verifikasi dicatat pada [dokumen perubahan teknis operasional dan akuntansi](./07_dokumentasi_perubahan_teknis_operasional_dan_akuntansi.md) dan [spesifikasi API](./02_spesifikasi_api_endpoint.md).
+
 ---
 
 ## Dokumen Terkait
@@ -967,5 +974,6 @@ icecream/                              ← Root proyek (monorepo)
 | User Stories & Sprint Plan | `docs/04_user_stories_sprint_todolist.md` | User stories terinci, roadmap 4 sprint & to-do list (TailAdmin UI Bahasa Indonesia) |
 | Rancangan Desain UI/UX | `rancangan_desain_ui_tailadmin_gudang_es_krim.md` | Spesifikasi antarmuka TailAdmin, token visual semantik & Dark Mode |
 | Pembaruan Teknis PDF & Finansial | `docs/06_dokumentasi_perubahan_teknis_generator_pdf_dan_finansial.md` | Dokumentasi engine PDF resmi, standarisasi penamaan berkas & sinkronisasi finansial v2.1 |
+| Pembaruan Teknis Operasional & Akuntansi | `docs/07_dokumentasi_perubahan_teknis_operasional_dan_akuntansi.md` | Pembaruan operasional, akuntansi, pemuatan asynchronous, dan paginasi server |
 | Dokumen Asli v1 | `dokumentasi_teknis_perencanaan_agile_aplikasi_gudang_es_krim_v1.md` | Dokumen perencanaan awal |
 

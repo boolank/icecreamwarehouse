@@ -34,6 +34,64 @@ export interface ApiUserChangeLog {
 interface ApiEnvelope<T> {
   success: boolean;
   data: T;
+  meta?: PageMeta;
+  period?: unknown;
+  summary?: unknown;
+  salesByCustomer?: unknown[];
+  salesByProduct?: unknown[];
+}
+
+export interface PageMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+}
+
+export interface PaginatedResult<T> {
+  items: T[];
+  meta: PageMeta;
+  period?: unknown;
+  summary?: unknown;
+  salesByCustomer?: unknown[];
+  salesByProduct?: unknown[];
+}
+
+export interface ListQuery {
+  page: number;
+  limit: number;
+  search?: string;
+  startDate?: string;
+  endDate?: string;
+  status?: string;
+  freezerId?: number;
+  zone?: string;
+  referenceType?: string;
+  returnType?: string;
+  categoryId?: number;
+  paymentMethod?: string;
+  accountCode?: string;
+  productId?: number;
+  customerId?: number;
+}
+
+async function getPaginated<T>(
+  path: string,
+  params: ListQuery
+): Promise<PaginatedResult<T>> {
+  const response = await apiClient.get<ApiEnvelope<T[]>>(path, { params });
+  if (!Array.isArray(response.data?.data) || !response.data?.meta) {
+    throw new Error(`Unexpected paginated response from ${path}`);
+  }
+
+  return {
+    items: response.data.data,
+    meta: response.data.meta,
+    period: response.data.period,
+    summary: response.data.summary,
+    salesByCustomer: response.data.salesByCustomer,
+    salesByProduct: response.data.salesByProduct,
+  };
 }
 
 const API_BASE_URL =
@@ -315,6 +373,8 @@ export const api = {
 
   // 5. INBOUND & PURCHASE ORDER
   inbound: {
+    getPurchaseOrdersPage: (params: ListQuery) =>
+      getPaginated<any>("/inbound/po", params),
     getPurchaseOrders: async () => {
       try {
         const res = await apiClient.get("/inbound/po");
@@ -373,6 +433,8 @@ export const api = {
         return [];
       }
     },
+    getTemperatureLogsPage: (params: ListQuery) =>
+      getPaginated<any>("/inbound/temperature-logs", params),
     getStocks: async () => {
       try {
         const res = await apiClient.get("/inbound/stocks");
@@ -383,6 +445,8 @@ export const api = {
       }
       return [];
     },
+    getStocksPage: (params: ListQuery) =>
+      getPaginated<any>("/inbound/stocks", params),
   },
 
   // 6. INVENTORY
@@ -397,10 +461,14 @@ export const api = {
       }
       return [];
     },
+    getStocksPage: (params: ListQuery) =>
+      getPaginated<any>("/inbound/stocks", params),
   },
 
   // 6b. STOCK OPNAME
   opname: {
+    getPage: (params: ListQuery) =>
+      getPaginated<any>("/opname", params),
     getAll: async () => {
       try {
         const res = await apiClient.get("/opname");
@@ -430,6 +498,8 @@ export const api = {
 
   // 7. OUTBOUND & SALES ORDERS
   outbound: {
+    getSalesOrdersPage: (params: ListQuery) =>
+      getPaginated<any>("/outbound/so", params),
     getSalesOrders: async () => {
       try {
         const res = await apiClient.get("/outbound/so");
@@ -462,6 +532,8 @@ export const api = {
         return [];
       }
     },
+    getPickingListsPage: (params: ListQuery) =>
+      getPaginated<any>("/outbound/picking-lists", params),
     generatePickingList: async (soId: number) => {
       const res = await apiClient.post(`/outbound/so/${soId}/picking-list`);
       return res.data?.data || res.data;
@@ -477,6 +549,21 @@ export const api = {
       } catch (e) {
         return [];
       }
+    },
+    getDeliveryOrdersPage: (params: ListQuery) =>
+      getPaginated<any>("/outbound/delivery-orders", params),
+    getBreakdownPage: (params: ListQuery) =>
+      getPaginated<any>("/outbound/breakdown", params),
+    breakdownUom: async (data: {
+      productId: number;
+      batchId: number;
+      sourceUomId: number;
+      breakdownQuantity: number;
+      toFreezerLocationId: number;
+      notes?: string;
+    }) => {
+      const res = await apiClient.post("/outbound/breakdown", data);
+      return res.data?.data || res.data;
     },
     createDeliveryOrder: async (data: any) => {
       const res = await apiClient.post("/outbound/delivery-orders", data);
@@ -499,8 +586,25 @@ export const api = {
     },
   },
 
+  returns: {
+    getPage: (params: ListQuery) =>
+      getPaginated<any>("/returns", params),
+    getQuarantinePage: (params: ListQuery) =>
+      getPaginated<any>("/returns/quarantine-stocks", params),
+    create: async (data: any) => {
+      const res = await apiClient.post("/returns", data);
+      return res.data?.data || res.data;
+    },
+    dispose: async (id: number, data: any) => {
+      const res = await apiClient.patch(`/returns/${id}/dispose`, data);
+      return res.data?.data || res.data;
+    },
+  },
+
   // 7. ACCOUNTING & FINANCIAL REPORTS
   accounting: {
+    getGeneralJournalPage: (params: ListQuery) =>
+      getPaginated<any>("/accounting/reports/general-journal", params),
     getCoa: async (view?: string) => {
       try {
         const res = await apiClient.get("/accounts", {
@@ -535,6 +639,8 @@ export const api = {
         return null;
       }
     },
+    getGeneralLedgerPage: (params: ListQuery) =>
+      getPaginated<any>("/accounting/reports/general-ledger", params),
     getTrialBalance: async () => {
       try {
         const res = await apiClient.get("/accounting/reports/trial-balance");
@@ -567,6 +673,8 @@ export const api = {
         return null;
       }
     },
+    getStockMovementPage: (params: ListQuery) =>
+      getPaginated<any>("/accounting/reports/stock-movement", params),
     getSalesReport: async (params?: {
       startDate?: string;
       endDate?: string;
@@ -580,6 +688,8 @@ export const api = {
         return null;
       }
     },
+    getSalesReportPage: (params: ListQuery) =>
+      getPaginated<any>("/accounting/reports/sales", params),
     // Master Pos Biaya / Kategori Pengeluaran
     getExpenseAccounts: async () => {
       try {
@@ -624,6 +734,8 @@ export const api = {
         return [];
       }
     },
+    getExpensesPage: (params: ListQuery) =>
+      getPaginated<any>("/accounting/expenses", params),
     getExpenseSummary: async () => {
       try {
         const res = await apiClient.get("/accounting/expenses/summary");

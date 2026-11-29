@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
   Boxes,
@@ -16,6 +16,7 @@ import {
   Warehouse,
   CheckCircle2,
   RefreshCw,
+  Loader2,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -44,6 +45,43 @@ interface FefoBatchItem {
   location: string;
 }
 
+type DashboardSection =
+  | "balanceSheet"
+  | "purchaseOrders"
+  | "salesOrders"
+  | "stocks"
+  | "temperatureLogs";
+
+type DashboardSectionState = Record<DashboardSection, boolean>;
+
+const INITIAL_SECTION_LOADING: DashboardSectionState = {
+  balanceSheet: true,
+  purchaseOrders: true,
+  salesOrders: true,
+  stocks: true,
+  temperatureLogs: true,
+};
+
+function DataLoading({ label }: { label: string }) {
+  return (
+    <span
+      role="status"
+      className="inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400"
+    >
+      <Loader2 className="h-4 w-4 animate-spin" />
+      {label}
+    </span>
+  );
+}
+
+function DataLoadError() {
+  return (
+    <span role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+      Gagal memuat data. Gunakan tombol muat ulang.
+    </span>
+  );
+}
+
 export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [balanceSheet, setBalanceSheet] = useState<any>(null);
@@ -51,43 +89,46 @@ export default function DashboardPage() {
   const [salesOrders, setSalesOrders] = useState<any[]>([]);
   const [stocks, setStocks] = useState<any[]>([]);
   const [temperatureLogs, setTemperatureLogs] = useState<any[]>([]);
+  const [sectionLoading, setSectionLoading] =
+    useState<DashboardSectionState>(INITIAL_SECTION_LOADING);
+  const [sectionErrors, setSectionErrors] =
+    useState<Partial<Record<DashboardSection, boolean>>>({});
+  const initialLoadStarted = useRef(false);
 
-  // Load live data from PostgreSQL via REST API
   const loadDashboardData = async () => {
     setLoading(true);
-    try {
-      const [bsRes, poRes, soRes, stocksRes, tempRes] = await Promise.allSettled([
-        api.accounting.getBalanceSheet(),
-        api.inbound.getPurchaseOrders(),
-        api.outbound.getSalesOrders(),
-        api.inbound.getStocks(),
-        api.inbound.getTemperatureLogs(),
-      ]);
+    setSectionLoading({ ...INITIAL_SECTION_LOADING });
+    setSectionErrors({});
 
-      if (bsRes.status === "fulfilled" && bsRes.value) {
-        setBalanceSheet(bsRes.value);
+    const loadSection = async <T,>(
+      section: DashboardSection,
+      request: () => Promise<T>,
+      onLoad: (data: T) => void,
+    ) => {
+      try {
+        onLoad(await request());
+      } catch (error) {
+        console.warn(`Dashboard ${section} load failed:`, error);
+        setSectionErrors((current) => ({ ...current, [section]: true }));
+      } finally {
+        setSectionLoading((current) => ({ ...current, [section]: false }));
       }
-      if (poRes.status === "fulfilled" && Array.isArray(poRes.value)) {
-        setPoList(poRes.value);
-      }
-      if (soRes.status === "fulfilled" && Array.isArray(soRes.value)) {
-        setSalesOrders(soRes.value);
-      }
-      if (stocksRes.status === "fulfilled" && Array.isArray(stocksRes.value)) {
-        setStocks(stocksRes.value);
-      }
-      if (tempRes.status === "fulfilled" && Array.isArray(tempRes.value)) {
-        setTemperatureLogs(tempRes.value);
-      }
-    } catch (err) {
-      console.warn("Dashboard live sync warning:", err);
-    } finally {
-      setLoading(false);
-    }
+    };
+
+    await Promise.all([
+      loadSection("balanceSheet", api.accounting.getBalanceSheet, setBalanceSheet),
+      loadSection("purchaseOrders", api.inbound.getPurchaseOrders, setPoList),
+      loadSection("salesOrders", api.outbound.getSalesOrders, setSalesOrders),
+      loadSection("stocks", api.inbound.getStocks, setStocks),
+      loadSection("temperatureLogs", api.inbound.getTemperatureLogs, setTemperatureLogs),
+    ]);
+    setLoading(false);
   };
 
   useEffect(() => {
-    loadDashboardData();
+    if (initialLoadStarted.current) return;
+    initialLoadStarted.current = true;
+    void loadDashboardData();
   }, []);
 
   // Compute metrics based on live DB data
@@ -258,7 +299,8 @@ export default function DashboardPage() {
           <button
             onClick={loadDashboardData}
             title="Refresh Data dari Database"
-            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition cursor-pointer"
+            disabled={loading}
+            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -282,10 +324,20 @@ export default function DashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-            {formatRupiah(totalLiquid)}
+            {sectionLoading.balanceSheet ? (
+              <DataLoading label="Memuat..." />
+            ) : sectionErrors.balanceSheet ? (
+              <DataLoadError />
+            ) : (
+              formatRupiah(totalLiquid)
+            )}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            Kas: {formatRupiah(kasOperasional)} &bull; Bank: {formatRupiah(bankBalance)}
+            {sectionLoading.balanceSheet
+              ? "Menunggu data neraca"
+              : sectionErrors.balanceSheet
+                ? "Data keuangan tidak tersedia"
+                : `Kas: ${formatRupiah(kasOperasional)} • Bank: ${formatRupiah(bankBalance)}`}
           </p>
         </div>
 
@@ -300,12 +352,22 @@ export default function DashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-            {formatRupiah(inventoryValuation)}
+            {sectionLoading.balanceSheet ? (
+              <DataLoading label="Memuat..." />
+            ) : sectionErrors.balanceSheet ? (
+              <DataLoadError />
+            ) : (
+              formatRupiah(inventoryValuation)
+            )}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium truncate">
-            {totalPcs > 0
-              ? `${Math.round(totalDus).toLocaleString("id-ID")} Dus / ${totalPcs.toLocaleString("id-ID")} Pcs (${poList[0]?.poNumber || "Stok Gudang"})`
-              : "0 Dus / 0 Pcs (Gudang Kosong)"}
+            {sectionLoading.stocks || sectionLoading.purchaseOrders
+              ? "Memuat jumlah stok..."
+              : sectionErrors.stocks || sectionErrors.purchaseOrders
+                ? "Data stok tidak tersedia"
+                : totalPcs > 0
+                  ? `${Math.round(totalDus).toLocaleString("id-ID")} Dus / ${totalPcs.toLocaleString("id-ID")} Pcs (${poList[0]?.poNumber || "Stok Gudang"})`
+                  : "0 Dus / 0 Pcs (Gudang Kosong)"}
           </p>
         </div>
 
@@ -320,12 +382,24 @@ export default function DashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
-            {avgTemp ? `AMAN \u2022 ${avgTemp}\u00B0C` : "STANDBY \u2022 \u2264 -18\u00B0C"}
+            {sectionLoading.temperatureLogs ? (
+              <DataLoading label="Memuat..." />
+            ) : sectionErrors.temperatureLogs ? (
+              <DataLoadError />
+            ) : avgTemp ? (
+              `AMAN • ${avgTemp}°C`
+            ) : (
+              "STANDBY • ≤ -18°C"
+            )}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            {temperatureLogs.length > 0
-              ? `Semua Freezer Memenuhi \u2264 -18\u00B0C (${temperatureLogs.length} Log)`
-              : "Ambang batas aman cold chain \u2264 -18\u00B0C"}
+            {sectionLoading.temperatureLogs
+              ? "Menunggu data telemetri"
+              : sectionErrors.temperatureLogs
+                ? "Data suhu tidak tersedia"
+                : temperatureLogs.length > 0
+                  ? `Semua Freezer Memenuhi ≤ -18°C (${temperatureLogs.length} Log)`
+                  : "Ambang batas aman cold chain ≤ -18°C"}
           </p>
         </div>
 
@@ -340,12 +414,22 @@ export default function DashboardPage() {
             </div>
           </div>
           <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-            {formatRupiah(totalSalesRevenue)}
+            {sectionLoading.salesOrders ? (
+              <DataLoading label="Memuat..." />
+            ) : sectionErrors.salesOrders ? (
+              <DataLoadError />
+            ) : (
+              formatRupiah(totalSalesRevenue)
+            )}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-medium">
-            {salesOrders.length > 0
-              ? `${salesOrders.length} Order Aktif Tercatat di Database`
-              : "0 Order Aktif \u2022 Menunggu SO Pertama"}
+            {sectionLoading.salesOrders
+              ? "Menunggu data pesanan"
+              : sectionErrors.salesOrders
+                ? "Data pesanan tidak tersedia"
+                : salesOrders.length > 0
+                  ? `${salesOrders.length} Order Aktif Tercatat di Database`
+                  : "0 Order Aktif • Menunggu SO Pertama"}
           </p>
         </div>
       </div>
@@ -361,20 +445,34 @@ export default function DashboardPage() {
               Integritas Pembukuan Berpasangan (Double-Entry Balanced)
             </div>
             <div className="text-sm font-semibold text-white">
-              Total Aset:{" "}
-              <span className="font-mono text-emerald-400">
-                {formatRupiah(totalAssets)}
-              </span>{" "}
-              &bull; Total Liabilitas:{" "}
-              <span className="font-mono text-rose-400">
-                {formatRupiah(totalLiabilities)}
-              </span>
+              {sectionLoading.balanceSheet ? (
+                <DataLoading label="Memuat neraca..." />
+              ) : sectionErrors.balanceSheet ? (
+                <DataLoadError />
+              ) : (
+                <>
+                  Total Aset:{" "}
+                  <span className="font-mono text-emerald-400">
+                    {formatRupiah(totalAssets)}
+                  </span>{" "}
+                  &bull; Total Liabilitas:{" "}
+                  <span className="font-mono text-rose-400">
+                    {formatRupiah(totalLiabilities)}
+                  </span>
+                </>
+              )}
             </div>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-            {isAccountingBalanced ? "NERACA SEIMBANG" : "PERLU REKONSILIASI"}
+            {sectionLoading.balanceSheet
+              ? "MEMUAT NERACA"
+              : sectionErrors.balanceSheet
+                ? "NERACA TIDAK TERSEDIA"
+                : isAccountingBalanced
+                  ? "NERACA SEIMBANG"
+                  : "PERLU REKONSILIASI"}
           </span>
           <Link
             href="/reports/balance-sheet"
@@ -399,12 +497,22 @@ export default function DashboardPage() {
               </p>
             </div>
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-              {avgTemp ? `${avgTemp}\u00B0C RATA-RATA AMAN` : "SENSOR STANDBY \u2264 -18\u00B0C"}
+              {sectionLoading.temperatureLogs
+                ? "MEMUAT SENSOR"
+                : sectionErrors.temperatureLogs
+                  ? "DATA SENSOR TIDAK TERSEDIA"
+                  : avgTemp
+                    ? `${avgTemp}°C RATA-RATA AMAN`
+                    : "SENSOR STANDBY ≤ -18°C"}
             </span>
           </div>
 
           <div className="h-64 w-full flex items-center justify-center">
-            {chartTempData.length > 0 ? (
+            {sectionLoading.temperatureLogs ? (
+              <DataLoading label="Memuat telemetri suhu..." />
+            ) : sectionErrors.temperatureLogs ? (
+              <DataLoadError />
+            ) : chartTempData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
                   data={chartTempData}
@@ -480,14 +588,22 @@ export default function DashboardPage() {
               Distribusi Kanal Penjualan
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {salesOrders.length > 0
-                ? "Komposisi omzet dari pesanan SO database riil"
-                : "Menunggu transaksi Sales Order pertama"}
+              {sectionLoading.salesOrders
+                ? "Memuat data pesanan..."
+                : sectionErrors.salesOrders
+                  ? "Data pesanan tidak tersedia"
+                  : salesOrders.length > 0
+                    ? "Komposisi omzet dari pesanan SO database riil"
+                    : "Menunggu transaksi Sales Order pertama"}
             </p>
           </div>
 
           <div className="h-52 w-full my-auto flex items-center justify-center">
-            {salesOrders.length > 0 ? (
+            {sectionLoading.salesOrders ? (
+              <DataLoading label="Memuat distribusi..." />
+            ) : sectionErrors.salesOrders ? (
+              <DataLoadError />
+            ) : salesOrders.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
@@ -528,7 +644,9 @@ export default function DashboardPage() {
             )}
           </div>
 
-          {salesOrders.length > 0 && (
+          {!sectionLoading.salesOrders &&
+            !sectionErrors.salesOrders &&
+            salesOrders.length > 0 && (
             <div className="grid grid-cols-3 gap-2 text-center pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px]">
               {categorySalesData.map((item) => (
                 <div key={item.name}>
@@ -560,7 +678,11 @@ export default function DashboardPage() {
               Rotasi stok FEFO: batch mendekati masa kedaluwarsa diprioritaskan untuk picking list
             </p>
           </div>
-          {criticalCount > 0 ? (
+          {sectionLoading.stocks ? (
+            <DataLoading label="Memuat stok..." />
+          ) : sectionErrors.stocks ? (
+            <DataLoadError />
+          ) : criticalCount > 0 ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
               <AlertTriangle className="w-3.5 h-3.5" />
               {criticalCount} BATCH PRIORITAS (&lt; 30 HARI)
@@ -587,7 +709,19 @@ export default function DashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-              {paginatedFefoItems.length > 0 ? (
+              {sectionLoading.stocks ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-12 text-center">
+                    <DataLoading label="Memuat daftar stok..." />
+                  </td>
+                </tr>
+              ) : sectionErrors.stocks ? (
+                <tr>
+                  <td colSpan={7} className="px-5 py-12 text-center">
+                    <DataLoadError />
+                  </td>
+                </tr>
+              ) : paginatedFefoItems.length > 0 ? (
                 paginatedFefoItems.map((row) => (
                   <tr
                     key={`${row.sku}-${row.batch}`}

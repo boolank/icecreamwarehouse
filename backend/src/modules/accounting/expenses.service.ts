@@ -5,6 +5,11 @@ import { ExpenseCategory } from './entities/expense-category.entity';
 import { OperationalExpense } from './entities/operational-expense.entity';
 import { ChartOfAccount } from './entities/chart-of-account.entity';
 import { JournalEngineService } from './journal-engine.service';
+import { ExpenseListQueryDto } from './dto/expense-list-query.dto';
+import {
+  escapeLikeTerm,
+  paginateQuery,
+} from '../../common/utils/pagination';
 
 @Injectable()
 export class ExpensesService {
@@ -149,12 +154,7 @@ export class ExpensesService {
     return `${prefix}${String(seq).padStart(4, '0')}`;
   }
 
-  async findAllExpenses(params?: {
-    startDate?: string;
-    endDate?: string;
-    categoryId?: number;
-    paymentMethod?: string;
-  }) {
+  async findAllExpenses(params: ExpenseListQueryDto) {
     let qb = this.expenseRepo
       .createQueryBuilder('e')
       .leftJoinAndSelect('e.category', 'cat')
@@ -165,10 +165,15 @@ export class ExpensesService {
       .orderBy('e.expense_date', 'DESC')
       .addOrderBy('e.id', 'DESC');
 
-    if (params?.startDate && params?.endDate) {
-      qb = qb.andWhere('e.expense_date BETWEEN :start AND :end', {
-        start: params.startDate,
-        end: params.endDate,
+    if (params.startDate) {
+      qb = qb.andWhere('e.expense_date >= :startDate', {
+        startDate: params.startDate,
+      });
+    }
+
+    if (params.endDate) {
+      qb = qb.andWhere('e.expense_date <= :endDate', {
+        endDate: params.endDate,
       });
     }
 
@@ -180,7 +185,15 @@ export class ExpensesService {
       qb = qb.andWhere('e.payment_method = :pm', { pm: params.paymentMethod });
     }
 
-    return qb.getMany();
+    if (params.search?.trim()) {
+      const search = `%${escapeLikeTerm(params.search.trim())}%`;
+      qb = qb.andWhere(
+        '(e.expense_number ILIKE :search OR e.payee ILIKE :search OR e.reference_no ILIKE :search OR e.notes ILIKE :search OR cat.name ILIKE :search)',
+        { search }
+      );
+    }
+
+    return paginateQuery(qb, params);
   }
 
   async createExpense(

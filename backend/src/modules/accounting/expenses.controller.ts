@@ -13,6 +13,7 @@ import {
 import { ExpensesService } from './expenses.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ExpenseListQueryDto } from './dto/expense-list-query.dto';
 
 @Controller('accounting')
 @UseGuards(JwtAuthGuard)
@@ -68,18 +69,8 @@ export class ExpensesController {
   }
 
   @Get('expenses')
-  async getAllExpenses(
-    @Query('startDate') startDate?: string,
-    @Query('endDate') endDate?: string,
-    @Query('categoryId') categoryId?: string,
-    @Query('paymentMethod') paymentMethod?: string
-  ) {
-    return this.expensesService.findAllExpenses({
-      startDate,
-      endDate,
-      categoryId: categoryId ? Number(categoryId) : undefined,
-      paymentMethod,
-    });
+  async getAllExpenses(@Query() query: ExpenseListQueryDto) {
+    return this.expensesService.findAllExpenses(query);
   }
 
   @Post('expenses')

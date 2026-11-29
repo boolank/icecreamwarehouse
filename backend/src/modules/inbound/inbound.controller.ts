@@ -18,6 +18,7 @@ import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
 
 @Controller("inbound")
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -31,8 +32,11 @@ export class InboundController {
   }
 
   @Get("po")
-  async findAllPo() {
-    return this.inboundService.findAllPo();
+  async findAllPo(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string
+  ) {
+    return this.inboundService.findAllPo(query, status);
   }
 
   @Get("po/:id")
@@ -112,15 +116,19 @@ export class InboundController {
   }
 
   @Get("temperature-logs")
-  async getTemperatureLogs(@Query("freezerId") freezerId?: number) {
+  async getTemperatureLogs(
+    @Query() query: PaginationQueryDto,
+    @Query("freezerId") freezerId?: string
+  ) {
     return this.inboundService.getTemperatureLogs(
+      query,
       freezerId ? Number(freezerId) : undefined
     );
   }
 
   @Get("stocks")
-  async getInventoryStocks() {
-    return this.inboundService.getInventoryStocks();
+  async getInventoryStocks(@Query() query: PaginationQueryDto) {
+    return this.inboundService.getInventoryStocks(query);
   }
 }
 

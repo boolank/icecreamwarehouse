@@ -24,6 +24,7 @@ import {
   Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import Pagination from "@/components/ui/pagination";
 import { generateDeliveryOrderPdf } from "@/lib/pdf-generator";
 
 interface DeliveryRecord {
@@ -43,11 +44,12 @@ interface DeliveryRecord {
   items?: any[];
 }
 
-const DEMO_DELIVERIES: DeliveryRecord[] = [];
-
 export default function DeliveryPage() {
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [selectedDeliveryForPrint, setSelectedDeliveryForPrint] = useState<DeliveryRecord | null>(null);
   const [editingDispatchDo, setEditingDispatchDo] = useState<DeliveryRecord | null>(null);
   const [dispatchDateInput, setDispatchDateInput] = useState<string>(
@@ -55,6 +57,10 @@ export default function DeliveryPage() {
   );
   const [isLoading, setIsLoading] = useState(false);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageMeta, setPageMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
   // Delivery state initialized
   const [deliveries, setDeliveries] = useState<DeliveryRecord[]>([]);
@@ -63,16 +69,32 @@ export default function DeliveryPage() {
   const loadDeliveries = async () => {
     setIsLoading(true);
     try {
-      let mapped: DeliveryRecord[] = [];
-      const doList = await api.outbound.getDeliveryOrders();
-      if (Array.isArray(doList) && doList.length > 0) {
-        mapped = doList.map((d: any) => {
+      setErrorMessage(null);
+      const backendStatus = statusFilter === "ALL"
+        ? undefined
+        : statusFilter === "DIPROSES"
+        ? "PENDING"
+        : statusFilter === "DALAM_PENGIRIMAN"
+        ? "DELIVERING"
+        : statusFilter === "TERKIRIM"
+        ? "DELIVERED"
+        : "FAILED";
+      const result = await api.outbound.getDeliveryOrdersPage({
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        status: backendStatus,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setPageMeta(result.meta);
+      const mapped: DeliveryRecord[] = result.items.map((d: any) => {
           let statusMapped: DeliveryRecord["status"] = "DIPROSES";
           if (d.status === "DELIVERED" || d.status === "TERKIRIM") {
             statusMapped = "TERKIRIM";
           } else if (d.status === "DELIVERING" || d.status === "DALAM_PENGIRIMAN") {
             statusMapped = "DALAM_PENGIRIMAN";
-          } else if (d.status === "CANCELLED" || d.status === "DIBATALKAN") {
+          } else if (d.status === "CANCELLED" || d.status === "FAILED" || d.status === "DIBATALKAN") {
             statusMapped = "DIBATALKAN";
           }
 
@@ -80,22 +102,22 @@ export default function DeliveryPage() {
             (d.salesOrder?.items || []).reduce(
               (sum: number, it: any) => sum + Number(it.orderedQty || it.ordered_qty || 0),
               0
-            ) || 20;
+            );
 
           return {
             id: d.id,
             deliveryNumber: d.doNumber || d.do_number || `SJ-202611-${d.id}`,
             soNumber: d.salesOrder?.soNumber || d.salesOrder?.so_number || `SO-${d.soId}`,
-            customerName: d.salesOrder?.customer?.name || "Minimarket Fresh Express",
+            customerName: d.salesOrder?.customer?.name || "Pelanggan",
             destination:
-              d.salesOrder?.customer?.address || "Jl. BSD Raya Utama No. 8, Tangerang Selatan",
-            driverName: d.driver?.name || "Budi Santoso",
-            vehiclePlate: d.vehiclePlate || "B 9124 KLD (Truk Reefer 4 Roda)",
+              d.salesOrder?.customer?.address || "Alamat tidak tersedia",
+            driverName: d.driver?.name || "Belum ditentukan",
+            vehiclePlate: d.vehiclePlate || "Belum ditentukan",
             dispatchTime: d.departureTime
               ? new Date(d.departureTime).toISOString().replace("T", " ").substring(0, 16)
               : d.createdAt
               ? new Date(d.createdAt).toISOString().replace("T", " ").substring(0, 16)
-              : "2026-11-07 10:30",
+              : "-",
             truckTemp: Number(d.departureTemp || -20.2),
             isTempCompliant: Number(d.departureTemp || -20.2) <= -18.0,
             status: statusMapped,
@@ -106,38 +128,27 @@ export default function DeliveryPage() {
             items: d.salesOrder?.items || [],
           };
         });
-      }
-
-      // Sinkronkan dengan cache lokal
-      if (typeof window !== "undefined") {
-        try {
-          if (mapped.length === 0) {
-            // Jika database server telah di-reset (0 DO), bersihkan cache lama
-            localStorage.removeItem("delivery_orders_cache");
-          } else {
-            const cached = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
-            if (Array.isArray(cached) && cached.length > 0) {
-              const existingNumbers = new Set(mapped.map((m) => m.deliveryNumber));
-              const newCached = cached.filter((c: any) => !existingNumbers.has(c.deliveryNumber));
-              mapped = [...mapped, ...newCached];
-            }
-          }
-        } catch (cacheErr) {
-          console.warn("Local cache read error:", cacheErr);
-        }
-      }
-
       setDeliveries(mapped);
     } catch (e) {
-      console.warn("Gagal memuat delivery orders dari server:", e);
+      console.error("Gagal memuat delivery orders dari server:", e);
+      setDeliveries([]);
+      setErrorMessage(e instanceof Error ? e.message : "Gagal memuat data pengiriman.");
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDeliveries();
-  }, []);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void loadDeliveries();
+  }, [currentPage, pageSize, debouncedSearch, statusFilter, startDate, endDate]);
 
   const handleUpdateStatus = async (
     deliveryId: number,
@@ -199,15 +210,7 @@ export default function DeliveryPage() {
     }
   };
 
-  const filteredDeliveries = deliveries.filter((d) => {
-    const matchesSearch =
-      d.deliveryNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.soNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.customerName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      d.driverName.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === "ALL" || d.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const filteredDeliveries = deliveries;
 
   const getStatusBadge = (status: DeliveryRecord["status"]) => {
     switch (status) {
@@ -270,20 +273,6 @@ export default function DeliveryPage() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
             <span>{isLoading ? "Sinkron..." : "Sinkron Database"}</span>
-          </button>
-          <button
-            onClick={() => setDeliveries([])}
-            className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-600 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition cursor-pointer"
-            title="Kosongkan pengiriman untuk simulasi dari nol"
-          >
-            Kosongkan Surat Jalan
-          </button>
-          <button
-            onClick={() => setDeliveries(DEMO_DELIVERIES)}
-            className="px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-            title="Muat contoh surat jalan pengiriman es krim Miami"
-          >
-            Muat Contoh DO
           </button>
           {deliveries.length > 0 && (
             <button
@@ -353,7 +342,10 @@ export default function DeliveryPage() {
             <Filter className="w-4 h-4 text-slate-400" />
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setCurrentPage(1);
+              }}
               className="text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="ALL">Semua Status Pengiriman</option>
@@ -363,10 +355,36 @@ export default function DeliveryPage() {
               <option value="DIBATALKAN">Dibatalkan</option>
             </select>
           </div>
+          <label className="text-[10px] text-slate-500">
+            Dari
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="ml-1 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+            />
+          </label>
+          <label className="text-[10px] text-slate-500">
+            Sampai
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="ml-1 rounded-lg border border-slate-300 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+            />
+          </label>
         </div>
 
         <div className="text-xs text-slate-500">
-          Total Pengiriman: <span className="font-bold text-slate-900 dark:text-white">{filteredDeliveries.length} Armada</span>
+          Total Pengiriman: <span className="font-bold text-slate-900 dark:text-white">{pageMeta.total} Armada</span>
         </div>
       </div>
 
@@ -387,7 +405,15 @@ export default function DeliveryPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {filteredDeliveries.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-slate-500">Memuat data pengiriman...</td>
+                </tr>
+              ) : errorMessage ? (
+                <tr>
+                  <td colSpan={8} role="alert" className="py-12 text-center text-rose-600">{errorMessage}</td>
+                </tr>
+              ) : filteredDeliveries.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 px-4 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-slate-400">
@@ -399,10 +425,10 @@ export default function DeliveryPage() {
                         Daftar pengiriman kosong untuk persiapan pengujian dispatch armada dari awal.
                       </p>
                       <button
-                        onClick={() => setDeliveries(DEMO_DELIVERIES)}
+                        onClick={() => void loadDeliveries()}
                         className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-xs shadow-sm transition cursor-pointer"
                       >
-                        Muat Contoh Surat Jalan DO (Miami)
+                        Muat Ulang Data
                       </button>
                     </div>
                   </td>
@@ -519,6 +545,19 @@ export default function DeliveryPage() {
             </tbody>
           </table>
         </div>
+        {pageMeta.total > 0 && (
+          <Pagination
+            currentPage={pageMeta.page}
+            totalItems={pageMeta.total}
+            pageSize={pageMeta.limit}
+            onPageChange={setCurrentPage}
+            onPageSizeChange={(newSize) => {
+              setPageSize(newSize);
+              setCurrentPage(1);
+            }}
+            pageSizeOptions={[10, 20, 50, 100]}
+          />
+        )}
       </div>
 
       {/* Modal Pratinjau & Cetak Surat Jalan Resmi (Printable Delivery Order) */}

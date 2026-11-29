@@ -1,7 +1,7 @@
 "use client";
 import { showAlert as alert, showConfirm as confirm } from "@/lib/dialogs";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import {
   ShoppingCart,
@@ -27,6 +27,7 @@ import {
   Printer,
   Boxes,
   RefreshCw,
+  Loader2,
   Wallet,
   Pencil,
   Download,
@@ -36,6 +37,7 @@ import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { generateSalesInvoicePdf } from "@/lib/pdf-generator";
+import Pagination from "@/components/ui/pagination";
 
 interface SoItemRow {
   sku: string;
@@ -97,10 +99,32 @@ interface SalesOrderData {
 
 const INITIAL_SOS: SalesOrderData[] = [];
 
+function LoadingValue() {
+  return (
+    <span role="status" className="inline-flex items-center gap-2 text-slate-400">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      <span className="text-xs font-sans">Memuat data...</span>
+    </span>
+  );
+}
+
 export default function SalesOrdersPage() {
   const [soList, setSoList] = useState<SalesOrderData[]>(INITIAL_SOS);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [soPage, setSoPage] = useState(1);
+  const [soPageSize, setSoPageSize] = useState(10);
+  const [soMeta, setSoMeta] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 });
+  const [soSummary, setSoSummary] = useState({
+    totalAmount: 0,
+    totalDiscount: 0,
+    confirmedCount: 0,
+    deliveredCount: 0,
+  });
+  const [salesOrderError, setSalesOrderError] = useState<string | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingSo, setEditingSo] = useState<SalesOrderData | null>(null);
   const [selectedSoDetail, setSelectedSoDetail] = useState<SalesOrderData | null>(null);
@@ -112,8 +136,12 @@ export default function SalesOrdersPage() {
   const [selectedCustomerId, setSelectedCustomerId] = useState<number>(3);
   const [priceMap, setPriceMap] = useState<Record<string, number>>({});
   const [isLoadingStock, setIsLoadingStock] = useState(true);
+  const [isLoadingSalesOrders, setIsLoadingSalesOrders] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingSoId, setConfirmingSoId] = useState<string | null>(null);
+  const initialLoadStarted = useRef(false);
+  const salesOrderRequest = useRef<{ key: string; promise: Promise<void> } | null>(null);
+  const salesOrderRequestId = useRef(0);
 
   // Form State
   const [formData, setFormData] = useState({
@@ -180,205 +208,35 @@ export default function SalesOrdersPage() {
     return 120000;
   };
 
-  const fetchDependencies = async (preserveForm = false) => {
-    setIsLoadingStock(true);
-    try {
-      // 0. Ambil matriks harga resmi dari database (product_customer_prices)
-      const nextPriceMap: Record<string, number> = {};
+  const fetchSalesOrders = async () => {
+    const params = {
+      page: soPage,
+      limit: soPageSize,
+      search: debouncedSearch || undefined,
+      status: selectedStatus === "Semua" ? undefined : selectedStatus,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+    };
+    const key = JSON.stringify(params);
+    if (salesOrderRequest.current?.key === key) {
+      return salesOrderRequest.current.promise;
+    }
+
+    const requestId = ++salesOrderRequestId.current;
+    setIsLoadingSalesOrders(true);
+    setSalesOrderError(null);
+    const request = (async () => {
       try {
-        const pricesData = await api.prices.getAll();
-        if (Array.isArray(pricesData)) {
-          for (const p of pricesData) {
-            const priceVal = Number(p.price || 0);
-            const catName = normalizeCategoryName(p.category?.category_name || "");
-            const pId = p.product_id || p.product?.id;
-            const uId = p.product_uom_id || p.product_uom?.id;
-            const sku = p.product?.sku;
-            const uomName = (p.product_uom?.uom_name || "").toUpperCase();
-            if (priceVal > 0 && pId && uId) {
-              nextPriceMap[`uom:${pId}:${uId}:${catName}`] = priceVal;
-            }
-            if (priceVal > 0 && sku && uomName) {
-              nextPriceMap[`sku_uom:${sku}:${uomName}:${catName}`] = priceVal;
-            }
-          }
-          setPriceMap(nextPriceMap);
-        }
-      } catch (e) {
-        console.warn("api.prices.getAll failed:", e);
-      }
-
-      // 1. Ambil daftar pelanggan resmi dari database
-      let mappedCusts: CustomerOption[] = [];
-      try {
-        const custData = await api.customers.getAll();
-        if (Array.isArray(custData) && custData.length > 0) {
-          mappedCusts = custData.map((c: any) => {
-            let catName: CustomerOption["categoryName"] = "General Trade";
-            const rawCat = c.category?.category_name || "";
-            if (rawCat.includes("Modern")) catName = "Modern Trade";
-            else if (rawCat.includes("Horeka")) catName = "Horeka";
-            else if (rawCat.includes("Agen") || rawCat.includes("Grosir")) catName = "Agen / Grosir";
-            else catName = "General Trade";
-
-            return {
-              id: c.id,
-              code: c.customer_code,
-              name: c.name,
-              categoryName: catName,
-            };
-          });
-        }
-      } catch (e) {
-        console.warn("api.customers.getAll failed, using local fallback:", e);
-      }
-
-      // Gabungkan dengan customer dari localStorage jika ada data lokal master
-      if (typeof window !== "undefined") {
-        try {
-          const cached = localStorage.getItem("icecream_master_customers");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed)) {
-              for (const p of parsed) {
-                const exists = mappedCusts.some(
-                  (c) => c.code === p.code || c.name.toLowerCase() === p.name.toLowerCase()
-                );
-                if (!exists) {
-                  let catName: CustomerOption["categoryName"] = "General Trade";
-                  const rawCat = p.category || "";
-                  if (rawCat.includes("Modern")) catName = "Modern Trade";
-                  else if (rawCat.includes("Horeka")) catName = "Horeka";
-                  else if (rawCat.includes("Agen") || rawCat.includes("Grosir")) catName = "Agen / Grosir";
-
-                  mappedCusts.push({
-                    id: isNaN(Number(p.id)) ? Math.floor(Math.random() * 10000) + 1000 : Number(p.id),
-                    code: p.code,
-                    name: p.name,
-                    categoryName: catName,
-                  });
-                }
-              }
-            }
-          }
-        } catch {}
-      }
-
-      let resolvedCategory: SalesOrderData["category"] = formData.category;
-      if (mappedCusts.length > 0) {
-        setCustomerList(mappedCusts);
-        if (!preserveForm) {
-          const currentSelected = mappedCusts.find((c) => c.id === selectedCustomerId);
-          const defaultCust = currentSelected || mappedCusts[0];
-          resolvedCategory = defaultCust.categoryName;
-          setSelectedCustomerId(defaultCust.id);
-          setFormData((prev) => ({
-            ...prev,
-            customerName: defaultCust.name,
-            category: defaultCust.categoryName,
-          }));
-        }
-      }
-
-      // 2. Ambil persediaan es krim yang TERSEDIA di stok atau rak gudang
-      const stockList = await api.inventory.getStocks();
-      if (Array.isArray(stockList) && stockList.length > 0) {
-        const prodMap: { [sku: string]: AvailableStockProduct } = {};
-
-        for (const s of stockList) {
-          const sku = s.product?.sku;
-          if (!sku) continue;
-
-          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
-          const pcsUom = s.product?.uoms?.find((u: any) => u.uom_name === "PCS" || u.uom_code === "PCS" || u.uomCode === "PCS");
-          const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
-          const pcs = Number(s.quantityInBaseUom || 0);
-          const rawLoc = s.freezerLocation?.location_code || "FRZ-A1";
-          
-          // Format label rak yang manusiawi
-          let formattedRack = rawLoc;
-          if (rawLoc === "FRZ-A1") formattedRack = "FRZ-A/RAK-01";
-          else if (rawLoc === "FRZ-A2") formattedRack = "FRZ-A/RAK-02";
-          else if (rawLoc === "FRZ-A3") formattedRack = "FRZ-A/RAK-03";
-          else if (rawLoc === "FRZ-B1") formattedRack = "FRZ-B/RAK-01";
-          else if (rawLoc === "FRZ-B2") formattedRack = "FRZ-B/RAK-02";
-          else if (rawLoc === "FRZ-B3") formattedRack = "FRZ-B/RAK-03";
-          else if (rawLoc === "FRZ-C1") formattedRack = "FRZ-C/RAK-01";
-          else if (rawLoc === "FRZ-C2") formattedRack = "FRZ-C/RAK-02";
-          else if (rawLoc === "KRN-01") formattedRack = "KAR/RAK-01";
-
-          if (!prodMap[sku]) {
-            prodMap[sku] = {
-              productId: s.productId || s.product?.id,
-              sku,
-              name: s.product?.name,
-              dusUomId: dusUom?.id || 1,
-              pcsUomId: pcsUom?.id || 2,
-              conversionRatio: Number(factor),
-              availablePcs: 0,
-              availableDus: 0,
-              racks: [],
-            };
-          }
-
-          prodMap[sku].availablePcs += pcs;
-          if (!prodMap[sku].racks.includes(formattedRack)) {
-            prodMap[sku].racks.push(formattedRack);
-          }
-        }
-
-        // Filter: Hanya produk dengan saldo stok di rak > 0
-        const availList = Object.values(prodMap)
-          .map((p) => ({
-            ...p,
-            availableDus: Math.floor(p.availablePcs / p.conversionRatio),
-          }))
-          .filter((p) => p.availablePcs > 0);
-
-        setAvailableProducts(availList);
-
-        // Pre-fill initial form item dengan produk berstok aktual hanya saat bukan mode Edit
-        if (!preserveForm && availList.length > 0) {
-          const first = availList[0];
-          const initQty = Math.min(5, first.availableDus > 0 ? first.availableDus : 1);
-          const initPrice = getPriceForCustomerCategory(
-            resolvedCategory,
-            first.sku,
-            first.productId,
-            first.dusUomId,
-            first.conversionRatio,
-            nextPriceMap
-          );
-          setFormData((prev) => ({
-            ...prev,
-            items: [
-              {
-                sku: first.sku,
-                name: first.name,
-                uom: `DUS (${first.conversionRatio} Pcs)`,
-                orderedQty: initQty,
-                unitPrice: initPrice,
-                discountType: "PERCENT",
-                discountPerPcs: 0,
-                conversionRatio: first.conversionRatio,
-                discountPct: 0,
-                discountAmount: 0,
-                subtotal: initQty * initPrice,
-                productId: first.productId,
-                productUomId: first.dusUomId,
-                availableDus: first.availableDus,
-                availablePcs: first.availablePcs,
-                racks: first.racks.join(", "),
-              },
-            ],
-          }));
-        }
-      }
-
-      // 3. Ambil daftar Sales Order yang sudah tersimpan di database
-      const existingSos = await api.outbound.getSalesOrders();
-      if (Array.isArray(existingSos) && existingSos.length > 0) {
-        const mappedSos: SalesOrderData[] = existingSos.map((so: any) => ({
+        const result = await api.outbound.getSalesOrdersPage(params);
+        if (requestId !== salesOrderRequestId.current) return;
+        setSoMeta(result.meta);
+        setSoSummary((result.summary as typeof soSummary) || {
+          totalAmount: 0,
+          totalDiscount: 0,
+          confirmedCount: 0,
+          deliveredCount: 0,
+        });
+        setSoList(result.items.map((so: any) => ({
           id: String(so.id),
           soNumber: so.soNumber || so.so_number,
           customerName: so.customer?.name || "Pelanggan",
@@ -421,19 +279,246 @@ export default function SalesOrdersPage() {
             };
           }),
           notes: so.notes,
-        }));
-        setSoList(mappedSos);
+        })));
+      } catch (error: any) {
+        if (requestId !== salesOrderRequestId.current) return;
+        console.error("Gagal memuat daftar Sales Order:", error);
+        setSalesOrderError(error?.response?.data?.message || error?.message || "Gagal memuat daftar Sales Order.");
+        setSoList([]);
+        setSoMeta((current) => ({ ...current, total: 0, totalPages: 0 }));
+      } finally {
+        if (requestId === salesOrderRequestId.current) {
+          setIsLoadingSalesOrders(false);
+          salesOrderRequest.current = null;
+        }
       }
-    } catch (err) {
-      console.warn("Gagal memuat dependensi data SO dari database:", err);
-    } finally {
-      setIsLoadingStock(false);
-    }
+    })();
+
+    salesOrderRequest.current = { key, promise: request };
+    return request;
+  };
+
+  const fetchDependencies = async (preserveForm = false) => {
+    setIsLoadingStock(true);
+
+    const pricesRequest = api.prices.getAll();
+    const customersRequest = api.customers.getAll();
+    const stocksRequest = api.inventory.getStocks();
+    const salesOrdersTask = fetchSalesOrders();
+
+    const dependenciesTask = (async () => {
+      try {
+        const [pricesResult, customersResult, stocksResult] = await Promise.allSettled([
+          pricesRequest,
+          customersRequest,
+          stocksRequest,
+        ]);
+
+        const nextPriceMap: Record<string, number> = {};
+        if (pricesResult.status === "fulfilled" && Array.isArray(pricesResult.value)) {
+          for (const p of pricesResult.value) {
+            const priceVal = Number(p.price || 0);
+            const catName = normalizeCategoryName(p.category?.category_name || "");
+            const pId = p.product_id || p.product?.id;
+            const uId = p.product_uom_id || p.product_uom?.id;
+            const sku = p.product?.sku;
+            const uomName = (p.product_uom?.uom_name || "").toUpperCase();
+            if (priceVal > 0 && pId && uId) {
+              nextPriceMap[`uom:${pId}:${uId}:${catName}`] = priceVal;
+            }
+            if (priceVal > 0 && sku && uomName) {
+              nextPriceMap[`sku_uom:${sku}:${uomName}:${catName}`] = priceVal;
+            }
+          }
+        } else if (pricesResult.status === "rejected") {
+          console.warn("api.prices.getAll failed:", pricesResult.reason);
+        }
+        setPriceMap(nextPriceMap);
+
+        let mappedCusts: CustomerOption[] = [];
+        if (customersResult.status === "fulfilled" && Array.isArray(customersResult.value)) {
+          mappedCusts = customersResult.value.map((c: any) => {
+            let catName: CustomerOption["categoryName"] = "General Trade";
+            const rawCat = c.category?.category_name || "";
+            if (rawCat.includes("Modern")) catName = "Modern Trade";
+            else if (rawCat.includes("Horeka")) catName = "Horeka";
+            else if (rawCat.includes("Agen") || rawCat.includes("Grosir")) catName = "Agen / Grosir";
+
+            return {
+              id: c.id,
+              code: c.customer_code,
+              name: c.name,
+              categoryName: catName,
+            };
+          });
+        } else if (customersResult.status === "rejected") {
+          console.warn("api.customers.getAll failed:", customersResult.reason);
+        }
+
+        if (typeof window !== "undefined") {
+          try {
+            const cached = localStorage.getItem("icecream_master_customers");
+            if (cached) {
+              const parsed = JSON.parse(cached);
+              if (Array.isArray(parsed)) {
+                for (const p of parsed) {
+                  const exists = mappedCusts.some(
+                    (c) => c.code === p.code || c.name.toLowerCase() === p.name.toLowerCase()
+                  );
+                  if (!exists) {
+                    let catName: CustomerOption["categoryName"] = "General Trade";
+                    const rawCat = p.category || "";
+                    if (rawCat.includes("Modern")) catName = "Modern Trade";
+                    else if (rawCat.includes("Horeka")) catName = "Horeka";
+                    else if (rawCat.includes("Agen") || rawCat.includes("Grosir")) catName = "Agen / Grosir";
+
+                    mappedCusts.push({
+                      id: isNaN(Number(p.id)) ? Math.floor(Math.random() * 10000) + 1000 : Number(p.id),
+                      code: p.code,
+                      name: p.name,
+                      categoryName: catName,
+                    });
+                  }
+                }
+              }
+            }
+          } catch {}
+        }
+
+        setCustomerList(mappedCusts);
+        let resolvedCategory: SalesOrderData["category"] = formData.category;
+        if (mappedCusts.length > 0 && !preserveForm) {
+          const currentSelected = mappedCusts.find((c) => c.id === selectedCustomerId);
+          const defaultCust = currentSelected || mappedCusts[0];
+          resolvedCategory = defaultCust.categoryName;
+          setSelectedCustomerId(defaultCust.id);
+          setFormData((prev) => ({
+            ...prev,
+            customerName: defaultCust.name,
+            category: defaultCust.categoryName,
+          }));
+        }
+
+        const stockList =
+          stocksResult.status === "fulfilled" && Array.isArray(stocksResult.value)
+            ? stocksResult.value
+            : [];
+        if (stocksResult.status === "rejected") {
+          console.warn("api.inventory.getStocks failed:", stocksResult.reason);
+        }
+
+        const prodMap: { [sku: string]: AvailableStockProduct } = {};
+        for (const s of stockList) {
+          const sku = s.product?.sku;
+          if (!sku) continue;
+
+          const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
+          const pcsUom = s.product?.uoms?.find((u: any) => u.uom_name === "PCS" || u.uom_code === "PCS" || u.uomCode === "PCS");
+          const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+          const pcs = Number(s.quantityInBaseUom || 0);
+          const rawLoc = s.freezerLocation?.location_code || "FRZ-A1";
+
+          let formattedRack = rawLoc;
+          if (rawLoc === "FRZ-A1") formattedRack = "FRZ-A/RAK-01";
+          else if (rawLoc === "FRZ-A2") formattedRack = "FRZ-A/RAK-02";
+          else if (rawLoc === "FRZ-A3") formattedRack = "FRZ-A/RAK-03";
+          else if (rawLoc === "FRZ-B1") formattedRack = "FRZ-B/RAK-01";
+          else if (rawLoc === "FRZ-B2") formattedRack = "FRZ-B/RAK-02";
+          else if (rawLoc === "FRZ-B3") formattedRack = "FRZ-B/RAK-03";
+          else if (rawLoc === "FRZ-C1") formattedRack = "FRZ-C/RAK-01";
+          else if (rawLoc === "FRZ-C2") formattedRack = "FRZ-C/RAK-02";
+          else if (rawLoc === "KRN-01") formattedRack = "KAR/RAK-01";
+
+          if (!prodMap[sku]) {
+            prodMap[sku] = {
+              productId: s.productId || s.product?.id,
+              sku,
+              name: s.product?.name,
+              dusUomId: dusUom?.id || 1,
+              pcsUomId: pcsUom?.id || 2,
+              conversionRatio: Number(factor),
+              availablePcs: 0,
+              availableDus: 0,
+              racks: [],
+            };
+          }
+
+          prodMap[sku].availablePcs += pcs;
+          if (!prodMap[sku].racks.includes(formattedRack)) {
+            prodMap[sku].racks.push(formattedRack);
+          }
+        }
+
+        const availList = Object.values(prodMap)
+          .map((p) => ({
+            ...p,
+            availableDus: Math.floor(p.availablePcs / p.conversionRatio),
+          }))
+          .filter((p) => p.availablePcs > 0);
+        setAvailableProducts(availList);
+
+        if (!preserveForm && availList.length > 0) {
+          const first = availList[0];
+          const initQty = Math.min(5, first.availableDus > 0 ? first.availableDus : 1);
+          const initPrice = getPriceForCustomerCategory(
+            resolvedCategory,
+            first.sku,
+            first.productId,
+            first.dusUomId,
+            first.conversionRatio,
+            nextPriceMap
+          );
+          setFormData((prev) => ({
+            ...prev,
+            items: [
+              {
+                sku: first.sku,
+                name: first.name,
+                uom: `DUS (${first.conversionRatio} Pcs)`,
+                orderedQty: initQty,
+                unitPrice: initPrice,
+                discountType: "PERCENT",
+                discountPerPcs: 0,
+                conversionRatio: first.conversionRatio,
+                discountPct: 0,
+                discountAmount: 0,
+                subtotal: initQty * initPrice,
+                productId: first.productId,
+                productUomId: first.dusUomId,
+                availableDus: first.availableDus,
+                availablePcs: first.availablePcs,
+                racks: first.racks.join(", "),
+              },
+            ],
+          }));
+        }
+      } catch (error) {
+        console.warn("Gagal memuat dependensi data SO dari database:", error);
+      } finally {
+        setIsLoadingStock(false);
+      }
+    })();
+
+    await Promise.all([salesOrdersTask, dependenciesTask]);
   };
 
   useEffect(() => {
-    fetchDependencies();
+    if (initialLoadStarted.current) return;
+    initialLoadStarted.current = true;
+    void fetchDependencies();
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setSoPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void fetchSalesOrders();
+  }, [soPage, soPageSize, debouncedSearch, selectedStatus, startDate, endDate]);
 
   const handleOpenCreateModal = () => {
     setEditingSo(null);
@@ -441,7 +526,6 @@ export default function SalesOrdersPage() {
       ...prev,
       orderDate: new Date().toISOString().split("T")[0],
     }));
-    fetchDependencies();
     setIsModalOpen(true);
   };
 
@@ -511,14 +595,7 @@ export default function SalesOrdersPage() {
 
   const statuses = ["Semua", "DRAFT", "CONFIRMED", "PICKING", "PACKED", "DELIVERED"];
 
-  const filteredSos = soList.filter((so) => {
-    const matchesSearch =
-      so.soNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      so.customerName.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus =
-      selectedStatus === "Semua" || so.status === selectedStatus;
-    return matchesSearch && matchesStatus;
-  });
+  const filteredSos = soList;
 
   const getCategoryBadge = (cat: SalesOrderData["category"]) => {
     switch (cat) {
@@ -787,20 +864,21 @@ export default function SalesOrdersPage() {
           <button
             type="button"
             onClick={() => fetchDependencies()}
-            disabled={isLoadingStock}
+            disabled={isLoadingStock || isLoadingSalesOrders}
             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium text-xs transition cursor-pointer disabled:opacity-50"
             title="Sinkronkan data stok dan pesanan dari database"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStock ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingStock || isLoadingSalesOrders ? "animate-spin" : ""}`} />
             <span>Sinkron Database</span>
           </button>
 
           <button
             onClick={handleOpenCreateModal}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer"
+            disabled={isLoadingStock}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-medium text-xs transition-all shadow-sm hover:shadow cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Plus className="w-4 h-4" />
-            <span>Buat Pesanan Baru (SO)</span>
+            {isLoadingStock ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            <span>{isLoadingStock ? "Menyiapkan data..." : "Buat Pesanan Baru (SO)"}</span>
           </button>
         </div>
       </div>
@@ -812,7 +890,7 @@ export default function SalesOrdersPage() {
             Total Nilai Pesanan
           </span>
           <span className="text-xl font-bold font-mono text-slate-900 dark:text-white mt-1 block">
-            {formatRupiah(soList.reduce((acc, so) => acc + so.totalAmount, 0))}
+            {isLoadingSalesOrders ? <LoadingValue /> : formatRupiah(soSummary.totalAmount)}
           </span>
         </div>
 
@@ -821,7 +899,7 @@ export default function SalesOrdersPage() {
             Total Diskon Diberikan (4111)
           </span>
           <span className="text-xl font-bold font-mono text-rose-500 mt-1 block">
-            {formatRupiah(soList.reduce((acc, so) => acc + so.totalDiscount, 0))}
+            {isLoadingSalesOrders ? <LoadingValue /> : formatRupiah(soSummary.totalDiscount)}
           </span>
         </div>
 
@@ -830,7 +908,7 @@ export default function SalesOrdersPage() {
             Pesanan Dikonfirmasi
           </span>
           <span className="text-xl font-bold text-blue-500 mt-1 block">
-            {soList.filter((so) => so.status === "CONFIRMED").length} <span className="text-xs font-normal text-slate-400">SO</span>
+            {isLoadingSalesOrders ? <LoadingValue /> : <>{soSummary.confirmedCount} <span className="text-xs font-normal text-slate-400">SO</span></>}
           </span>
         </div>
 
@@ -839,7 +917,7 @@ export default function SalesOrdersPage() {
             Terkirim &amp; POD Selesai
           </span>
           <span className="text-xl font-bold text-emerald-500 mt-1 block">
-            {soList.filter((so) => so.status === "DELIVERED").length} <span className="text-xs font-normal text-slate-400">SO</span>
+            {isLoadingSalesOrders ? <LoadingValue /> : <>{soSummary.deliveredCount} <span className="text-xs font-normal text-slate-400">SO</span></>}
           </span>
         </div>
       </div>
@@ -857,12 +935,44 @@ export default function SalesOrdersPage() {
           />
         </div>
 
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <label className="text-[10px] text-slate-500 whitespace-nowrap">
+            Dari
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setSoPage(1);
+              }}
+              className="mt-1 block w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+            />
+          </label>
+          <label className="text-[10px] text-slate-500 whitespace-nowrap">
+            Sampai
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setSoPage(1);
+              }}
+              className="mt-1 block w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+            />
+          </label>
+        </div>
+
         <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1 md:pb-0">
           <Filter className="w-4 h-4 text-slate-400 shrink-0 mr-1" />
           {statuses.map((st) => (
             <button
               key={st}
-              onClick={() => setSelectedStatus(st)}
+              onClick={() => {
+                setSelectedStatus(st);
+                setSoPage(1);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 selectedStatus === st
                   ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
@@ -892,7 +1002,19 @@ export default function SalesOrdersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono">
-              {filteredSos.length === 0 ? (
+              {isLoadingSalesOrders ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-12 text-center">
+                    <LoadingValue />
+                  </td>
+                </tr>
+              ) : salesOrderError ? (
+                <tr>
+                  <td colSpan={8} role="alert" className="px-5 py-12 text-center text-sm text-rose-600">
+                    {salesOrderError}
+                  </td>
+                </tr>
+              ) : filteredSos.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="px-5 py-12 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-slate-400 font-sans">
@@ -1038,6 +1160,14 @@ export default function SalesOrdersPage() {
           </table>
         </div>
       </div>
+      <Pagination
+        currentPage={soMeta.page}
+        totalItems={soMeta.total}
+        pageSize={soMeta.limit}
+        onPageChange={setSoPage}
+        onPageSizeChange={setSoPageSize}
+        pageSizeOptions={[10, 20, 50, 100]}
+      />
 
       {/* MODAL 1: Buat Pesanan Baru (SO) Lengkap dengan Diskon */}
       {isModalOpen && (
@@ -1221,6 +1351,12 @@ export default function SalesOrdersPage() {
                   <div className="p-3 mb-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-xs flex items-center gap-2">
                     <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
                     <span>Tidak ada stok es krim yang tersedia di rak gudang saat ini. Pastikan Inbound PO telah diproses terlebih dahulu.</span>
+                  </div>
+                )}
+                {isLoadingStock && (
+                  <div className="p-3 mb-2 rounded-xl bg-slate-100 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 text-xs flex items-center gap-2">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Memuat harga, pelanggan, dan stok...
                   </div>
                 )}
 

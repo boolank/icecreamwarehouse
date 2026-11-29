@@ -40,20 +40,38 @@ export default function RealTimeStocksPage() {
   const [stocks, setStocks] = useState<StockRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [zoneFilter, setZoneFilter] = useState("ALL");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [uomMode, setUomMode] = useState<"BREAKDOWN" | "BASE" | "ESTIMATED_DUS">("BREAKDOWN");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [pageMeta, setPageMeta] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 });
+  const [summary, setSummary] = useState({ totalPcs: 0, totalValuation: 0, criticalBatches: 0 });
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchStocks = async () => {
     setLoading(true);
     try {
-      const liveData = await api.inventory.getStocks();
-      if (Array.isArray(liveData) && liveData.length > 0) {
-        const today = new Date();
-        const mapped: StockRecord[] = liveData
-          .filter((s: any) => Number(s.quantityInBaseUom || 0) > 0)
-          .map((s: any, idx: number) => {
+      setErrorMessage(null);
+      const result = await api.inventory.getStocksPage({
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        zone: zoneFilter === "ALL" ? undefined : zoneFilter,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setPageMeta(result.meta);
+      setSummary((result.summary as typeof summary | undefined) || {
+        totalPcs: 0,
+        totalValuation: 0,
+        criticalBatches: 0,
+      });
+
+      const today = new Date();
+      const mapped: StockRecord[] = result.items.map((s: any, idx: number) => {
             const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
             const convDus = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
             const packUom = s.product?.uoms?.find((u: any) => u.uom_name === "PACK" || u.uom_code === "PACK" || u.uomCode === "PACK");
@@ -64,13 +82,13 @@ export default function RealTimeStocksPage() {
             const expDate = new Date(expDateStr);
             const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 3600 * 24));
             const locCode = s.freezerLocation?.location_code || "FRZ-A1";
-            const zoneName = locCode.startsWith("KRN")
+            const zoneName = s.freezerLocation?.zone || (locCode.startsWith("KRN")
               ? "Zona Karantina"
               : locCode.startsWith("FRZ-B")
               ? "Zona B"
               : locCode.startsWith("FRZ-C")
               ? "Zona C"
-              : "Zona A";
+              : "Zona A");
 
             const minT = Number(s.freezerLocation?.min_temp);
             const maxT = Number(s.freezerLocation?.max_temp);
@@ -96,43 +114,33 @@ export default function RealTimeStocksPage() {
               unitCostPcs: Number(s.batch?.costPricePerBaseUom || 0),
             };
           });
-        setStocks(mapped);
-      } else {
-        setStocks([]);
-      }
+      setStocks(mapped);
     } catch (err) {
-      console.warn("Failed fetching live stocks, fallback to empty:", err);
+      console.error("Failed to fetch live stock data:", err);
       setStocks([]);
+      setErrorMessage(err instanceof Error ? err.message : "Gagal memuat data stok.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchStocks();
-  }, []);
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
 
-  const filteredStocks = stocks.filter((item) => {
-    const matchesSearch =
-      item.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.batchNumber.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesZone = zoneFilter === "ALL" || item.zone === zoneFilter;
-    return matchesSearch && matchesZone;
-  });
+  useEffect(() => {
+    void fetchStocks();
+  }, [currentPage, pageSize, debouncedSearch, zoneFilter, startDate, endDate]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredStocks.length / pageSize));
-  const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedStocks = filteredStocks.slice(
-    (safeCurrentPage - 1) * pageSize,
-    safeCurrentPage * pageSize
-  );
-
-  const totalPcs = filteredStocks.reduce((s, i) => s + i.baseQtyPcs, 0);
-  const totalValuation = Math.round(
-    filteredStocks.reduce((s, i) => s + i.baseQtyPcs * i.unitCostPcs, 0)
-  );
-  const criticalBatches = filteredStocks.filter((i) => i.daysToExpiry <= 30).length;
+  const filteredStocks = stocks;
+  const paginatedStocks = stocks;
+  const totalPcs = summary.totalPcs;
+  const totalValuation = Math.round(summary.totalValuation);
+  const criticalBatches = summary.criticalBatches;
 
   const getUrgencyBadge = (days: number) => {
     if (days <= 30) {
@@ -235,14 +243,6 @@ export default function RealTimeStocksPage() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh Database
-            </button>
-            <button
-              type="button"
-              onClick={() => setStocks([])}
-              className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-gray-600 hover:text-rose-600 dark:text-gray-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
-              title="Kosongkan stok untuk simulasi kondisi awal sebelum penerimaan barang"
-            >
-              Kosongkan (Demo)
             </button>
           </div>
 
@@ -379,8 +379,35 @@ export default function RealTimeStocksPage() {
               <option value="Zona A">Zona A (Walk-in Utama)</option>
               <option value="Zona B">Zona B (Penyimpanan Dalam)</option>
               <option value="Zona C">Zona C (Buffer)</option>
+              <option value="Zona Karantina">Zona Karantina</option>
             </select>
           </div>
+          <label className="text-[10px] text-gray-500">
+            Kedaluwarsa dari
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="ml-1 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs dark:border-gray-600 dark:bg-gray-700"
+            />
+          </label>
+          <label className="text-[10px] text-gray-500">
+            sampai
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="ml-1 rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-xs dark:border-gray-600 dark:bg-gray-700"
+            />
+          </label>
         </div>
 
         {/* Table */}
@@ -399,7 +426,15 @@ export default function RealTimeStocksPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-              {filteredStocks.length === 0 ? (
+              {loading ? (
+                <tr>
+                  <td colSpan={8} className="py-12 text-center text-gray-500">Memuat data stok...</td>
+                </tr>
+              ) : errorMessage ? (
+                <tr>
+                  <td colSpan={8} role="alert" className="py-12 text-center text-rose-600">{errorMessage}</td>
+                </tr>
+              ) : filteredStocks.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 px-4 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-gray-400">
@@ -482,11 +517,11 @@ export default function RealTimeStocksPage() {
         </div>
 
         {/* Pagination Bar */}
-        {filteredStocks.length > 0 && (
+        {pageMeta.total > 0 && (
           <Pagination
-            currentPage={safeCurrentPage}
-            totalItems={filteredStocks.length}
-            pageSize={pageSize}
+            currentPage={pageMeta.page}
+            totalItems={pageMeta.total}
+            pageSize={pageMeta.limit}
             onPageChange={setCurrentPage}
             onPageSizeChange={(newSize) => {
               setPageSize(newSize);

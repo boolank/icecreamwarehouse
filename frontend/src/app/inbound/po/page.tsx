@@ -31,6 +31,7 @@ import { MASTER_PRODUCTS } from "@/lib/products-data";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { generatePurchaseOrderPdf, generatePoListPdf } from "@/lib/pdf-generator";
+import Pagination from "@/components/ui/pagination";
 
 interface PoItem {
   id?: number;
@@ -105,7 +106,10 @@ const INITIAL_POS: PurchaseOrderData[] = [];
 export default function PurchaseOrdersPage() {
   const [poList, setPoList] = useState<PurchaseOrderData[]>(INITIAL_POS);
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [editingPo, setEditingPo] = useState<PurchaseOrderData | null>(null);
   const [selectedPoDetail, setSelectedPoDetail] = useState<PurchaseOrderData | null>(null);
@@ -113,6 +117,9 @@ export default function PurchaseOrdersPage() {
   const [showPrintPoListModal, setShowPrintPoListModal] = useState(false);
   const [poPage, setPoPage] = useState(1);
   const [poPageSize, setPoPageSize] = useState(10);
+  const [poMeta, setPoMeta] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 });
+  const [isLoadingPo, setIsLoadingPo] = useState(true);
+  const [poError, setPoError] = useState<string | null>(null);
   const [modalPage, setModalPage] = useState(1);
   const [modalPageSize, setModalPageSize] = useState(8);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -130,8 +137,19 @@ export default function PurchaseOrdersPage() {
   };
 
   const loadPoList = async () => {
+    setIsLoadingPo(true);
+    setPoError(null);
     try {
-      const data = await api.inbound.getPurchaseOrders();
+      const result = await api.inbound.getPurchaseOrdersPage({
+        page: poPage,
+        limit: poPageSize,
+        search: debouncedSearch || undefined,
+        status: selectedStatus === "Semua" ? undefined : selectedStatus,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setPoMeta(result.meta);
+      const data = result.items;
       if (!Array.isArray(data) || data.length === 0) {
         setPoList([]);
         return;
@@ -170,7 +188,12 @@ export default function PurchaseOrdersPage() {
       });
       setPoList(mapped);
     } catch (err) {
-      console.warn("Failed fetching PO from PostgreSQL:", err);
+      console.error("Failed fetching PO from PostgreSQL:", err);
+      setPoError(err instanceof Error ? err.message : "Gagal memuat Purchase Order.");
+      setPoList([]);
+      setPoMeta((current) => ({ ...current, total: 0, totalPages: 0 }));
+    } finally {
+      setIsLoadingPo(false);
     }
   };
 
@@ -178,10 +201,7 @@ export default function PurchaseOrdersPage() {
   useEffect(() => {
     let mounted = true;
 
-    // 1. Load POs
-    loadPoList();
-
-    // 2. Load Suppliers from Master Data
+    // Load suppliers and products required by the PO form.
     api.suppliers
       .getAll()
       .then((data) => {
@@ -190,7 +210,6 @@ export default function PurchaseOrdersPage() {
       })
       .catch((err) => console.warn("Failed fetching suppliers:", err));
 
-    // 3. Load Products from Master Data
     api.products
       .getAll()
       .then((data) => {
@@ -203,6 +222,18 @@ export default function PurchaseOrdersPage() {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setPoPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void loadPoList();
+  }, [poPage, poPageSize, debouncedSearch, selectedStatus, startDate, endDate]);
 
   // Form State for Buat PO Baru
   const [newPoData, setNewPoData] = useState({
@@ -226,21 +257,10 @@ export default function PurchaseOrdersPage() {
 
   const statuses = ["Semua", "DRAFT", "CONFIRMED", "RECEIVED"];
 
-  const filteredPos = poList.filter((po) => {
-    const matchesSearch =
-      po.poNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      po.supplierName.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus =
-      selectedStatus === "Semua" || po.status === selectedStatus;
-    return matchesSearch && matchesStatus;
-  });
-
-  const totalPoPages = Math.max(1, Math.ceil(filteredPos.length / poPageSize));
-  const safePoPage = Math.min(poPage, totalPoPages);
-  const paginatedPos = filteredPos.slice(
-    (safePoPage - 1) * poPageSize,
-    safePoPage * poPageSize
-  );
+  const filteredPos = poList;
+  const totalPoPages = poMeta.totalPages || 1;
+  const safePoPage = poMeta.page;
+  const paginatedPos = poList;
 
   const modalTotalPages = selectedPoDetail
     ? Math.max(1, Math.ceil(selectedPoDetail.items.length / modalPageSize))
@@ -740,6 +760,34 @@ export default function PurchaseOrdersPage() {
             ))}
           </div>
         </div>
+        <div className="flex items-center gap-2">
+          <label className="text-[10px] text-slate-500">
+            Dari
+            <input
+              type="date"
+              value={startDate}
+              max={endDate || undefined}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setPoPage(1);
+              }}
+              className="mt-1 block rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+            />
+          </label>
+          <label className="text-[10px] text-slate-500">
+            Sampai
+            <input
+              type="date"
+              value={endDate}
+              min={startDate || undefined}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setPoPage(1);
+              }}
+              className="mt-1 block rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+            />
+          </label>
+        </div>
       </div>
 
       {/* PO Table */}
@@ -758,7 +806,19 @@ export default function PurchaseOrdersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {paginatedPos.length > 0 ? (
+              {isLoadingPo ? (
+                <tr>
+                  <td colSpan={7} role="status" className="px-5 py-12 text-center text-slate-500">
+                    Memuat Purchase Order...
+                  </td>
+                </tr>
+              ) : poError ? (
+                <tr>
+                  <td colSpan={7} role="alert" className="px-5 py-12 text-center text-rose-600">
+                    {poError}
+                  </td>
+                </tr>
+              ) : paginatedPos.length > 0 ? (
                 paginatedPos.map((po) => (
                   <tr
                     key={po.id}
@@ -853,35 +913,15 @@ export default function PurchaseOrdersPage() {
           </table>
         </div>
 
-        {/* Pagination Bar */}
-        {filteredPos.length > 0 && (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 text-xs text-slate-500">
-            <div>
-              Menampilkan {(safePoPage - 1) * poPageSize + 1} -{" "}
-              {Math.min(safePoPage * poPageSize, filteredPos.length)} dari{" "}
-              {filteredPos.length} data PO
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                disabled={safePoPage <= 1}
-                onClick={() => setPoPage((p) => Math.max(1, p - 1))}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-                {safePoPage} / {totalPoPages}
-              </span>
-              <button
-                disabled={safePoPage >= totalPoPages}
-                onClick={() => setPoPage((p) => Math.min(totalPoPages, p + 1))}
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+        {poMeta.total > 0 && (
+          <Pagination
+            currentPage={safePoPage}
+            totalItems={poMeta.total}
+            pageSize={poMeta.limit}
+            onPageChange={setPoPage}
+            onPageSizeChange={setPoPageSize}
+            pageSizeOptions={[10, 20, 50, 100]}
+          />
         )}
       </div>
 

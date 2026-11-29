@@ -21,6 +21,11 @@ import { InventoryTransaction } from "../inbound/entities/inventory-transaction.
 import { JournalEngineService } from "../accounting/journal-engine.service";
 import { CreateSalesOrderDto } from "./dto/create-sales-order.dto";
 import { BreakdownUomDto } from "./dto/breakdown-uom.dto";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
+import {
+  escapeLikeTerm,
+  paginateQuery,
+} from "../../common/utils/pagination";
 
 @Injectable()
 export class OutboundService {
@@ -232,11 +237,63 @@ export class OutboundService {
   /**
    * 2. Ambil Semua Sales Orders
    */
-  async findAllSalesOrders(): Promise<SalesOrder[]> {
-    return this.soRepo.find({
-      relations: ["customer", "customer.category", "items", "items.product", "items.productUom"],
-      order: { id: "DESC" },
-    });
+  async findAllSalesOrders(
+    query: PaginationQueryDto,
+    status?: string
+  ) {
+    const qb = this.soRepo
+      .createQueryBuilder("so")
+      .leftJoinAndSelect("so.customer", "customer")
+      .leftJoinAndSelect("customer.category", "customerCategory")
+      .leftJoinAndSelect("so.items", "items")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.productUom", "productUom")
+      .orderBy("so.id", "DESC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(so.soNumber ILIKE :search OR customer.name ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+    if (query.startDate) {
+      qb.andWhere("so.orderDate >= :startDate", { startDate: query.startDate });
+    }
+    if (query.endDate) {
+      qb.andWhere("so.orderDate <= :endDate", { endDate: query.endDate });
+    }
+    if (status) {
+      qb.andWhere("so.status = :status", { status });
+    }
+
+    const result = await paginateQuery(qb, query);
+    if (Array.isArray(result)) {
+      return result;
+    }
+
+    const summary = await this.soRepo
+      .createQueryBuilder("so")
+      .select("COALESCE(SUM(so.totalAmount), 0)", "totalAmount")
+      .addSelect("COALESCE(SUM(so.discountAmount), 0)", "totalDiscount")
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN so.status = 'CONFIRMED' THEN 1 ELSE 0 END), 0)",
+        "confirmedCount"
+      )
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN so.status = 'DELIVERED' THEN 1 ELSE 0 END), 0)",
+        "deliveredCount"
+      )
+      .getRawOne();
+
+    return {
+      ...result,
+      summary: {
+        totalAmount: Number(summary?.totalAmount || 0),
+        totalDiscount: Number(summary?.totalDiscount || 0),
+        confirmedCount: Number(summary?.confirmedCount || 0),
+        deliveredCount: Number(summary?.deliveredCount || 0),
+      },
+    };
   }
 
   /**
@@ -712,40 +769,80 @@ export class OutboundService {
   /**
    * 8. Ambil Seluruh Picking List
    */
-  async findAllPickingLists(): Promise<PickingList[]> {
-    return this.plRepo.find({
-      relations: [
-        "salesOrder",
-        "salesOrder.customer",
-        "salesOrder.customer.category",
-        "items",
-        "items.salesOrderItem",
-        "items.salesOrderItem.salesOrder",
-        "items.salesOrderItem.salesOrder.customer",
-        "items.product",
-        "items.batch",
-        "items.freezerLocation",
-      ],
-      order: { id: "DESC" },
-    });
+  async findAllPickingLists(
+    query: PaginationQueryDto,
+    status?: string
+  ) {
+    const qb = this.plRepo
+      .createQueryBuilder("pl")
+      .leftJoinAndSelect("pl.salesOrder", "so")
+      .leftJoinAndSelect("so.customer", "customer")
+      .leftJoinAndSelect("customer.category", "customerCategory")
+      .leftJoinAndSelect("pl.items", "items")
+      .leftJoinAndSelect("items.salesOrderItem", "salesOrderItem")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.batch", "batch")
+      .leftJoinAndSelect("items.freezerLocation", "freezerLocation")
+      .orderBy("pl.id", "DESC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(pl.plNumber ILIKE :search OR so.soNumber ILIKE :search OR customer.name ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+    if (query.startDate) {
+      qb.andWhere("pl.createdAt >= :startDate", { startDate: query.startDate });
+    }
+    if (query.endDate) {
+      qb.andWhere("pl.createdAt < (CAST(:endDate AS date) + INTERVAL '1 day')", {
+        endDate: query.endDate,
+      });
+    }
+    if (status) {
+      qb.andWhere("pl.status = :status", { status });
+    }
+
+    return paginateQuery(qb, query);
   }
 
   /**
    * 9. Ambil Seluruh Delivery Orders (Surat Jalan Pengiriman)
    */
-  async findAllDeliveryOrders(): Promise<DeliveryOrder[]> {
-    return this.doRepo.find({
-      relations: [
-        "salesOrder",
-        "salesOrder.customer",
-        "salesOrder.customer.category",
-        "salesOrder.items",
-        "salesOrder.items.product",
-        "salesOrder.items.productUom",
-        "driver",
-      ],
-      order: { id: "DESC" },
-    });
+  async findAllDeliveryOrders(
+    query: PaginationQueryDto,
+    status?: string
+  ) {
+    const qb = this.doRepo
+      .createQueryBuilder("delivery")
+      .leftJoinAndSelect("delivery.salesOrder", "so")
+      .leftJoinAndSelect("so.customer", "customer")
+      .leftJoinAndSelect("customer.category", "customerCategory")
+      .leftJoinAndSelect("so.items", "items")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.productUom", "productUom")
+      .leftJoinAndSelect("delivery.driver", "driver")
+      .orderBy("delivery.id", "DESC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(delivery.doNumber ILIKE :search OR so.soNumber ILIKE :search OR customer.name ILIKE :search OR delivery.vehiclePlate ILIKE :search OR driver.name ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+    if (query.startDate) {
+      qb.andWhere("delivery.createdAt >= :startDate", { startDate: query.startDate });
+    }
+    if (query.endDate) {
+      qb.andWhere("delivery.createdAt < (CAST(:endDate AS date) + INTERVAL '1 day')", {
+        endDate: query.endDate,
+      });
+    }
+    if (status) {
+      qb.andWhere("delivery.status = :status", { status });
+    }
+
+    return paginateQuery(qb, query);
   }
 
   /**

@@ -15,6 +15,11 @@ import { Product } from "../master-data/entities/product.entity";
 import { JournalEngineService } from "../accounting/journal-engine.service";
 import { CreateReturnOrderDto } from "./dto/create-return-order.dto";
 import { DisposeReturnOrderDto } from "./dto/dispose-return-order.dto";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
+import {
+  escapeLikeTerm,
+  paginateQuery,
+} from "../../common/utils/pagination";
 
 @Injectable()
 export class ReturnsService {
@@ -392,18 +397,41 @@ export class ReturnsService {
   /**
    * Mengambil semua daftar dokumen retur
    */
-  async findAll(): Promise<ReturnOrder[]> {
-    return this.returnRepo.find({
-      relations: [
-        "items",
-        "items.product",
-        "items.batch",
-        "items.freezerLocation",
-        "customer",
-        "salesOrder",
-      ],
-      order: { id: "DESC" },
-    });
+  async findAll(
+    query: PaginationQueryDto,
+    status?: string,
+    returnType?: string
+  ) {
+    const qb = this.returnRepo
+      .createQueryBuilder("returnOrder")
+      .leftJoinAndSelect("returnOrder.items", "items")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.batch", "batch")
+      .leftJoinAndSelect("items.freezerLocation", "freezerLocation")
+      .leftJoinAndSelect("returnOrder.customer", "customer")
+      .leftJoinAndSelect("returnOrder.salesOrder", "salesOrder")
+      .orderBy("returnOrder.id", "DESC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(returnOrder.returnNumber ILIKE :search OR customer.name ILIKE :search OR salesOrder.soNumber ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+    if (query.startDate) {
+      qb.andWhere("returnOrder.returnDate >= :startDate", { startDate: query.startDate });
+    }
+    if (query.endDate) {
+      qb.andWhere("returnOrder.returnDate <= :endDate", { endDate: query.endDate });
+    }
+    if (status) {
+      qb.andWhere("returnOrder.status = :status", { status });
+    }
+    if (returnType) {
+      qb.andWhere("returnOrder.returnType = :returnType", { returnType });
+    }
+
+    return paginateQuery(qb, query);
   }
 
   /**
@@ -430,8 +458,8 @@ export class ReturnsService {
   /**
    * Mengambil saldo fisik inventaris yang sedang berada di zona karantina
    */
-  async getQuarantineInventory(): Promise<any[]> {
-    return this.stockRepo
+  async getQuarantineInventory(query: PaginationQueryDto) {
+    const qb = this.stockRepo
       .createQueryBuilder("s")
       .innerJoinAndSelect("s.product", "p")
       .innerJoinAndSelect("s.batch", "b")
@@ -439,6 +467,15 @@ export class ReturnsService {
       .where("fl.is_quarantine = TRUE")
       .andWhere("s.quantity_in_base_uom > 0")
       .orderBy("b.expired_date", "ASC")
-      .getMany();
+      .addOrderBy("s.id", "ASC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(p.name ILIKE :search OR p.sku ILIKE :search OR b.batch_number ILIKE :search OR fl.location_code ILIKE :search OR fl.location_name ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+
+    return paginateQuery(qb, query);
   }
 }

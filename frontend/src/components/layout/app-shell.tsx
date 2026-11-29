@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./sidebar";
 import { Header } from "./header";
@@ -11,6 +11,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const profileRequestRef = useRef<ReturnType<typeof api.auth.getProfile> | null>(null);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -24,12 +25,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (pathname === "/login") return;
+    if (pathname === "/login") {
+      profileRequestRef.current = null;
+      setIsAuthenticated(false);
+      setIsAuthLoading(false);
+      return;
+    }
+
+    if (isAuthenticated) return;
 
     let active = true;
     const validateSession = async () => {
       setIsAuthLoading(true);
       const token = await getAuthToken();
+      if (!active) return;
       if (!token) {
         clearAuthSession();
         router.replace("/login");
@@ -39,7 +48,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const profile = await api.auth.getProfile();
+        const profileRequest =
+          profileRequestRef.current ?? api.auth.getProfile();
+        profileRequestRef.current = profileRequest;
+        const profile = await profileRequest;
         if (!active) return;
         const previousSession = localStorage.getItem("icecream_user_session");
         const session = previousSession ? JSON.parse(previousSession) : {};
@@ -52,6 +64,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }));
         setIsAuthenticated(true);
       } catch {
+        profileRequestRef.current = null;
         if (active) {
           clearAuthSession();
           setIsAuthenticated(false);
@@ -66,7 +79,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [pathname, router]);
+  }, [isAuthenticated, pathname, router]);
 
   const handleToggleSidebar = () => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {

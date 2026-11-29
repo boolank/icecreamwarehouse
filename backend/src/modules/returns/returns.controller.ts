@@ -6,12 +6,14 @@ import {
   Param,
   Body,
   ParseIntPipe,
+  Query,
 } from "@nestjs/common";
 import { ReturnsService } from "./returns.service";
 import { CreateReturnOrderDto } from "./dto/create-return-order.dto";
 import { DisposeReturnOrderDto } from "./dto/dispose-return-order.dto";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
 
-@Controller("api/v1/returns")
+@Controller("returns")
 export class ReturnsController {
   constructor(private readonly returnsService: ReturnsService) {}
 
@@ -21,13 +23,17 @@ export class ReturnsController {
   }
 
   @Get()
-  async findAll() {
-    return this.returnsService.findAll();
+  async findAll(
+    @Query() query: PaginationQueryDto,
+    @Query("status") status?: string,
+    @Query("returnType") returnType?: string
+  ) {
+    return this.returnsService.findAll(query, status, returnType);
   }
 
   @Get("quarantine-stocks")
-  async getQuarantineStocks() {
-    return this.returnsService.getQuarantineInventory();
+  async getQuarantineStocks(@Query() query: PaginationQueryDto) {
+    return this.returnsService.getQuarantineInventory(query);
   }
 
   @Get(":id")

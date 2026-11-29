@@ -18,6 +18,12 @@ import { Supplier } from "../master-data/entities/supplier.entity";
 import { JournalEngineService } from "../accounting/journal-engine.service";
 import { CreatePoDto } from "./dto/create-po.dto";
 import { InboundReceiveDto } from "./dto/inbound-receive.dto";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
+import {
+  escapeLikeTerm,
+  isPaginationRequested,
+  paginateQuery,
+} from "../../common/utils/pagination";
 
 @Injectable()
 export class InboundService {
@@ -136,11 +142,32 @@ export class InboundService {
   /**
    * 2. Ambil Semua PO
    */
-  async findAllPo(): Promise<PurchaseOrder[]> {
-    return this.poRepo.find({
-      relations: ["supplier", "items", "items.product", "items.productUom"],
-      order: { id: "DESC" },
-    });
+  async findAllPo(query: PaginationQueryDto, status?: string) {
+    const qb = this.poRepo
+      .createQueryBuilder("po")
+      .leftJoinAndSelect("po.supplier", "supplier")
+      .leftJoinAndSelect("po.items", "items")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.productUom", "productUom")
+      .orderBy("po.id", "DESC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(po.poNumber ILIKE :search OR supplier.name ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+    if (query.startDate) {
+      qb.andWhere("po.orderDate >= :startDate", { startDate: query.startDate });
+    }
+    if (query.endDate) {
+      qb.andWhere("po.orderDate <= :endDate", { endDate: query.endDate });
+    }
+    if (status) {
+      qb.andWhere("po.status = :status", { status });
+    }
+
+    return paginateQuery(qb, query);
   }
 
   /**
@@ -459,28 +486,114 @@ export class InboundService {
   /**
    * 7. Ambil Log Suhu
    */
-  async getTemperatureLogs(freezerId?: number): Promise<TemperatureLog[]> {
-    const query = this.tempRepo
+  async getTemperatureLogs(
+    queryDto: PaginationQueryDto,
+    freezerId?: number
+  ) {
+    const qb = this.tempRepo
       .createQueryBuilder("t")
       .leftJoinAndSelect("t.freezerLocation", "fl")
       .orderBy("t.recordedAt", "DESC")
-      .take(100);
+      .addOrderBy("t.id", "DESC");
 
     if (freezerId) {
-      query.where("t.freezer_location_id = :freezerId", { freezerId });
+      qb.where("t.freezer_location_id = :freezerId", { freezerId });
+    }
+    if (queryDto.search?.trim()) {
+      qb.andWhere(
+        "(fl.location_code ILIKE :search OR fl.location_name ILIKE :search OR t.notes ILIKE :search OR CONCAT('SNS-FRZ-', LPAD(CAST(t.freezer_location_id AS TEXT), 3, '0')) ILIKE :search)",
+        { search: `%${escapeLikeTerm(queryDto.search.trim())}%` }
+      );
+    }
+    if (queryDto.startDate) {
+      qb.andWhere("t.recordedAt >= :startDate", { startDate: queryDto.startDate });
+    }
+    if (queryDto.endDate) {
+      qb.andWhere("t.recordedAt < (CAST(:endDate AS date) + INTERVAL '1 day')", {
+        endDate: queryDto.endDate,
+      });
     }
 
-    return query.getMany();
+    if (!isPaginationRequested(queryDto)) {
+      qb.take(100);
+      return qb.getMany();
+    }
+
+    return paginateQuery(qb, queryDto);
   }
 
   /**
    * 8. Ambil Seluruh Stok Fisik Gudang (Inventory Stocks)
    */
-  async getInventoryStocks(): Promise<InventoryStock[]> {
-    return this.stockRepo.find({
-      relations: ["product", "product.uoms", "batch", "freezerLocation"],
-      order: { id: "ASC" },
-    });
+  async getInventoryStocks(query: PaginationQueryDto) {
+    const qb = this.stockRepo
+      .createQueryBuilder("stock")
+      .leftJoinAndSelect("stock.product", "product")
+      .leftJoinAndSelect("product.uoms", "productUoms")
+      .leftJoinAndSelect("stock.batch", "batch")
+      .leftJoinAndSelect("stock.freezerLocation", "freezerLocation")
+      .orderBy("stock.id", "ASC");
+
+    const applyFilters = (builder: typeof qb) => {
+      if (isPaginationRequested(query)) {
+        builder.andWhere("stock.quantityInBaseUom > 0");
+      }
+      if (query.zone) {
+        builder.andWhere("freezerLocation.zone = :zone", { zone: query.zone });
+      }
+      if (query.startDate) {
+        builder.andWhere("batch.expiredDate >= :startDate", { startDate: query.startDate });
+      }
+      if (query.endDate) {
+        builder.andWhere("batch.expiredDate < (CAST(:endDate AS date) + INTERVAL '1 day')", {
+          endDate: query.endDate,
+        });
+      }
+      if (query.search?.trim()) {
+        builder.andWhere(
+          "(product.sku ILIKE :search OR product.name ILIKE :search OR batch.batchNumber ILIKE :search OR freezerLocation.location_code ILIKE :search OR freezerLocation.location_name ILIKE :search)",
+          { search: `%${escapeLikeTerm(query.search.trim())}%` }
+        );
+      }
+    };
+
+    applyFilters(qb);
+    if (!isPaginationRequested(query)) {
+      return qb.getMany();
+    }
+
+    const summaryQb = this.stockRepo
+      .createQueryBuilder("stock")
+      .leftJoin("stock.product", "product")
+      .leftJoin("stock.batch", "batch")
+      .leftJoin("stock.freezerLocation", "freezerLocation");
+    applyFilters(summaryQb);
+
+    const result = await paginateQuery(qb, query);
+    if (Array.isArray(result)) {
+      return result;
+    }
+
+    const summary = await summaryQb
+      .select("COALESCE(SUM(stock.quantityInBaseUom), 0)", "totalPcs")
+      .addSelect(
+        "COALESCE(SUM(stock.quantityInBaseUom * COALESCE(batch.costPricePerBaseUom, 0)), 0)",
+        "totalValuation"
+      )
+      .addSelect(
+        "COUNT(DISTINCT CASE WHEN batch.expiredDate <= CURRENT_DATE + INTERVAL '30 day' THEN stock.id END)",
+        "criticalBatches"
+      )
+      .getRawOne();
+
+    return {
+      ...result,
+      summary: {
+        totalPcs: Number(summary?.totalPcs || 0),
+        totalValuation: Number(summary?.totalValuation || 0),
+        criticalBatches: Number(summary?.criticalBatches || 0),
+      },
+    };
   }
 
   /**

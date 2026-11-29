@@ -28,6 +28,7 @@ import {
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { generatePickingListPdf } from "@/lib/pdf-generator";
+import Pagination from "@/components/ui/pagination";
 
 interface PickingItem {
   id: number;
@@ -60,11 +61,12 @@ interface PickingListRecord {
   items: PickingItem[];
 }
 
-const DEMO_PICKING_LISTS: PickingListRecord[] = [];
-
 export default function PickingListPage() {
   const [activeTab, setActiveTab] = useState<string>("ALL");
   const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [selectedPL, setSelectedPL] = useState<PickingListRecord | null>(null);
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [selectedSoId, setSelectedSoId] = useState("");
@@ -76,13 +78,26 @@ export default function PickingListPage() {
   const [pickingLists, setPickingLists] = useState<PickingListRecord[]>([]);
   const [isCompleting, setIsCompleting] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageMeta, setPageMeta] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
 
   // Fungsi muat data picking lists dari backend
   const loadPickingLists = async () => {
+    setIsLoading(true);
     try {
-      const plData = await api.outbound.getPickingLists();
-      if (Array.isArray(plData) && plData.length > 0) {
-        const mapped: PickingListRecord[] = plData.map((pl: any) => {
+      setErrorMessage(null);
+      const result = await api.outbound.getPickingListsPage({
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setPageMeta(result.meta);
+      const mapped: PickingListRecord[] = result.items.map((pl: any) => {
           const items = pl.items || [];
           const linkedSalesOrder = items.find(
             (item: any) =>
@@ -128,21 +143,31 @@ export default function PickingListPage() {
           }),
           };
         });
-        setPickingLists(mapped);
-        setSelectedPL(mapped[0]);
-      } else {
-        setPickingLists([]);
-        setSelectedPL(null);
-      }
+      setPickingLists(mapped);
+      setSelectedPL((selected) => mapped.find((list) => list.id === selected?.id) || mapped[0] || null);
     } catch (e) {
-      console.warn("Gagal memuat picking lists dari server:", e);
+      console.error("Gagal memuat picking lists dari server:", e);
       setPickingLists([]);
       setSelectedPL(null);
+      setErrorMessage(e instanceof Error ? e.message : "Gagal memuat picking list.");
+    } finally {
+      setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    loadPickingLists();
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm);
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void loadPickingLists();
+  }, [currentPage, pageSize, debouncedSearch, startDate, endDate]);
+
+  useEffect(() => {
     const loadSos = async () => {
       try {
         const sos = await api.outbound.getSalesOrders();
@@ -366,27 +391,6 @@ export default function PickingListPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => {
-              setPickingLists([]);
-              setSelectedPL(null);
-            }}
-            className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-gray-600 hover:text-rose-600 dark:text-gray-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
-            title="Kosongkan antrean picking untuk simulasi dari nol"
-          >
-            Kosongkan Antrean
-          </button>
-
-          <button
-            onClick={() => {
-              setPickingLists(DEMO_PICKING_LISTS);
-              setSelectedPL(DEMO_PICKING_LISTS[0]);
-            }}
-            className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium text-xs transition cursor-pointer"
-            title="Muat contoh antrean picking list FEFO es krim Miami"
-          >
-            Muat Contoh FEFO
-          </button>
 
           <button
             onClick={() => setShowGenerateModal(true)}
@@ -495,7 +499,7 @@ export default function PickingListPage() {
                 Daftar Dokumen Picking
               </h2>
               <span className="text-xs bg-gray-100 dark:bg-gray-700 px-2 py-0.5 rounded text-gray-600 dark:text-gray-300">
-                {pickingLists.length} item
+                {pageMeta.total} item
               </span>
             </div>
 
@@ -509,10 +513,42 @@ export default function PickingListPage() {
                 className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none"
               />
             </div>
+            <div className="mt-3 flex items-center gap-2">
+              <label className="text-[10px] text-gray-500">
+                Dari
+                <input
+                  type="date"
+                  value={startDate}
+                  max={endDate || undefined}
+                  onChange={(e) => {
+                    setStartDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="mt-1 block rounded-lg border border-gray-300 bg-gray-50 px-2 py-1.5 text-xs dark:border-gray-600 dark:bg-gray-700"
+                />
+              </label>
+              <label className="text-[10px] text-gray-500">
+                Sampai
+                <input
+                  type="date"
+                  value={endDate}
+                  min={startDate || undefined}
+                  onChange={(e) => {
+                    setEndDate(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  className="mt-1 block rounded-lg border border-gray-300 bg-gray-50 px-2 py-1.5 text-xs dark:border-gray-600 dark:bg-gray-700"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="divide-y divide-gray-100 dark:divide-gray-700 overflow-y-auto max-h-[600px]">
-            {pickingLists.length === 0 ? (
+            {isLoading ? (
+              <div className="p-8 text-center text-gray-500">Memuat daftar picking...</div>
+            ) : errorMessage ? (
+              <div role="alert" className="p-8 text-center text-rose-600">{errorMessage}</div>
+            ) : pickingLists.length === 0 ? (
               <div className="p-8 text-center text-gray-400">
                 <CheckSquare className="w-8 h-8 mx-auto mb-2 opacity-50" />
                 <p className="text-xs font-semibold text-gray-700 dark:text-gray-300">
@@ -523,14 +559,7 @@ export default function PickingListPage() {
                 </p>
               </div>
             ) : (
-              pickingLists
-                .filter(
-                  (pl) =>
-                    pl.plNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                    pl.soNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                    pl.customerName.toLowerCase().includes(searchTerm.toLowerCase())
-                )
-                .map((pl) => {
+              pickingLists.map((pl) => {
                   const isSelected = activePL?.id === pl.id;
                   return (
                     <div
@@ -572,6 +601,19 @@ export default function PickingListPage() {
                 })
             )}
           </div>
+          {pageMeta.total > 0 && (
+            <Pagination
+              currentPage={pageMeta.page}
+              totalItems={pageMeta.total}
+              pageSize={pageMeta.limit}
+              onPageChange={setCurrentPage}
+              onPageSizeChange={(newSize) => {
+                setPageSize(newSize);
+                setCurrentPage(1);
+              }}
+              pageSizeOptions={[10, 20, 50, 100]}
+            />
+          )}
         </div>
 
         {/* Right Column: Picking Execution & Details */}
@@ -827,16 +869,13 @@ export default function PickingListPage() {
             Belum Ada Dokumen Picking Aktif
           </h3>
           <p className="text-xs text-gray-400 mt-1 max-w-sm mb-4">
-            Antrean picking list kosong untuk persiapan pengujian alur outbound dari awal. Buat Sales Order terlebih dahulu atau klik Muat Contoh Picking FEFO.
+            Antrean picking list kosong. Buat Sales Order terlebih dahulu atau muat ulang data.
           </p>
           <button
-            onClick={() => {
-              setPickingLists(DEMO_PICKING_LISTS);
-              setSelectedPL(DEMO_PICKING_LISTS[0]);
-            }}
+            onClick={() => void loadPickingLists()}
             className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs shadow-sm transition cursor-pointer"
           >
-            Muat Contoh Dokumen Picking FEFO (Miami)
+            Muat Ulang Data
           </button>
         </div>
       )}

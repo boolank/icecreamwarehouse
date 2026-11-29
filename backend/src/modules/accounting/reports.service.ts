@@ -7,6 +7,15 @@ import { ChartOfAccount } from "./entities/chart-of-account.entity";
 import { InventoryStock } from "../inbound/entities/inventory-stock.entity";
 import { InventoryTransaction } from "../inbound/entities/inventory-transaction.entity";
 import { SalesOrder } from "../outbound/entities/sales-order.entity";
+import { SalesOrderItem } from "../outbound/entities/sales-order-item.entity";
+import { ReportListQueryDto } from "./dto/report-list-query.dto";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
+import {
+  escapeLikeTerm,
+  isPaginationRequested,
+  paginateArray,
+  paginateQuery,
+} from "../../common/utils/pagination";
 
 @Injectable()
 export class AccountingReportsService {
@@ -27,11 +36,7 @@ export class AccountingReportsService {
   /**
    * Laporan Jurnal Umum (General Journal)
    */
-  async getGeneralJournal(params: {
-    startDate?: string;
-    endDate?: string;
-    referenceType?: string;
-  }) {
+  async getGeneralJournal(params: PaginationQueryDto) {
     let qb = this.journalRepo
       .createQueryBuilder("j")
       .leftJoinAndSelect("j.lines", "l")
@@ -45,48 +50,96 @@ export class AccountingReportsService {
       });
     }
 
-    if (params.startDate && params.endDate) {
-      qb = qb.andWhere("j.transaction_date BETWEEN :start AND :end", {
-        start: params.startDate,
-        end: params.endDate,
+    if (params.startDate) {
+      qb = qb.andWhere("j.transaction_date >= :startDate", {
+        startDate: params.startDate,
       });
     }
 
-    const entries = await qb.getMany();
+    if (params.endDate) {
+      qb = qb.andWhere("j.transaction_date <= :endDate", {
+        endDate: params.endDate,
+      });
+    }
 
-    const totalDebit = entries.reduce((sum, e) => {
-      return (
-        sum +
-        (e.lines || []).reduce((s, l) => s + Number(l.debitAmount || 0), 0)
+    if (params.search?.trim()) {
+      const search = `%${escapeLikeTerm(params.search.trim())}%`;
+      qb = qb.andWhere(
+        "(j.entry_number ILIKE :search OR j.reference_code ILIKE :search OR j.description ILIKE :search)",
+        { search }
       );
-    }, 0);
+    }
 
-    const totalCredit = entries.reduce((sum, e) => {
-      return (
-        sum +
-        (e.lines || []).reduce((s, l) => s + Number(l.creditAmount || 0), 0)
+    const result = await paginateQuery(qb, params);
+    const paginated = !Array.isArray(result);
+    const entries = paginated ? result.items : result;
+
+    let totalEntries = entries.length;
+    let totalDebit = 0;
+    let totalCredit = 0;
+
+    if (paginated) {
+      const totals = await qb
+        .clone()
+        .orderBy()
+        .select("COUNT(DISTINCT j.id)", "totalEntries")
+        .addSelect("COALESCE(SUM(l.debitAmount), 0)", "totalDebit")
+        .addSelect("COALESCE(SUM(l.creditAmount), 0)", "totalCredit")
+        .getRawOne();
+      totalEntries = Number(totals?.totalEntries || 0);
+      totalDebit = Number(totals?.totalDebit || 0);
+      totalCredit = Number(totals?.totalCredit || 0);
+    } else {
+      totalDebit = entries.reduce(
+        (sum, entry) =>
+          sum +
+          (entry.lines || []).reduce(
+            (lineSum, line) => lineSum + Number(line.debitAmount || 0),
+            0
+          ),
+        0
       );
-    }, 0);
+      totalCredit = entries.reduce(
+        (sum, entry) =>
+          sum +
+          (entry.lines || []).reduce(
+            (lineSum, line) => lineSum + Number(line.creditAmount || 0),
+            0
+          ),
+        0
+      );
+    }
 
-    return {
+    const response = {
       period: {
         startDate: params.startDate || "Semua",
         endDate: params.endDate || "Semua",
       },
       summary: {
-        totalEntries: entries.length,
+        totalEntries,
         totalDebit,
         totalCredit,
         isBalanced: Math.abs(totalDebit - totalCredit) < 0.01,
       },
-      entries,
     };
+
+    return paginated
+      ? { ...response, items: entries, meta: result.meta }
+      : { ...response, entries };
   }
 
   /**
    * Laporan Buku Besar (General Ledger) per Akun
    */
-  async getGeneralLedger(accountCode: string) {
+  async getGeneralLedger(params: {
+    accountCode?: string;
+    startDate?: string;
+    endDate?: string;
+    search?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const accountCode = params.accountCode || "1130";
     const account = await this.coaRepo.findOne({
       where: { account_code: accountCode, is_deleted: false },
     });
@@ -94,17 +147,93 @@ export class AccountingReportsService {
       throw new NotFoundException(`Akun COA '${accountCode}' tidak ditemukan.`);
     }
 
-    const lines = await this.lineRepo
+    const qb = this.lineRepo
       .createQueryBuilder("l")
       .innerJoinAndSelect("l.journal", "j")
       .where("l.account_id = :accId", { accId: account.id })
       .andWhere("j.is_posted = TRUE")
       .orderBy("j.transaction_date", "ASC")
-      .addOrderBy("l.id", "ASC")
-      .getMany();
+      .addOrderBy("l.id", "ASC");
 
-    let runningBalance = 0;
+    if (params.startDate) {
+      qb.andWhere("j.transaction_date >= :startDate", {
+        startDate: params.startDate,
+      });
+    }
+    if (params.endDate) {
+      qb.andWhere("j.transaction_date <= :endDate", {
+        endDate: params.endDate,
+      });
+    }
+    const balanceQb = qb.clone();
+    if (params.search?.trim()) {
+      const search = `%${escapeLikeTerm(params.search.trim())}%`;
+      qb.andWhere(
+        "(j.entry_number ILIKE :search OR j.reference_type ILIKE :search OR j.reference_code ILIKE :search OR j.description ILIKE :search OR l.description ILIKE :search)",
+        { search }
+      );
+    }
+
+    const result = await paginateQuery(qb, params);
+    const paginated = !Array.isArray(result);
+    const lines = paginated ? result.items : result;
+    let openingBalance = 0;
     const isNormalDebit = account.normal_balance === "DEBIT";
+
+    if (params.startDate) {
+      const opening = await this.lineRepo
+        .createQueryBuilder("openingLine")
+        .innerJoin("openingLine.journal", "openingJournal")
+        .select("COALESCE(SUM(openingLine.debitAmount), 0)", "debit")
+        .addSelect("COALESCE(SUM(openingLine.creditAmount), 0)", "credit")
+        .where("openingLine.account_id = :accId", { accId: account.id })
+        .andWhere("openingJournal.is_posted = TRUE")
+        .andWhere("openingJournal.transaction_date < :startDate", {
+          startDate: params.startDate,
+        })
+        .getRawOne();
+      openingBalance = isNormalDebit
+        ? Number(opening?.debit || 0) - Number(opening?.credit || 0)
+        : Number(opening?.credit || 0) - Number(opening?.debit || 0);
+    }
+
+    let priorPageBalance = 0;
+    if (paginated && lines.length > 0) {
+      const first = lines[0];
+      const previous = await balanceQb
+        .clone()
+        .orderBy()
+        .select("COALESCE(SUM(l.debitAmount), 0)", "debit")
+        .addSelect("COALESCE(SUM(l.creditAmount), 0)", "credit")
+        .andWhere(
+          "(j.transaction_date < :firstDate OR (j.transaction_date = :firstDate AND l.id < :firstId))",
+          {
+            firstDate: first.journal.transactionDate,
+            firstId: first.id,
+          }
+        )
+        .getRawOne();
+      priorPageBalance = isNormalDebit
+        ? Number(previous?.debit || 0) - Number(previous?.credit || 0)
+        : Number(previous?.credit || 0) - Number(previous?.debit || 0);
+    }
+
+    let totalTransactions = lines.length;
+    let endingBalance = openingBalance;
+    let runningBalance = openingBalance + priorPageBalance;
+    if (paginated) {
+      totalTransactions = result.meta.total;
+      const totals = await balanceQb
+        .clone()
+        .orderBy()
+        .select("COALESCE(SUM(l.debitAmount), 0)", "debit")
+        .addSelect("COALESCE(SUM(l.creditAmount), 0)", "credit")
+        .getRawOne();
+      const debit = Number(totals?.debit || 0);
+      const credit = Number(totals?.credit || 0);
+      const periodBalance = isNormalDebit ? debit - credit : credit - debit;
+      endingBalance = openingBalance + periodBalance;
+    }
 
     const ledgerEntries = lines.map((line) => {
       const debit = Number(line.debitAmount || 0);
@@ -128,17 +257,20 @@ export class AccountingReportsService {
       };
     });
 
-    return {
+    const response = {
       account: {
         code: account.account_code,
         name: account.account_name,
         type: account.account_type,
         normalBalance: account.normal_balance,
       },
-      totalTransactions: ledgerEntries.length,
-      endingBalance: runningBalance,
-      entries: ledgerEntries,
+      totalTransactions,
+      endingBalance: paginated ? endingBalance : runningBalance,
     };
+
+    return paginated
+      ? { ...response, items: ledgerEntries, meta: result.meta }
+      : { ...response, entries: ledgerEntries };
   }
 
   /**
@@ -469,7 +601,7 @@ export class AccountingReportsService {
    * Laporan Mutasi Persediaan (Stock Movement Card)
    * Agregasi mutasi riil: Stok Awal, Masuk (PO Inbound), Keluar (SO Picking), Saldo Akhir, Valuasi
    */
-  async getStockMovement() {
+  async getStockMovement(query: PaginationQueryDto) {
     // 1. Ambil seluruh data stok fisik saat ini
     const stocks = await this.stockRepo
       .createQueryBuilder("s")
@@ -530,7 +662,7 @@ export class AccountingReportsService {
     });
 
     // 3. Gabungkan data stok fisik dan mutasi transaksi
-    return stocks.map((s, idx) => {
+    const records = stocks.map((s, idx) => {
       const key = `${s.productId}_${s.batchId}`;
       const txData = txMap.get(key) || {
         inflowBase: 0,
@@ -609,153 +741,201 @@ export class AccountingReportsService {
         endingValuation: endingPcs * hpp,
       };
     });
+
+    const filteredRecords = query.search?.trim()
+      ? records.filter((record) => {
+          const search = query.search!.trim().toLowerCase();
+          return (
+            record.productCode.toLowerCase().includes(search) ||
+            record.productName.toLowerCase().includes(search) ||
+            record.batchNumber.toLowerCase().includes(search) ||
+            record.locationCode.toLowerCase().includes(search)
+          );
+        })
+      : records;
+
+    return paginateArray(filteredRecords, query);
   }
 
   /**
    * Laporan Penjualan (Sales Report)
    * Filter: Periode (startDate s/d endDate), Product (productId), Customer (customerId)
    */
-  async getSalesReport(params: {
-    startDate?: string;
-    endDate?: string;
-    productId?: number;
-    customerId?: number;
-  }) {
-    let qb = this.dataSource
-      .getRepository(SalesOrder)
-      .createQueryBuilder("so")
-      .leftJoinAndSelect("so.customer", "customer")
-      .leftJoinAndSelect("customer.category", "customerCategory")
-      .leftJoinAndSelect("so.items", "items")
-      .leftJoinAndSelect("items.product", "product")
-      .leftJoinAndSelect("items.productUom", "productUom")
-      .orderBy("so.order_date", "DESC")
-      .addOrderBy("so.id", "DESC");
+  async getSalesReport(params: ReportListQueryDto) {
+    const quantityPcsExpr = "item.orderedQty * COALESCE(productUom.conversion_factor, 1)";
+    const subtotalExpr = `CASE
+      WHEN COALESCE(item.subtotal, 0) <> 0 THEN item.subtotal
+      WHEN item.discountType = 'PER_PCS' AND COALESCE(item.discountPerPcs, 0) > 0
+        THEN GREATEST(0, item.orderedQty * item.unitPrice - ${quantityPcsExpr} * item.discountPerPcs)
+      ELSE item.orderedQty * item.unitPrice * (1 - COALESCE(item.discountPct, 0) / 100)
+    END`;
+    const createFilteredQuery = () => {
+      const query = this.dataSource
+        .getRepository(SalesOrderItem)
+        .createQueryBuilder("item")
+        .innerJoin("item.salesOrder", "so")
+        .leftJoin("so.customer", "customer")
+        .leftJoin("customer.category", "customerCategory")
+        .leftJoin("item.product", "product")
+        .leftJoin("item.productUom", "productUom");
 
-    if (params.startDate) {
-      qb = qb.andWhere("so.order_date >= :startDate", { startDate: params.startDate });
-    }
-    if (params.endDate) {
-      qb = qb.andWhere("so.order_date <= :endDate", { endDate: params.endDate });
-    }
-    if (params.customerId) {
-      qb = qb.andWhere("so.customer_id = :customerId", { customerId: params.customerId });
-    }
+      if (params.startDate) {
+        query.andWhere("so.orderDate >= :startDate", { startDate: params.startDate });
+      }
+      if (params.endDate) {
+        query.andWhere("so.orderDate <= :endDate", { endDate: params.endDate });
+      }
+      if (params.customerId) {
+        query.andWhere("so.customerId = :customerId", { customerId: params.customerId });
+      }
+      if (params.productId) {
+        query.andWhere("item.productId = :productId", { productId: params.productId });
+      }
+      if (params.search?.trim()) {
+        query.andWhere(
+          "(so.soNumber ILIKE :search OR customer.name ILIKE :search OR product.sku ILIKE :search OR product.name ILIKE :search)",
+          { search: `%${escapeLikeTerm(params.search.trim())}%` }
+        );
+      }
 
-    const orders = await qb.getMany();
+      return query;
+    };
 
-    const allItems: any[] = [];
-    orders.forEach((so) => {
-      (so.items || []).forEach((it) => {
-        if (params.productId && Number(it.productId) !== Number(params.productId)) {
-          return;
-        }
-        const factor = Number(it.productUom?.conversion_factor || 1);
-        const qtyDus = Number(it.orderedQty || 0);
-        const qtyPcs = qtyDus * factor;
-        const price = Number(it.unitPrice || 0);
-        const disc = Number(it.discountPct || 0);
-        const subtotal = Number(it.subtotal || qtyDus * price * (1 - disc / 100));
+    const summaryQuery = createFilteredQuery();
+    const summaryRaw = await summaryQuery
+      .select(`COALESCE(SUM(${subtotalExpr}), 0)`, "totalRevenue")
+      .addSelect("COALESCE(SUM(item.orderedQty), 0)", "totalVolumeDus")
+      .addSelect(`COALESCE(SUM(${quantityPcsExpr}), 0)`, "totalVolumePcs")
+      .addSelect("COUNT(DISTINCT so.id)", "totalOrders")
+      .getRawOne();
 
-        allItems.push({
-          soId: so.id,
-          soNumber: so.soNumber,
-          orderDate: so.orderDate,
-          dueDate: so.dueDate,
-          status: so.status,
-          paymentType: so.paymentType,
-          customerId: so.customerId,
-          customerName: so.customer?.name || "-",
-          customerCode: so.customer?.customer_code || "-",
-          customerCategory: so.customer?.category?.category_name || "General Trade",
-          itemId: it.id,
-          productId: it.productId,
-          sku: it.product?.sku || "-",
-          productName: it.product?.name || "-",
-          uom: it.productUom?.uom_name || "DUS",
-          conversionFactor: factor,
-          orderedQty: qtyDus,
-          orderedQtyPcs: qtyPcs,
-          deliveredQty: Number(it.deliveredQty || 0),
-          unitPrice: price,
-          discountPct: disc,
-          subtotal: subtotal,
-        });
-      });
-    });
-
-    const totalRevenue = allItems.reduce((sum, it) => sum + it.subtotal, 0);
-    const totalVolumeDus = allItems.reduce((sum, it) => sum + it.orderedQty, 0);
-    const totalVolumePcs = allItems.reduce((sum, it) => sum + it.orderedQtyPcs, 0);
-    const uniqueSoCount = new Set(allItems.map((it) => it.soId)).size;
+    const totalRevenue = Number(summaryRaw?.totalRevenue || 0);
+    const totalVolumeDus = Number(summaryRaw?.totalVolumeDus || 0);
+    const totalVolumePcs = Number(summaryRaw?.totalVolumePcs || 0);
+    const uniqueSoCount = Number(summaryRaw?.totalOrders || 0);
     const averageOrderValue = uniqueSoCount > 0 ? totalRevenue / uniqueSoCount : 0;
 
-    // Grouping per Customer
-    const custMap = new Map<number, any>();
-    allItems.forEach((it) => {
-      const existing = custMap.get(it.customerId) || {
-        customerId: it.customerId,
-        customerName: it.customerName,
-        customerCode: it.customerCode,
-        customerCategory: it.customerCategory,
-        soIds: new Set<number>(),
-        totalDus: 0,
-        totalPcs: 0,
-        totalAmount: 0,
+    const customerRows = await createFilteredQuery()
+      .select("customer.id", "customerId")
+      .addSelect("customer.name", "customerName")
+      .addSelect("customer.customer_code", "customerCode")
+      .addSelect("customerCategory.category_name", "customerCategory")
+      .addSelect("COUNT(DISTINCT so.id)", "orderCount")
+      .addSelect("COALESCE(SUM(item.orderedQty), 0)", "totalDus")
+      .addSelect(`COALESCE(SUM(${quantityPcsExpr}), 0)`, "totalPcs")
+      .addSelect(`COALESCE(SUM(${subtotalExpr}), 0)`, "totalAmount")
+      .groupBy("customer.id")
+      .addGroupBy("customer.name")
+      .addGroupBy("customer.customer_code")
+      .addGroupBy("customerCategory.category_name")
+      .orderBy(`SUM(${subtotalExpr})`, "DESC")
+      .getRawMany();
+    const salesByCustomer = customerRows.map((row) => {
+      const totalAmount = Number(row.totalAmount || 0);
+      return {
+        customerId: Number(row.customerId),
+        customerName: row.customerName || "-",
+        customerCode: row.customerCode || "-",
+        customerCategory: row.customerCategory || "General Trade",
+        orderCount: Number(row.orderCount || 0),
+        totalDus: Number(row.totalDus || 0),
+        totalPcs: Number(row.totalPcs || 0),
+        totalAmount,
+        revenueContributionPct: totalRevenue > 0 ? (totalAmount / totalRevenue) * 100 : 0,
       };
-      existing.soIds.add(it.soId);
-      existing.totalDus += it.orderedQty;
-      existing.totalPcs += it.orderedQtyPcs;
-      existing.totalAmount += it.subtotal;
-      custMap.set(it.customerId, existing);
     });
 
-    const salesByCustomer = Array.from(custMap.values())
-      .map((c) => ({
-        customerId: c.customerId,
-        customerName: c.customerName,
-        customerCode: c.customerCode,
-        customerCategory: c.customerCategory,
-        orderCount: c.soIds.size,
-        totalDus: c.totalDus,
-        totalPcs: c.totalPcs,
-        totalAmount: c.totalAmount,
-        revenueContributionPct: totalRevenue > 0 ? (c.totalAmount / totalRevenue) * 100 : 0,
-      }))
-      .sort((a, b) => b.totalAmount - a.totalAmount);
-
-    // Grouping per Product
-    const prodMap = new Map<number, any>();
-    allItems.forEach((it) => {
-      const existing = prodMap.get(it.productId) || {
-        productId: it.productId,
-        sku: it.sku,
-        productName: it.productName,
-        uom: it.uom,
-        totalDus: 0,
-        totalPcs: 0,
-        totalRevenue: 0,
+    const productRows = await createFilteredQuery()
+      .select("product.id", "productId")
+      .addSelect("product.sku", "sku")
+      .addSelect("product.name", "productName")
+      .addSelect("MIN(productUom.uom_name)", "uom")
+      .addSelect("COALESCE(SUM(item.orderedQty), 0)", "totalDus")
+      .addSelect(`COALESCE(SUM(${quantityPcsExpr}), 0)`, "totalPcs")
+      .addSelect(`COALESCE(SUM(${subtotalExpr}), 0)`, "totalRevenue")
+      .groupBy("product.id")
+      .addGroupBy("product.sku")
+      .addGroupBy("product.name")
+      .orderBy(`SUM(${subtotalExpr})`, "DESC")
+      .getRawMany();
+    const salesByProduct = productRows.map((row) => {
+      const totalProductRevenue = Number(row.totalRevenue || 0);
+      return {
+        productId: Number(row.productId),
+        sku: row.sku || "-",
+        productName: row.productName || "-",
+        uom: row.uom || "DUS",
+        totalDus: Number(row.totalDus || 0),
+        totalPcs: Number(row.totalPcs || 0),
+        totalRevenue: totalProductRevenue,
+        revenueContributionPct: totalRevenue > 0 ? (totalProductRevenue / totalRevenue) * 100 : 0,
       };
-      existing.totalDus += it.orderedQty;
-      existing.totalPcs += it.orderedQtyPcs;
-      existing.totalRevenue += it.subtotal;
-      prodMap.set(it.productId, existing);
     });
 
-    const salesByProduct = Array.from(prodMap.values())
-      .map((p) => ({
-        productId: p.productId,
-        sku: p.sku,
-        productName: p.productName,
-        uom: p.uom,
-        totalDus: p.totalDus,
-        totalPcs: p.totalPcs,
-        totalRevenue: p.totalRevenue,
-        revenueContributionPct: totalRevenue > 0 ? (p.totalRevenue / totalRevenue) * 100 : 0,
-      }))
-      .sort((a, b) => b.totalRevenue - a.totalRevenue);
+    const itemQuery = createFilteredQuery()
+      .select("so.id", "soId")
+      .addSelect("so.soNumber", "soNumber")
+      .addSelect("so.orderDate", "orderDate")
+      .addSelect("so.dueDate", "dueDate")
+      .addSelect("so.status", "status")
+      .addSelect("so.paymentType", "paymentType")
+      .addSelect("customer.id", "customerId")
+      .addSelect("customer.name", "customerName")
+      .addSelect("customer.customer_code", "customerCode")
+      .addSelect("customerCategory.category_name", "customerCategory")
+      .addSelect("item.id", "itemId")
+      .addSelect("product.id", "productId")
+      .addSelect("product.sku", "sku")
+      .addSelect("product.name", "productName")
+      .addSelect("productUom.uom_name", "uom")
+      .addSelect("productUom.conversion_factor", "conversionFactor")
+      .addSelect("item.orderedQty", "orderedQty")
+      .addSelect(`(${quantityPcsExpr})`, "orderedQtyPcs")
+      .addSelect("item.deliveredQty", "deliveredQty")
+      .addSelect("item.unitPrice", "unitPrice")
+      .addSelect("item.discountPct", "discountPct")
+      .addSelect("item.discountType", "discountType")
+      .addSelect("item.discountPerPcs", "discountPerPcs")
+      .addSelect(`GREATEST(0, item.orderedQty * item.unitPrice - (${subtotalExpr}))`, "discountAmount")
+      .addSelect(`(${subtotalExpr})`, "subtotal")
+      .addOrderBy("so.orderDate", "DESC")
+      .addOrderBy("so.id", "DESC")
+      .addOrderBy("item.id", "ASC");
 
-    return {
+    let meta: { page: number; limit: number; total: number; totalPages: number } | undefined;
+    if (isPaginationRequested(params)) {
+      const page = params.page ?? 1;
+      const limit = params.limit ?? 20;
+      const count = await createFilteredQuery()
+        .select("COUNT(item.id)", "total")
+        .getRawOne();
+      const total = Number(count?.total || 0);
+      meta = {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      };
+      itemQuery.offset((page - 1) * limit).limit(limit);
+    }
+
+    const items = (await itemQuery.getRawMany()).map((row) => ({
+      ...row,
+      soId: Number(row.soId),
+      customerId: Number(row.customerId),
+      itemId: Number(row.itemId),
+      productId: Number(row.productId),
+      conversionFactor: Number(row.conversionFactor || 1),
+      orderedQty: Number(row.orderedQty || 0),
+      orderedQtyPcs: Number(row.orderedQtyPcs || 0),
+      deliveredQty: Number(row.deliveredQty || 0),
+      unitPrice: Number(row.unitPrice || 0),
+      discountPct: Number(row.discountPct || 0),
+      discountPerPcs: Number(row.discountPerPcs || 0),
+      subtotal: Number(row.subtotal || 0),
+    }));
+
+    const response = {
       period: {
         startDate: params.startDate || "Semua",
         endDate: params.endDate || "Semua",
@@ -773,7 +953,7 @@ export class AccountingReportsService {
       },
       salesByCustomer,
       salesByProduct,
-      items: allItems,
     };
+    return meta ? { ...response, items, meta } : { ...response, items };
   }
 }

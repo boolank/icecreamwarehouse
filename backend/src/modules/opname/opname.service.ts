@@ -7,6 +7,11 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Repository, DataSource, In } from "typeorm";
 import { StockOpname } from "./entities/stock-opname.entity";
 import { StockOpnameItem } from "./entities/stock-opname-item.entity";
+import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
+import {
+  escapeLikeTerm,
+  paginateQuery,
+} from "../../common/utils/pagination";
 import { InventoryStock } from "../inbound/entities/inventory-stock.entity";
 import { InventoryTransaction } from "../inbound/entities/inventory-transaction.entity";
 import { ProductBatch } from "../inbound/entities/product-batch.entity";
@@ -241,16 +246,32 @@ export class OpnameService {
   /**
    * Mengambil semua daftar stock opname
    */
-  async findAll(): Promise<StockOpname[]> {
-    return this.opnameRepo.find({
-      relations: [
-        "items",
-        "items.product",
-        "items.batch",
-        "items.freezerLocation",
-      ],
-      order: { id: "DESC" },
-    });
+  async findAll(query: PaginationQueryDto, status?: string) {
+    const qb = this.opnameRepo
+      .createQueryBuilder("opname")
+      .leftJoinAndSelect("opname.items", "items")
+      .leftJoinAndSelect("items.product", "product")
+      .leftJoinAndSelect("items.batch", "batch")
+      .leftJoinAndSelect("items.freezerLocation", "freezerLocation")
+      .orderBy("opname.id", "DESC");
+
+    if (query.search?.trim()) {
+      qb.andWhere(
+        "(opname.opnameCode ILIKE :search OR opname.notes ILIKE :search)",
+        { search: `%${escapeLikeTerm(query.search.trim())}%` }
+      );
+    }
+    if (query.startDate) {
+      qb.andWhere("opname.opnameDate >= :startDate", { startDate: query.startDate });
+    }
+    if (query.endDate) {
+      qb.andWhere("opname.opnameDate <= :endDate", { endDate: query.endDate });
+    }
+    if (status) {
+      qb.andWhere("opname.status = :status", { status });
+    }
+
+    return paginateQuery(qb, query);
   }
 
   /**
