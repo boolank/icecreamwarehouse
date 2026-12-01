@@ -71,6 +71,8 @@ export default function PickingListPage() {
   const [showGenerateModal, setShowGenerateModal] = useState(false);
   const [selectedSoId, setSelectedSoId] = useState("");
   const [availableSos, setAvailableSos] = useState<{ id: string; soNumber: string; customerName: string; totalQty: number }[]>([]);
+  const [isLoadingSos, setIsLoadingSos] = useState(true);
+  const [soLoadError, setSoLoadError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
 
@@ -169,10 +171,13 @@ export default function PickingListPage() {
 
   useEffect(() => {
     const loadSos = async () => {
+      setIsLoadingSos(true);
+      setSoLoadError(null);
       try {
-        const sos = await api.outbound.getSalesOrders();
-        if (Array.isArray(sos) && sos.length > 0) {
-          const mapped = sos.map((s: any) => ({
+        const sos = await api.outbound.getSalesOrdersByStatusOrThrow("CONFIRMED");
+        const mapped = sos
+          .filter((s: any) => s.status === "CONFIRMED")
+          .map((s: any) => ({
             id: String(s.id),
             soNumber: s.soNumber || s.so_number,
             customerName: s.customer?.name || "Pelanggan",
@@ -181,13 +186,17 @@ export default function PickingListPage() {
               0
             ),
           }));
-          setAvailableSos(mapped);
-        }
+        setAvailableSos(mapped);
+        setSelectedSoId((selected) => mapped.some((so) => so.id === selected) ? selected : "");
       } catch (e) {
-        console.warn("Gagal memuat SO untuk picking:", e);
+        console.error("Gagal memuat SO terkonfirmasi untuk picking:", e);
+        setAvailableSos([]);
+        setSoLoadError("Gagal memuat sales order terkonfirmasi dari database.");
+      } finally {
+        setIsLoadingSos(false);
       }
     };
-    loadSos();
+    void loadSos();
   }, []);
 
   const activePL = selectedPL || (pickingLists.length > 0 ? pickingLists[0] : null);
@@ -893,34 +902,31 @@ export default function PickingListPage() {
               Pilih pesanan penjualan (SO) yang telah disetujui. Mesin algoritma FEFO akan secara otomatis mengunci batch terdekat kedaluwarsa beserta lokasi rak freezer.
             </p>
 
-            {availableSos.length === 0 ? (
+            {isLoadingSos ? (
+              <div className="p-4 text-center text-xs text-gray-500">
+                <RefreshCw className="w-4 h-4 animate-spin mx-auto mb-2" />
+                Memuat sales order yang sudah dikonfirmasi...
+              </div>
+            ) : soLoadError ? (
+              <div role="alert" className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                {soLoadError}
+              </div>
+            ) : availableSos.length === 0 ? (
               <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 space-y-2">
                 <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   <span>Belum Ada Sales Order yang Siap Dipicking</span>
                 </div>
                 <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                  Modul Pesanan Penjualan saat ini masih kosong (belum ada SO terbit/disetujui). Untuk menjalankan algoritma picking FEFO, silakan terbitkan dan konfirmasi dokumen SO terlebih dahulu.
+                  Hanya SO berstatus CONFIRMED yang dapat diproses. Konfirmasikan SO terlebih dahulu pada menu Sales Orders.
                 </p>
-                <div className="pt-2 flex flex-wrap items-center gap-2">
+                <div className="pt-2">
                   <a
                     href="/sales-orders"
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs transition"
                   >
                     <span>Buka Menu Sales Orders &rsaquo;</span>
                   </a>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAvailableSos([
-                        { id: "1", soNumber: "SO-202611-001", customerName: "Minimarket Sumber Makmur BSD", totalQty: 35 },
-                        { id: "2", soNumber: "SO-202611-002", customerName: "Toko Berkah Es Krim Sukabumi", totalQty: 20 },
-                      ]);
-                    }}
-                    className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/40 text-amber-900 dark:text-amber-200 text-xs font-medium transition cursor-pointer"
-                  >
-                    Simulasi: Muat Contoh SO
-                  </button>
                 </div>
               </div>
             ) : (
@@ -934,7 +940,7 @@ export default function PickingListPage() {
                       value: so.id,
                       label: `${so.soNumber} - ${so.customerName}`,
                       sublabel: `Volume: ${so.totalQty} Dus`,
-                      badge: "APPROVED",
+                      badge: "CONFIRMED",
                       data: so,
                     }))}
                     value={selectedSoId}
@@ -997,7 +1003,7 @@ export default function PickingListPage() {
                     setIsGenerating(false);
                   }
                 }}
-                disabled={!selectedSoId || availableSos.length === 0 || isGenerating}
+                disabled={!selectedSoId || availableSos.length === 0 || isGenerating || isLoadingSos || Boolean(soLoadError)}
                 className="px-4 py-2 text-xs font-medium rounded-lg bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-50 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 {isGenerating ? "Memproses FEFO..." : "Proses Picking List"}

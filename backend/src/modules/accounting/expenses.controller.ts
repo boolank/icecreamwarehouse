@@ -14,6 +14,7 @@ import { ExpensesService } from './expenses.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ExpenseListQueryDto } from './dto/expense-list-query.dto';
+import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 
 @Controller('accounting')
 @UseGuards(JwtAuthGuard)
@@ -29,8 +30,11 @@ export class ExpensesController {
   }
 
   @Get('expense-categories')
-  async getAllCategories() {
-    return this.expensesService.findAllCategories();
+  async getAllCategories(
+    @Query() query: PaginationQueryDto,
+    @Query('group') group?: string,
+  ) {
+    return this.expensesService.findAllCategories(query, group);
   }
 
   @Get('expense-categories/:id')

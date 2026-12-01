@@ -21,6 +21,7 @@ import { generateBalanceSheetPdf } from "@/lib/pdf-generator";
 export default function BalanceSheetPage() {
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().split("T")[0]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Live Data State
   const [assetsData, setAssetsData] = useState<{ items: any[]; total: number }>({ items: [], total: 0 });
@@ -35,8 +36,9 @@ export default function BalanceSheetPage() {
 
   const fetchBalanceSheet = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.accounting.getBalanceSheet();
+      const res = await api.accounting.getBalanceSheetOrThrow();
       const data = res?.data || res;
       if (data) {
         setAssetsData(data.assets || { items: [], total: 0 });
@@ -47,18 +49,20 @@ export default function BalanceSheetPage() {
         if (data.asOfDate) setAsOfDate(data.asOfDate);
       }
     } catch (e) {
-      console.warn("Failed fetching balance sheet:", e);
+      console.error("Failed fetching balance sheet:", e);
+      setLoadError("Gagal memuat laporan neraca dari database.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchBalanceSheet();
+    void fetchBalanceSheet();
   }, []);
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {loadError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">{loadError}</div>}
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
         <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>

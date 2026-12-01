@@ -33,6 +33,7 @@ import {
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import Pagination from "@/components/ui/pagination";
 import { generateBkkVoucherPdf, generateExpenseListPdf } from "@/lib/pdf-generator";
 
 interface ExpenseItem {
@@ -80,6 +81,10 @@ export default function ExpensesPage() {
   const [freezers, setFreezers] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalExpenses, setTotalExpenses] = useState(0);
 
   // Filters
   const [searchTerm, setSearchTerm] = useState("");
@@ -112,32 +117,43 @@ export default function ExpensesPage() {
 
   const fetchData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [expList, catList, sumData, frzList] = await Promise.all([
-        api.accounting.getExpenses({
+      const [expensePage, catList, sumData, frzList] = await Promise.all([
+        api.accounting.getExpensesPage({
+          page: currentPage,
+          limit: pageSize,
+          search: searchTerm.trim() || undefined,
           startDate: startDate || undefined,
           endDate: endDate || undefined,
           categoryId: selectedCategoryId !== "ALL" ? Number(selectedCategoryId) : undefined,
           paymentMethod: selectedMethod !== "ALL" ? selectedMethod : undefined,
         }),
-        api.accounting.getExpenseCategories(),
+        api.accounting.getExpenseCategoriesOrThrow(),
         api.accounting.getExpenseSummary(),
         api.freezers.getAll(),
       ]);
-      setExpenses(expList || []);
+      setExpenses(expensePage.items);
+      setTotalExpenses(expensePage.meta.total);
       setCategories((catList || []).filter((c: any) => c.is_active));
       setSummary(sumData);
       setFreezers(frzList || []);
     } catch (err) {
       console.error("Gagal memuat data pengeluaran:", err);
+      setExpenses([]);
+      setTotalExpenses(0);
+      setLoadError("Gagal memuat pengeluaran dari database. Coba muat ulang.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
-  }, [selectedCategoryId, selectedMethod, startDate, endDate]);
+    const timer = window.setTimeout(() => {
+      void fetchData();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [currentPage, pageSize, searchTerm, selectedCategoryId, selectedMethod, startDate, endDate]);
 
   const openRecordModal = () => {
     const firstCat = categories[0];
@@ -231,15 +247,7 @@ export default function ExpensesPage() {
 
   const selectedCategoryObj = categories.find((c) => c.id === Number(formData.categoryId));
 
-  const filteredExpenses = expenses.filter((e) => {
-    const matchSearch =
-      e.expense_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.payee.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (e.reference_no && e.reference_no.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (e.notes && e.notes.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (e.category?.name && e.category.name.toLowerCase().includes(searchTerm.toLowerCase()));
-    return matchSearch;
-  });
+  const filteredExpenses = expenses;
 
   const handleExportExpensesCsv = () => {
     if (filteredExpenses.length === 0) {
@@ -420,7 +428,10 @@ export default function ExpensesPage() {
               type="text"
               placeholder="Cari No. BKK, penerima, struk..."
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition"
             />
           </div>
@@ -428,7 +439,10 @@ export default function ExpensesPage() {
           <div>
             <select
               value={selectedCategoryId}
-              onChange={(e) => setSelectedCategoryId(e.target.value)}
+              onChange={(e) => {
+                setSelectedCategoryId(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-emerald-500 transition"
             >
               <option value="ALL">Semua Kategori Pos Biaya</option>
@@ -443,7 +457,10 @@ export default function ExpensesPage() {
           <div>
             <select
               value={selectedMethod}
-              onChange={(e) => setSelectedMethod(e.target.value)}
+              onChange={(e) => {
+                setSelectedMethod(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-200 focus:outline-none focus:border-emerald-500 transition"
             >
               <option value="ALL">Semua Metode Pembayaran</option>
@@ -456,7 +473,10 @@ export default function ExpensesPage() {
             <input
               type="date"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-1/2 px-2.5 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-200 focus:outline-none"
               title="Tanggal Mulai"
             />
@@ -464,7 +484,10 @@ export default function ExpensesPage() {
             <input
               type="date"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-1/2 px-2.5 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-xs text-slate-200 focus:outline-none"
               title="Tanggal Akhir"
             />
@@ -495,6 +518,12 @@ export default function ExpensesPage() {
                   <td colSpan={9} className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto text-emerald-400 mb-2" />
                     Memuat riwayat transaksi kas keluar...
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={9} role="alert" className="py-12 text-center text-rose-400">
+                    {loadError}
                   </td>
                 </tr>
               ) : filteredExpenses.length === 0 ? (
@@ -589,6 +618,17 @@ export default function ExpensesPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalExpenses}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
 
       {/* Modal Form Catat Kas Keluar */}

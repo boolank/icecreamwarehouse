@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { generateCustomerReceiptPdf } from "@/lib/pdf-generator";
+import Pagination from "@/components/ui/pagination";
 
 interface ReceivableItem {
   id: number;
@@ -52,6 +53,15 @@ export default function AccountsReceivablePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("Semua");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalReceivableItems, setTotalReceivableItems] = useState(0);
+  const [summary, setSummary] = useState({
+    totalReceivables: 0,
+    totalOutstanding: 0,
+    totalPaid: 0,
+    totalOverdue: 0,
+  });
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -84,9 +94,13 @@ export default function AccountsReceivablePage() {
     setIsLoading(true);
     setErrorMsg(null);
     try {
-      const sos = await api.outbound.getSalesOrders();
-      if (Array.isArray(sos)) {
-        const mapped: ReceivableItem[] = sos.map((so: any) => {
+      const response = await api.outbound.getSalesOrdersPage({
+        page: currentPage,
+        limit: pageSize,
+        search: searchTerm.trim() || undefined,
+        status: selectedStatus === "Semua" ? undefined : selectedStatus,
+      });
+      const mapped: ReceivableItem[] = response.items.map((so: any) => {
           const total = Number(so.totalAmount || so.subtotal || 0);
           const isPaid = so.status === "PAID";
           const paid = isPaid ? total : 0;
@@ -117,19 +131,31 @@ export default function AccountsReceivablePage() {
             paidAt: isPaid ? so.updatedAt : undefined,
           };
         });
-        setReceivables(mapped);
-      }
+      setReceivables(mapped);
+      setTotalReceivableItems(response.meta.total);
+      const totals = response.summary as (Partial<typeof summary> & { totalAmount?: number }) | undefined;
+      setSummary({
+        totalReceivables: Number(totals?.totalReceivables || totals?.totalAmount || 0),
+        totalOutstanding: Number(totals?.totalOutstanding || 0),
+        totalPaid: Number(totals?.totalPaid || 0),
+        totalOverdue: Number(totals?.totalOverdue || 0),
+      });
     } catch (err: any) {
       console.error("Gagal memuat piutang:", err);
       setErrorMsg("Gagal memuat piutang dari database: " + (err.message || String(err)));
+      setReceivables([]);
+      setTotalReceivableItems(0);
     } finally {
       setIsLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchReceivables();
-  }, []);
+    const timer = window.setTimeout(() => {
+      void fetchReceivables();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [currentPage, pageSize, searchTerm, selectedStatus]);
 
   const openPaymentModal = (item: ReceivableItem) => {
     setSelectedReceivable(item);
@@ -185,30 +211,11 @@ export default function AccountsReceivablePage() {
   };
 
   // KPI Calculations
-  const totalReceivables = receivables.reduce((sum, r) => sum + r.totalAmount, 0);
-  const totalOutstanding = receivables
-    .filter((r) => r.status !== "LUNAS")
-    .reduce((sum, r) => sum + r.balanceDue, 0);
-  const totalPaid = receivables
-    .filter((r) => r.status === "LUNAS")
-    .reduce((sum, r) => sum + r.paidAmount, 0);
-  const totalOverdue = receivables
-    .filter((r) => r.status === "JATUH_TEMPO")
-    .reduce((sum, r) => sum + r.balanceDue, 0);
-
-  const filteredItems = receivables.filter((item) => {
-    const matchesSearch =
-      item.soNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      item.customerName.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesStatus =
-      selectedStatus === "Semua" ||
-      (selectedStatus === "LUNAS" && item.status === "LUNAS") ||
-      (selectedStatus === "BELUM_LUNAS" && item.status === "BELUM_LUNAS") ||
-      (selectedStatus === "JATUH_TEMPO" && item.status === "JATUH_TEMPO");
-
-    return matchesSearch && matchesStatus;
-  });
+  const totalReceivables = summary.totalReceivables;
+  const totalOutstanding = summary.totalOutstanding;
+  const totalPaid = summary.totalPaid;
+  const totalOverdue = summary.totalOverdue;
+  const filteredItems = receivables;
 
   return (
     <div className="space-y-6">
@@ -282,7 +289,7 @@ export default function AccountsReceivablePage() {
           <p className="text-2xl font-bold font-mono text-gray-900 dark:text-white mt-1">
             Rp {totalReceivables.toLocaleString("id-ID")}
           </p>
-          <p className="text-xs text-gray-500 mt-1">{receivables.length} Faktur Penjualan</p>
+          <p className="text-xs text-gray-500 mt-1">{totalReceivableItems} Faktur Penjualan</p>
         </div>
 
         <div className="bg-white dark:bg-gray-800 p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm">
@@ -345,7 +352,10 @@ export default function AccountsReceivablePage() {
                 type="text"
                 placeholder="Cari No. SO, Pelanggan..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white w-48 sm:w-60 focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -354,7 +364,10 @@ export default function AccountsReceivablePage() {
               <Filter className="w-3.5 h-3.5 text-gray-400" />
               <select
                 value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
+                onChange={(e) => {
+                  setSelectedStatus(e.target.value);
+                  setCurrentPage(1);
+                }}
                 className="px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white font-medium text-xs focus:ring-2 focus:ring-blue-500"
               >
                 <option value="Semua">Semua Status</option>
@@ -500,6 +513,17 @@ export default function AccountsReceivablePage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalReceivableItems}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
 
       {/* Modal Input Pembayaran Konsumen */}

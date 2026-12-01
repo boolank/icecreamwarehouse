@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import Pagination from "@/components/ui/pagination";
 
 interface ExpenseCategoryItem {
   id: number;
@@ -59,8 +60,16 @@ export default function MasterExpensesPage() {
   const [categories, setCategories] = useState<ExpenseCategoryItem[]>([]);
   const [coaList, setCoaList] = useState<any[]>(DEFAULT_EXPENSE_COAS);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string>("ALL");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalCategories, setTotalCategories] = useState(0);
+  const [categorySummary, setCategorySummary] = useState<{
+    totalActive: number;
+    groups: Record<string, number>;
+  }>({ totalActive: 0, groups: {} });
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -83,12 +92,25 @@ export default function MasterExpensesPage() {
 
   const fetchData = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [cats, expAccounts] = await Promise.all([
-        api.accounting.getExpenseCategories(),
+      const [categoryPage, expAccounts] = await Promise.all([
+        api.accounting.getExpenseCategoriesPage({
+          page: currentPage,
+          limit: pageSize,
+          search: searchTerm.trim() || undefined,
+          group: selectedGroup === "ALL" ? undefined : selectedGroup,
+        }),
         api.accounting.getExpenseAccounts(),
       ]);
-      setCategories(cats || []);
+      setCategories(categoryPage.items);
+      setTotalCategories(categoryPage.meta.total);
+      setCategorySummary(
+        (categoryPage.summary as typeof categorySummary | undefined) || {
+          totalActive: 0,
+          groups: {},
+        },
+      );
 
       if (Array.isArray(expAccounts) && expAccounts.length > 0) {
         setCoaList(expAccounts.filter((c: any) => !c.is_header));
@@ -108,14 +130,20 @@ export default function MasterExpensesPage() {
     } catch (err) {
       console.error("Gagal memuat master expense:", err);
       setCoaList(DEFAULT_EXPENSE_COAS);
+      setCategories([]);
+      setTotalCategories(0);
+      setLoadError("Gagal memuat master pos biaya dari database.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    const timer = window.setTimeout(() => {
+      void fetchData();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [currentPage, pageSize, searchTerm, selectedGroup]);
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -187,14 +215,7 @@ export default function MasterExpensesPage() {
   };
 
   // Filter Data
-  const filtered = categories.filter((c) => {
-    const matchSearch =
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.account_code.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchGroup = selectedGroup === "ALL" || c.category_group === selectedGroup;
-    return matchSearch && matchGroup;
-  });
+  const filtered = categories;
 
   const getGroupBadge = (group: string) => {
     switch (group) {
@@ -292,8 +313,8 @@ export default function MasterExpensesPage() {
             <span className="text-xs font-medium text-slate-400">Total Pos Biaya</span>
             <Tags className="w-4 h-4 text-blue-400" />
           </div>
-          <p className="text-2xl font-bold text-white mt-2">{categories.length}</p>
-          <p className="text-xs text-slate-500 mt-1">{categories.filter((c) => c.is_active).length} Pos Biaya Aktif Digunakan</p>
+          <p className="text-2xl font-bold text-white mt-2">{totalCategories}</p>
+          <p className="text-xs text-slate-500 mt-1">{categorySummary.totalActive} Pos Biaya Aktif Digunakan</p>
         </div>
 
         <div className="p-4 rounded-2xl bg-slate-900/60 border border-slate-800/80 backdrop-blur-sm">
@@ -302,7 +323,7 @@ export default function MasterExpensesPage() {
             <Zap className="w-4 h-4 text-amber-400" />
           </div>
           <p className="text-2xl font-bold text-amber-400 mt-2">
-            {categories.filter((c) => c.category_group === "COLD_CHAIN_ENERGY").length}
+            {categorySummary.groups.COLD_CHAIN_ENERGY || 0}
           </p>
           <p className="text-xs text-slate-500 mt-1">Listrik PLN, Genset, & Suhu Dingin</p>
         </div>
@@ -313,7 +334,7 @@ export default function MasterExpensesPage() {
             <Truck className="w-4 h-4 text-blue-400" />
           </div>
           <p className="text-2xl font-bold text-blue-400 mt-2">
-            {categories.filter((c) => c.category_group === "LOGISTICS_FLEET").length}
+            {categorySummary.groups.LOGISTICS_FLEET || 0}
           </p>
           <p className="text-xs text-slate-500 mt-1">BBM Solar Truk, Tol, & Parkir</p>
         </div>
@@ -324,7 +345,7 @@ export default function MasterExpensesPage() {
             <Wrench className="w-4 h-4 text-purple-400" />
           </div>
           <p className="text-2xl font-bold text-purple-400 mt-2">
-            {categories.filter((c) => c.category_group === "MAINTENANCE").length}
+            {categorySummary.groups.MAINTENANCE || 0}
           </p>
           <p className="text-xs text-slate-500 mt-1">Kompresor, Freon, & Freezer Mitra</p>
         </div>
@@ -338,7 +359,10 @@ export default function MasterExpensesPage() {
             type="text"
             placeholder="Cari pos biaya, kode, akun COA..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition"
           />
         </div>
@@ -354,7 +378,10 @@ export default function MasterExpensesPage() {
           ].map((tab) => (
             <button
               key={tab.id}
-              onClick={() => setSelectedGroup(tab.id)}
+              onClick={() => {
+                setSelectedGroup(tab.id);
+                setCurrentPage(1);
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-all ${
                 selectedGroup === tab.id
                   ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
@@ -389,6 +416,12 @@ export default function MasterExpensesPage() {
                   <td colSpan={8} className="py-12 text-center text-slate-400">
                     <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-400 mb-2" />
                     Memuat daftar master pos biaya...
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={8} role="alert" className="py-12 text-center text-rose-400">
+                    {loadError}
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
@@ -484,6 +517,17 @@ export default function MasterExpensesPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalCategories}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
 
       {/* Modal Tambah / Edit */}

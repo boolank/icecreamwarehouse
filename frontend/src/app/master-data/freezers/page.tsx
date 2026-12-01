@@ -250,6 +250,7 @@ export default function MasterFreezersPage() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [isDemoOccupied, setIsDemoOccupied] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [totalOccupiedDusAll, setTotalOccupiedDusAll] = useState(0);
   const [totalPcsAll, setTotalPcsAll] = useState(0);
   const [rackContentsMap, setRackContentsMap] = useState<{ [rackCode: string]: RackProductItem[] }>({});
@@ -257,10 +258,11 @@ export default function MasterFreezersPage() {
 
   const fetchLiveOccupancy = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [stocks, dbLocations] = await Promise.all([
-        api.inventory.getStocks(),
-        api.freezers.getAll(),
+        api.inventory.getStocksOrThrow(),
+        api.freezers.getAllOrThrow(),
       ]);
 
       const dbLocByCode = new Map<string, any>();
@@ -350,7 +352,8 @@ export default function MasterFreezersPage() {
         }))
       );
     } catch (err) {
-      console.warn("Error fetching live freezer occupancy:", err);
+      console.error("Gagal memuat okupansi freezer:", err);
+      setLoadError("Gagal memuat data kapasitas freezer dari database.");
     } finally {
       setLoading(false);
     }
@@ -875,6 +878,12 @@ export default function MasterFreezersPage() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">
+          {loadError}
+        </div>
+      )}
 
       {/* Info Status Okupansi Real-Time dari Database */}
       {totalOccupiedDusAll > 0 ? (

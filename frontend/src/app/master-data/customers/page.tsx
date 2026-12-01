@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   Users,
   Plus,
@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
 import { api } from "@/lib/api";
+import Pagination from "@/components/ui/pagination";
 
 interface CustomerItem {
   id: string;
@@ -56,78 +57,7 @@ interface CustomerAuditLog {
   }[];
 }
 
-const INITIAL_CUSTOMERS: CustomerItem[] = [
-  {
-    id: "c1",
-    code: "CUST-MT-001",
-    name: "IndoGrosir Kemayoran",
-    category: "Modern Trade",
-    contactPerson: "Bpk. Bambang Sutanto",
-    phone: "0812-3456-7890",
-    address: "Jl. Benyamin Sueb No. 45",
-    city: "Jakarta Pusat",
-    creditLimit: 100000000,
-    paymentTermDays: 30,
-    currentReceivable: 42500000,
-    isActive: true,
-  },
-  {
-    id: "c2",
-    code: "CUST-AG-002",
-    name: "Toko Sinar Rejeki (Grosir)",
-    category: "Agen/Grosir",
-    contactPerson: "Ibu Megawati",
-    phone: "0813-8889-1122",
-    address: "Pasar Baru No. 12 Blok C",
-    city: "Bekasi",
-    creditLimit: 50000000,
-    paymentTermDays: 14,
-    currentReceivable: 18200000,
-    isActive: true,
-  },
-  {
-    id: "c3",
-    code: "CUST-HK-003",
-    name: "Kafe Kopi Kenangan Manis",
-    category: "Horeka",
-    contactPerson: "Kevin Pratama",
-    phone: "0819-7771-3344",
-    address: "Ruko Sentra Boulevard Blok B10",
-    city: "Tangerang",
-    creditLimit: 20000000,
-    paymentTermDays: 7,
-    currentReceivable: 5400000,
-    isActive: true,
-  },
-  {
-    id: "c4",
-    code: "CUST-GT-004",
-    name: "Warung Berkah Kelontong",
-    category: "General Trade",
-    contactPerson: "Pak Joko",
-    phone: "0856-1122-3344",
-    address: "Jl. Mawar No. 8 RT 02/05",
-    city: "Depok",
-    creditLimit: 5000000,
-    paymentTermDays: 0,
-    currentReceivable: 0,
-    isActive: true,
-  },
-  {
-    id: "c5",
-    code: "CUST-MT-005",
-    name: "Superindo Sunter Mall",
-    category: "Modern Trade",
-    contactPerson: "Ibu Silvi Gunawan",
-    phone: "0811-9988-7766",
-    address: "Mall Sunter Lt. GF",
-    city: "Jakarta Utara",
-    creditLimit: 80000000,
-    paymentTermDays: 30,
-    currentReceivable: 31250000,
-    isActive: true,
-  },
-];
+const INITIAL_CUSTOMERS: CustomerItem[] = [];
 
 const INITIAL_AUDIT_LOGS: CustomerAuditLog[] = [
   {
@@ -164,6 +94,9 @@ export default function MasterCustomersPage() {
   const [auditLogs, setAuditLogs] = useState<CustomerAuditLog[]>(INITIAL_AUDIT_LOGS);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalCustomers, setTotalCustomers] = useState(0);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -186,79 +119,67 @@ export default function MasterCustomersPage() {
   });
 
   const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // Muat data resmi dari backend database
-  const loadCustomers = async () => {
+  const loadCustomers = useCallback(async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const data = await api.customers.getAll();
-      if (Array.isArray(data) && data.length > 0) {
-        const mapped: CustomerItem[] = data.map((c: any) => ({
-          id: String(c.id),
-          code: c.customer_code,
-          name: c.name,
-          category: (c.category?.category_name === "Agen / Grosir"
-            ? "Agen/Grosir"
-            : c.category?.category_name || "General Trade") as CustomerItem["category"],
-          contactPerson: c.pic_name || "-",
-          phone: c.phone || "-",
-          address: c.address || "-",
-          city: c.city || "Jakarta",
-          creditLimit: Number(c.credit_limit || 0),
-          paymentTermDays: Number(c.payment_term_days || 0),
-          currentReceivable: 0,
-          isActive: c.is_active !== false,
-        }));
-        setCustomers(mapped);
-        if (typeof window !== "undefined") {
-          localStorage.setItem("icecream_master_customers", JSON.stringify(mapped));
-        }
-        return;
-      }
+      const categoryName =
+        selectedCategory === "Agen/Grosir" ? "Agen / Grosir" : selectedCategory;
+      const result = await api.customers.getPage({
+        page: currentPage,
+        limit: pageSize,
+        search: searchTerm.trim() || undefined,
+        categoryName: selectedCategory === "Semua" ? undefined : categoryName,
+      });
+      setCustomers(result.items.map((c: any) => ({
+        id: String(c.id),
+        code: c.customer_code,
+        name: c.name,
+        category: (c.category?.category_name === "Agen / Grosir"
+          ? "Agen/Grosir"
+          : c.category?.category_name || "General Trade") as CustomerItem["category"],
+        contactPerson: c.pic_name || "-",
+        phone: c.phone || "-",
+        address: c.address || "-",
+        city: c.city || "Jakarta",
+        creditLimit: Number(c.credit_limit || 0),
+        paymentTermDays: Number(c.payment_term_days || 0),
+        currentReceivable: 0,
+        isActive: c.is_active !== false,
+      })));
+      setTotalCustomers(result.meta.total);
     } catch (err) {
-      console.warn("Gagal memuat pelanggan dari backend:", err);
+      console.error("Gagal memuat pelanggan dari backend:", err);
+      setCustomers([]);
+      setTotalCustomers(0);
+      setLoadError("Gagal memuat pelanggan dari database. Coba muat ulang.");
     } finally {
       setIsLoading(false);
     }
-
-    // Fallback ke cache lokal jika backend tidak terjangkau
-    if (typeof window !== "undefined") {
-      const cached = localStorage.getItem("icecream_master_customers");
-      if (cached) {
-        try {
-          setCustomers(JSON.parse(cached));
-        } catch {}
-      }
-    }
-  };
+  }, [currentPage, pageSize, searchTerm, selectedCategory]);
 
   useEffect(() => {
-    loadCustomers();
-  }, []);
+    const timer = window.setTimeout(() => {
+      void loadCustomers();
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [loadCustomers]);
 
   const categories = ["Semua", "Modern Trade", "General Trade", "Horeka", "Agen/Grosir"];
-
-  const filteredCustomers = customers.filter((c) => {
-    const matchesSearch =
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.city.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      c.contactPerson.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesCat =
-      selectedCategory === "Semua" || c.category === selectedCategory;
-    return matchesSearch && matchesCat;
-  });
+  const filteredCustomers = customers;
 
   // Open Add Modal
   const openAddModal = () => {
     setFormData({
-      code: `CUST-GT-00${customers.length + 1}`,
+      code: `CUST-GT-00${totalCustomers + 1}`,
       name: "",
       category: "General Trade",
       contactPerson: "",
@@ -591,7 +512,10 @@ export default function MasterCustomersPage() {
             type="text"
             placeholder="Cari nama toko, kode pelanggan, PIC, atau kota..."
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
             className="w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-cyan-500/50 transition-all text-slate-900 dark:text-slate-100"
           />
         </div>
@@ -601,7 +525,10 @@ export default function MasterCustomersPage() {
           {categories.map((cat) => (
             <button
               key={cat}
-              onClick={() => setSelectedCategory(cat)}
+              onClick={() => {
+                setSelectedCategory(cat);
+                setCurrentPage(1);
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
                 selectedCategory === cat
                   ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/30 font-semibold"
@@ -631,7 +558,25 @@ export default function MasterCustomersPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {filteredCustomers.map((customer) => {
+              {isLoading ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-8 text-center text-slate-400">
+                    Memuat pelanggan dari database...
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={8} role="alert" className="px-5 py-8 text-center text-rose-500">
+                    {loadError}
+                  </td>
+                </tr>
+              ) : filteredCustomers.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-5 py-8 text-center text-slate-400">
+                    Tidak ada pelanggan yang sesuai dengan pencarian.
+                  </td>
+                </tr>
+              ) : filteredCustomers.map((customer) => {
                 const sisaPlafon = customer.creditLimit - customer.currentReceivable;
                 const usagePercent = Math.round((customer.currentReceivable / customer.creditLimit) * 100);
 
@@ -748,6 +693,17 @@ export default function MasterCustomersPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalCustomers}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
 
       {/* Modal Tambah Pelanggan */}

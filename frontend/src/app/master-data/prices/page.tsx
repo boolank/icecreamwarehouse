@@ -433,9 +433,11 @@ const INITIAL_AUDIT_LOGS: PriceAuditLog[] = [
 ];
 
 export default function PriceMatrixPage() {
-  const [prices, setPrices] = useState<PriceRow[]>(INITIAL_PRICES);
+  const [prices, setPrices] = useState<PriceRow[]>([]);
   const [dbProducts, setDbProducts] = useState<any[]>([]);
-  const [auditLogs, setAuditLogs] = useState<PriceAuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [auditLogs, setAuditLogs] = useState<PriceAuditLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedUom, setSelectedUom] = useState("Semua");
   const [currentPage, setCurrentPage] = useState(1);
@@ -450,10 +452,12 @@ export default function PriceMatrixPage() {
 
   useEffect(() => {
     const loadData = async () => {
+      setLoading(true);
+      setLoadError(null);
       try {
         const [prodRes, priceRes] = await Promise.all([
-          api.products.getAll(),
-          api.prices.getAll(),
+          api.products.getAllOrThrow(),
+          api.prices.getAllOrThrow(),
         ]);
 
         const prodList = Array.isArray(prodRes) && prodRes.length > 0 ? prodRes : [];
@@ -516,15 +520,20 @@ export default function PriceMatrixPage() {
           // Gabungkan hanya DUS untuk tampilan utama jika DUS tersedia untuk SKU tersebut
           const skusWithDus = new Set(rows.filter((r) => !r.uom.startsWith("PCS")).map((r) => r.sku));
           const finalRows = rows.filter((r) => !r.uom.startsWith("PCS") || !skusWithDus.has(r.sku));
-          if (finalRows.length > 0) {
-            setPrices(finalRows);
-          }
+          setPrices(finalRows);
+        } else {
+          setPrices([]);
         }
       } catch (err) {
-        console.warn("Gagal memuat matriks harga dari database:", err);
+        console.error("Gagal memuat matriks harga dari database:", err);
+        setPrices([]);
+        setDbProducts([]);
+        setLoadError("Gagal memuat produk dan matriks harga dari database.");
+      } finally {
+        setLoading(false);
       }
     };
-    loadData();
+    void loadData();
   }, []);
 
   const selectableProducts = React.useMemo(() => {
@@ -960,6 +969,11 @@ export default function PriceMatrixPage() {
       </div>
 
       {/* Table */}
+      {loadError && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">
+          {loadError}
+        </div>
+      )}
       <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -977,7 +991,11 @@ export default function PriceMatrixPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {paginatedPrices.length === 0 ? (
+              {loading ? (
+                <tr><td colSpan={9} className="px-5 py-8 text-center text-slate-500">Memuat matriks harga...</td></tr>
+              ) : loadError ? (
+                <tr><td colSpan={9} className="px-5 py-8 text-center text-rose-500">Data tidak dapat ditampilkan sampai koneksi database pulih.</td></tr>
+              ) : paginatedPrices.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
                     Tidak ada data matriks harga yang sesuai dengan kriteria pencarian.

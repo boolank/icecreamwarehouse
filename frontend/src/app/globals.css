@@ -33,6 +33,27 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.auth-session-progress {
+  width: 35%;
+  animation: auth-session-progress 1.4s ease-in-out infinite;
+}
+
+@keyframes auth-session-progress {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(320%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-session-progress {
+    animation: none;
+    transform: translateX(0);
+  }
+}
+
 /* Print Stylesheet Optimization */
 @media print {
   /* Hide interactive elements and navigation */

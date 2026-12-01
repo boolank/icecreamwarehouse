@@ -37,17 +37,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let active = true;
     const validateSession = async () => {
       setIsAuthLoading(true);
-      const token = await getAuthToken();
-      if (!active) return;
-      if (!token) {
-        clearAuthSession();
-        router.replace("/login");
-        setIsAuthenticated(false);
-        setIsAuthLoading(false);
-        return;
-      }
-
       try {
+        const token = await getAuthToken();
+        if (!active) return;
+        if (!token) {
+          clearAuthSession();
+          setIsAuthenticated(false);
+          router.replace("/login");
+          return;
+        }
+
         const profileRequest =
           profileRequestRef.current ?? api.auth.getProfile();
         profileRequestRef.current = profileRequest;
@@ -63,9 +62,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           initials: profile.full_name?.substring(0, 2).toUpperCase() || "US",
         }));
         setIsAuthenticated(true);
-      } catch {
+      } catch (error) {
         profileRequestRef.current = null;
         if (active) {
+          console.error("Authentication session validation failed:", error);
           clearAuthSession();
           setIsAuthenticated(false);
           router.replace("/login");
@@ -101,8 +101,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (isAuthLoading || !isAuthenticated) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-slate-300 text-sm">
-        Memeriksa sesi login...
+      <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+        <header
+          aria-hidden="true"
+          className="h-16 border-b border-slate-200 bg-white/95 px-4 dark:border-slate-800 dark:bg-slate-900/95 lg:px-6"
+        >
+          <div className="flex h-full items-center justify-between">
+            <div className="h-9 w-9 rounded-lg bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800" />
+            <div className="hidden items-center gap-3 md:flex">
+              <div className="h-8 w-56 rounded-lg bg-slate-100 motion-safe:animate-pulse dark:bg-slate-800" />
+              <div className="h-8 w-8 rounded-full bg-slate-100 motion-safe:animate-pulse dark:bg-slate-800" />
+            </div>
+            <div className="h-9 w-24 rounded-lg bg-slate-100 motion-safe:animate-pulse dark:bg-slate-800" />
+          </div>
+        </header>
+        <div
+          role="progressbar"
+          aria-label="Memeriksa sesi login"
+          className="h-0.5 overflow-hidden bg-cyan-100 dark:bg-cyan-950"
+        >
+          <span
+            aria-hidden="true"
+            className="auth-session-progress block h-full rounded-full bg-cyan-500"
+          />
+        </div>
+        <main
+          aria-busy="true"
+          className="space-y-6 p-4 lg:p-6"
+        >
+          <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
+            Memeriksa sesi login...
+          </p>
+          <div className="h-8 w-64 rounded-md bg-slate-200 motion-safe:animate-pulse dark:bg-slate-800" />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <div
+                key={index}
+                className="h-28 rounded-xl border border-slate-200 bg-white motion-safe:animate-pulse dark:border-slate-800 dark:bg-slate-900"
+              />
+            ))}
+          </div>
+          <div className="h-72 rounded-xl border border-slate-200 bg-white motion-safe:animate-pulse dark:border-slate-800 dark:bg-slate-900" />
+        </main>
       </div>
     );
   }

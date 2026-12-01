@@ -1,7 +1,7 @@
 "use client";
 import { showAlert as alert } from "@/lib/dialogs";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ThermometerSnowflake,
   AlertTriangle,
@@ -25,59 +25,117 @@ import {
   ResponsiveContainer,
   ReferenceLine,
 } from "recharts";
+import { api } from "@/lib/api";
 
-const TELEMETRY_DATA = [
-  { time: "00:00", frzA: -21.4, frzB: -20.8, frzC: -22.1, threshold: -18 },
-  { time: "02:00", frzA: -21.2, frzB: -20.6, frzC: -22.0, threshold: -18 },
-  { time: "04:00", frzA: -21.6, frzB: -21.0, frzC: -22.3, threshold: -18 },
-  { time: "06:00", frzA: -20.9, frzB: -20.4, frzC: -21.8, threshold: -18 },
-  { time: "08:00", frzA: -19.8, frzB: -19.5, frzC: -21.2, threshold: -18 }, // Opening / Loading door activity
-  { time: "10:00", frzA: -20.5, frzB: -20.1, frzC: -21.5, threshold: -18 },
-  { time: "12:00", frzA: -21.0, frzB: -20.5, frzC: -21.9, threshold: -18 },
-  { time: "14:00", frzA: -20.8, frzB: -20.3, frzC: -21.7, threshold: -18 },
-  { time: "16:00", frzA: -21.3, frzB: -20.7, frzC: -22.0, threshold: -18 },
-  { time: "18:00", frzA: -21.5, frzB: -20.9, frzC: -22.2, threshold: -18 },
-  { time: "20:00", frzA: -21.4, frzB: -20.8, frzC: -22.1, threshold: -18 },
-  { time: "22:00", frzA: -21.6, frzB: -21.1, frzC: -22.4, threshold: -18 },
-];
+type TemperatureLog = {
+  id: number;
+  freezerLocationId: number;
+  temperatureCelsius: number;
+  recordedAt: string;
+  notes?: string;
+  isAnomaly?: boolean;
+  freezerLocation?: {
+    id: number;
+    location_code: string;
+    location_name: string;
+    min_temp?: number;
+    max_temp?: number;
+  };
+};
 
-const RECENT_ALERTS = [
-  {
-    id: "ALT-01",
-    timestamp: "2026-10-31 08:15",
-    freezer: "FRZ-A (Cold Storage Utama)",
-    recordedTemp: -17.4,
-    durationMinutes: 12,
-    status: "TERSELESAIKAN",
-    notes: "Pintu cold storage terbuka saat pembongkaran PO #PO-2026-10-001. Suhu pulih ke -20.5°C.",
-    actionBy: "Budi Santoso (Staf Gudang)",
-  },
-  {
-    id: "ALT-02",
-    timestamp: "2026-10-29 14:30",
-    freezer: "KAR-01 (Karantina)",
-    recordedTemp: -16.8,
-    durationMinutes: 45,
-    status: "INVESTIGASI",
-    notes: "Fluktuasi kompresor pendingin sekunder, teknisi sedang melakukan pengecekan freon.",
-    actionBy: "Agus Hermawan (Teknisi)",
-  },
-];
+type FreezerLocation = {
+  id: number;
+  location_code: string;
+  location_name: string;
+  min_temp?: number;
+  max_temp?: number;
+};
 
 export default function ColdChainMonitoringPage() {
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [logForm, setLogForm] = useState({
-    freezerCode: "FRZ-A",
+    freezerLocationId: "",
     temperature: -21.0,
-    humidity: 65,
-    checkedAt: "2026-10-31T10:00",
     notes: "",
   });
+  const [logs, setLogs] = useState<TemperatureLog[]>([]);
+  const [freezers, setFreezers] = useState<FreezerLocation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleSaveLog = (e: React.FormEvent) => {
+  const fetchLogs = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const [logPage, freezerList] = await Promise.all([
+        api.inbound.getTemperatureLogsPage({ page: 1, limit: 100 }),
+        api.freezers.getAllOrThrow(),
+      ]);
+      setLogs(logPage.items);
+      setFreezers(freezerList);
+      if (!logForm.freezerLocationId && freezerList.length > 0) {
+        setLogForm((current) => ({ ...current, freezerLocationId: String(freezerList[0].id) }));
+      }
+    } catch (error) {
+      console.error("Gagal memuat monitoring suhu:", error);
+      setErrorMessage("Gagal memuat data suhu dan freezer dari database.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchLogs();
+  }, []);
+
+  const chartData = useMemo(() => {
+    const points = [...logs].reverse().map((log) => ({
+      time: new Date(log.recordedAt).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      [`freezer-${log.freezerLocationId}`]: Number(log.temperatureCelsius),
+    }));
+    return points;
+  }, [logs]);
+
+  const latestByFreezer = useMemo(() => {
+    const latest = new Map<number, TemperatureLog>();
+    logs.forEach((log) => {
+      if (!latest.has(log.freezerLocationId)) latest.set(log.freezerLocationId, log);
+    });
+    return latest;
+  }, [logs]);
+
+  const recentAlerts = logs.filter(
+    (log) =>
+      log.isAnomaly ||
+      Number(log.temperatureCelsius) > Number(log.freezerLocation?.max_temp ?? -18) ||
+      Number(log.temperatureCelsius) < Number(log.freezerLocation?.min_temp ?? -25),
+  );
+
+  const handleSaveLog = async (e: React.FormEvent) => {
     e.preventDefault();
-    alert(`Log suhu ${logForm.temperature}°C untuk ${logForm.freezerCode} berhasil dicatat.`);
-    setIsLogModalOpen(false);
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      await api.inbound.createTemperatureLog({
+        freezerLocationId: Number(logForm.freezerLocationId),
+        temperatureCelsius: Number(logForm.temperature),
+        notes: logForm.notes.trim() || undefined,
+      });
+      setIsLogModalOpen(false);
+      alert("Catatan suhu berhasil disimpan.");
+      await fetchLogs();
+    } catch (error) {
+      console.error("Gagal menyimpan catatan suhu:", error);
+      setErrorMessage("Gagal menyimpan catatan suhu. Periksa input dan coba lagi.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -113,90 +171,45 @@ export default function ColdChainMonitoringPage() {
 
       {/* 4 Freezer Live Telemetry Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
-              FRZ-A
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <CheckCircle2 className="w-3 h-3" /> NORMAL
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
-            -21.4&deg;C
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Cold Storage Utama (Aset Es Krim Premium)
-          </p>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 flex justify-between">
-            <span>Ambang: &le; -18&deg;C</span>
-            <span className="text-emerald-500 font-medium">Aman (Margin 3.4&deg;C)</span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
-              FRZ-B
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <CheckCircle2 className="w-3 h-3" /> NORMAL
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
-            -20.8&deg;C
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Cold Storage B (Fast-Moving SKU)
-          </p>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 flex justify-between">
-            <span>Ambang: &le; -18&deg;C</span>
-            <span className="text-emerald-500 font-medium">Aman (Margin 2.8&deg;C)</span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">
-              FRZ-C
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-              <CheckCircle2 className="w-3 h-3" /> NORMAL
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-slate-900 dark:text-white font-mono tabular-nums">
-            -22.1&deg;C
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Cold Storage C (Buffer Stock / Bulk)
-          </p>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 flex justify-between">
-            <span>Ambang: &le; -18&deg;C</span>
-            <span className="text-emerald-500 font-medium">Aman (Margin 4.1&deg;C)</span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-amber-500/30 dark:border-amber-500/20 shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">
-              KAR-01
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-              <AlertTriangle className="w-3 h-3" /> PERINGATAN
-            </span>
-          </div>
-          <div className="text-2xl font-bold text-amber-600 dark:text-amber-400 font-mono tabular-nums">
-            -19.5&deg;C
-          </div>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Ruang Karantina &amp; Retur Rusak
-          </p>
-          <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400 flex justify-between">
-            <span>Ambang: &le; -18&deg;C</span>
-            <span className="text-amber-500 font-medium">Dekat Batas (+1.5&deg;C)</span>
-          </div>
-        </div>
+        {loading ? (
+          <div className="col-span-full py-8 text-center text-sm text-slate-500">Memuat data suhu freezer...</div>
+        ) : freezers.map((freezer) => {
+          const latest = latestByFreezer.get(freezer.id);
+          const temperature = latest ? Number(latest.temperatureCelsius) : null;
+          const anomaly = temperature !== null && (
+            temperature > Number(freezer.max_temp ?? -18) ||
+            temperature < Number(freezer.min_temp ?? -25)
+          );
+          const statusClass = temperature === null
+            ? "bg-slate-500/10 text-slate-500"
+            : anomaly
+              ? "bg-amber-500/10 text-amber-600"
+              : "bg-emerald-500/10 text-emerald-600";
+          return (
+            <div key={freezer.id} className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border shadow-sm ${anomaly ? "border-amber-500/30" : "border-slate-200 dark:border-slate-800"}`}>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-mono font-bold text-cyan-600 dark:text-cyan-400">{freezer.location_code}</span>
+                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${statusClass}`}>
+                  {temperature === null ? null : anomaly ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                  {temperature === null ? "BELUM ADA DATA" : anomaly ? "PERINGATAN" : "NORMAL"}
+                </span>
+              </div>
+              <div className={`text-2xl font-bold font-mono tabular-nums ${anomaly ? "text-amber-600" : "text-slate-900 dark:text-white"}`}>
+                {temperature === null ? "—" : `${temperature.toFixed(1)}°C`}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{freezer.location_name}</p>
+              <div className="mt-3 pt-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
+                Ambang: {freezer.min_temp ?? -25}°C s.d. {freezer.max_temp ?? -18}°C
+              </div>
+            </div>
+          );
+        })}
       </div>
+      {errorMessage && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">
+          {errorMessage}
+        </div>
+      )}
 
       {/* Temperature Trend Chart */}
       <div className="bg-white dark:bg-slate-900 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -210,18 +223,12 @@ export default function ColdChainMonitoringPage() {
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs font-medium">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-cyan-500" />
-              <span className="text-slate-600 dark:text-slate-400">Freezer A</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-blue-500" />
-              <span className="text-slate-600 dark:text-slate-400">Freezer B</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-emerald-500" />
-              <span className="text-slate-600 dark:text-slate-400">Freezer C</span>
-            </div>
+            {freezers.map((freezer, index) => (
+              <div key={freezer.id} className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded-full" style={{ backgroundColor: ["#06b6d4", "#3b82f6", "#10b981", "#f59e0b"][index % 4] }} />
+                <span className="text-slate-600 dark:text-slate-400">{freezer.location_code}</span>
+              </div>
+            ))}
             <div className="flex items-center gap-1.5">
               <span className="w-3 h-0.5 bg-rose-500" />
               <span className="text-rose-500 font-semibold">Ambang -18&deg;C</span>
@@ -231,7 +238,7 @@ export default function ColdChainMonitoringPage() {
 
         <div className="h-72 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={TELEMETRY_DATA}>
+            <LineChart data={chartData}>
               <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.2} />
               <XAxis dataKey="time" stroke="#94a3b8" fontSize={11} />
               <YAxis domain={[-26, -14]} stroke="#94a3b8" fontSize={11} unit="°C" />
@@ -249,33 +256,23 @@ export default function ColdChainMonitoringPage() {
                 strokeDasharray="4 4"
                 label={{ value: "Batas Kritis (-18°C)", fill: "#f43f5e", fontSize: 11 }}
               />
-              <Line
-                type="monotone"
-                dataKey="frzA"
-                stroke="#06b6d4"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                name="Freezer A"
-              />
-              <Line
-                type="monotone"
-                dataKey="frzB"
-                stroke="#3b82f6"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                name="Freezer B"
-              />
-              <Line
-                type="monotone"
-                dataKey="frzC"
-                stroke="#10b981"
-                strokeWidth={2}
-                dot={{ r: 3 }}
-                name="Freezer C"
-              />
+              {freezers.map((freezer, index) => (
+                <Line
+                  key={freezer.id}
+                  type="monotone"
+                  dataKey={`freezer-${freezer.id}`}
+                  stroke={["#06b6d4", "#3b82f6", "#10b981", "#f59e0b"][index % 4]}
+                  strokeWidth={2}
+                  dot={{ r: 3 }}
+                  name={freezer.location_code}
+                />
+              ))}
             </LineChart>
           </ResponsiveContainer>
         </div>
+        {!loading && logs.length === 0 && (
+          <p className="text-center text-sm text-slate-500">Belum ada catatan suhu pada database.</p>
+        )}
       </div>
 
       {/* Recent Temperature Excursions & Log Table */}
@@ -309,36 +306,29 @@ export default function ColdChainMonitoringPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {RECENT_ALERTS.map((alertItem) => (
+              {loading ? (
+                <tr><td colSpan={6} className="px-5 py-8 text-center text-slate-500">Memuat riwayat catatan suhu...</td></tr>
+              ) : recentAlerts.length === 0 ? (
+                <tr><td colSpan={6} className="px-5 py-8 text-center text-slate-500">Belum ada log suhu anomali.</td></tr>
+              ) : recentAlerts.map((alertItem) => (
                 <tr key={alertItem.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/30">
                   <td className="px-5 py-4 font-mono text-xs text-slate-500">
-                    {alertItem.timestamp}
+                    {new Date(alertItem.recordedAt).toLocaleString("id-ID")}
                   </td>
                   <td className="px-5 py-4 font-medium text-slate-900 dark:text-slate-100">
-                    {alertItem.freezer}
+                    {alertItem.freezerLocation?.location_code} - {alertItem.freezerLocation?.location_name}
                   </td>
                   <td className="px-5 py-4 font-mono text-rose-500 font-bold">
-                    {alertItem.recordedTemp}&deg;C
+                    {Number(alertItem.temperatureCelsius).toFixed(1)}&deg;C
                   </td>
                   <td className="px-5 py-4 text-xs font-mono text-slate-600 dark:text-slate-400">
-                    {alertItem.durationMinutes} Menit
+                    -
                   </td>
                   <td className="px-5 py-4">
-                    {alertItem.status === "TERSELESAIKAN" ? (
-                      <span className="inline-flex px-2 py-0.5 rounded text-xs font-medium bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                        Teratasi
-                      </span>
-                    ) : (
-                      <span className="inline-flex px-2 py-0.5 rounded text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                        Dalam Investigasi
-                      </span>
-                    )}
+                    <span className="inline-flex px-2 py-0.5 rounded text-xs font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400">Anomali</span>
                   </td>
                   <td className="px-5 py-4 text-xs">
-                    <p className="text-slate-700 dark:text-slate-300">{alertItem.notes}</p>
-                    <span className="text-slate-400 text-[11px] block mt-0.5">
-                      Oleh: {alertItem.actionBy}
-                    </span>
+                    <p className="text-slate-700 dark:text-slate-300">{alertItem.notes || "-"}</p>
                   </td>
                 </tr>
               ))}
@@ -372,18 +362,21 @@ export default function ColdChainMonitoringPage() {
                   Pilih Cold Storage / Freezer
                 </label>
                 <select
-                  value={logForm.freezerCode}
-                  onChange={(e) => setLogForm({ ...logForm, freezerCode: e.target.value })}
+                  value={logForm.freezerLocationId}
+                  required
+                  onChange={(e) => setLogForm({ ...logForm, freezerLocationId: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm text-slate-900 dark:text-white"
                 >
-                  <option value="FRZ-A">FRZ-A (Cold Storage Utama)</option>
-                  <option value="FRZ-B">FRZ-B (Fast-Moving SKU)</option>
-                  <option value="FRZ-C">FRZ-C (Buffer Stock Bulk)</option>
-                  <option value="KAR-01">KAR-01 (Karantina Cold Chain)</option>
+                  <option value="">Pilih freezer</option>
+                  {freezers.map((freezer) => (
+                    <option key={freezer.id} value={freezer.id}>
+                      {freezer.location_code} - {freezer.location_name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     Suhu Termometer (&deg;C)
@@ -394,18 +387,6 @@ export default function ColdChainMonitoringPage() {
                     required
                     value={logForm.temperature}
                     onChange={(e) => setLogForm({ ...logForm, temperature: Number(e.target.value) })}
-                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-mono text-slate-900 dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Kelembaban (%)
-                  </label>
-                  <input
-                    type="number"
-                    value={logForm.humidity}
-                    onChange={(e) => setLogForm({ ...logForm, humidity: Number(e.target.value) })}
                     className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-xl text-sm font-mono text-slate-900 dark:text-white"
                   />
                 </div>
@@ -434,9 +415,10 @@ export default function ColdChainMonitoringPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium shadow-sm"
+                  disabled={submitting || !logForm.freezerLocationId}
+                  className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-sm font-medium shadow-sm disabled:opacity-50"
                 >
-                  Simpan Catatan
+                  {submitting ? "Menyimpan..." : "Simpan Catatan"}
                 </button>
               </div>
             </form>

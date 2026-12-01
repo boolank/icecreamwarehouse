@@ -1,7 +1,8 @@
 "use client";
 import { showAlert as alert } from "@/lib/dialogs";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "@/lib/api";
 import {
   BookOpen,
   ChevronRight,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 
 interface CoaAccount {
+  dbId?: number;
   accountNumber: string;
   accountName: string;
   accountType: "HEADER" | "DETAIL";
@@ -132,11 +134,13 @@ const INITIAL_AUDIT_LOGS: CoaAuditLog[] = [
 ];
 
 export default function ChartOfAccountsPage() {
-  const [accounts, setAccounts] = useState<CoaAccount[]>(INITIAL_COA_DATA);
-  const [auditLogs, setAuditLogs] = useState<CoaAuditLog[]>(INITIAL_AUDIT_LOGS);
+  const [accounts, setAccounts] = useState<CoaAccount[]>([]);
+  const [auditLogs, setAuditLogs] = useState<CoaAuditLog[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Modals
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -172,6 +176,48 @@ export default function ChartOfAccountsPage() {
     setTimeout(() => setToastMsg(null), 3000);
   };
 
+  const mapAccount = (account: any): CoaAccount => {
+    const categoryByType: Record<string, CoaAccount["category"]> = {
+      ASSET: "ASET",
+      LIABILITY: "KEWAJIBAN",
+      EQUITY: "EKUITAS",
+      REVENUE: "PENDAPATAN",
+      COGS: "HPP",
+      EXPENSE: "BEBAN",
+    };
+    const code = String(account.account_code || "");
+    return {
+      dbId: Number(account.id),
+      accountNumber: code,
+      accountName: account.account_name || "",
+      accountType: account.is_header ? "HEADER" : "DETAIL",
+      category: categoryByType[account.account_type] || "LAIN_LAIN",
+      normalBalance: account.normal_balance === "CREDIT" ? "KREDIT" : "DEBIT",
+      level: Number(account.level || 1),
+      isActive: Boolean(account.is_active),
+      isSystemLocked: ["1130", "1135", "2101", "2102", "3000", "3301", "5000", "5101", "5201", "5202"].includes(code),
+    };
+  };
+
+  const loadAccounts = async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    try {
+      const rows = await api.accounting.getCoaOrThrow("flat");
+      setAccounts(rows.map(mapAccount));
+    } catch (error) {
+      console.error("Gagal memuat COA:", error);
+      setErrorMessage("Gagal memuat bagan akun dari database.");
+      setAccounts([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadAccounts();
+  }, []);
+
   const categoryFilters = [
     "Semua",
     "ASET",
@@ -206,7 +252,7 @@ export default function ChartOfAccountsPage() {
   };
 
   // Save New Account
-  const handleSaveNewAccount = (e: React.FormEvent) => {
+  const handleSaveNewAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanNum = newAccount.accountNumber.trim();
 
@@ -220,37 +266,32 @@ export default function ChartOfAccountsPage() {
       return;
     }
 
-    const createdAccount: CoaAccount = {
-      accountNumber: cleanNum,
-      accountName: newAccount.accountName.trim(),
-      accountType: newAccount.accountType,
-      category: newAccount.category,
-      normalBalance: newAccount.normalBalance,
-      level: Number(newAccount.level),
-      isActive: newAccount.isActive,
-      isSystemLocked: false,
+    const accountTypeByCategory: Record<CoaAccount["category"], string> = {
+      ASET: "ASSET",
+      KEWAJIBAN: "LIABILITY",
+      EKUITAS: "EQUITY",
+      PENDAPATAN: "REVENUE",
+      HPP: "COGS",
+      BEBAN: "EXPENSE",
+      LAIN_LAIN: "EXPENSE",
     };
-
-    const newLog: CoaAuditLog = {
-      id: `aud-${Date.now()}`,
-      accountNumber: createdAccount.accountNumber,
-      accountName: createdAccount.accountName,
-      action: "TAMBAH_AKUN",
-      changedBy: "Staf Accounting Gudang",
-      changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-      notes: `Penambahan akun baru ${createdAccount.accountNumber} - ${createdAccount.accountName}`,
-      changes: [
-        { field: "accountNumber", oldValue: "-", newValue: createdAccount.accountNumber },
-        { field: "accountName", oldValue: "-", newValue: createdAccount.accountName },
-        { field: "category", oldValue: "-", newValue: createdAccount.category },
-        { field: "normalBalance", oldValue: "-", newValue: createdAccount.normalBalance },
-      ],
-    };
-
-    setAccounts([...accounts, createdAccount].sort((a, b) => a.accountNumber.localeCompare(b.accountNumber)));
-    setAuditLogs([newLog, ...auditLogs]);
-    setIsAddModalOpen(false);
-    showToast(`Akun ${createdAccount.accountNumber} berhasil ditambahkan!`);
+    try {
+      await api.accounting.createCoa({
+        account_code: cleanNum,
+        account_name: newAccount.accountName.trim(),
+        account_type: accountTypeByCategory[newAccount.category],
+        normal_balance: newAccount.normalBalance === "KREDIT" ? "CREDIT" : "DEBIT",
+        level: Number(newAccount.level),
+        is_header: newAccount.accountType === "HEADER",
+        is_active: newAccount.isActive,
+      });
+      setIsAddModalOpen(false);
+      showToast(`Akun ${cleanNum} berhasil ditambahkan!`);
+      await loadAccounts();
+    } catch (error) {
+      console.error("Gagal menambahkan akun COA:", error);
+      setErrorMessage("Gagal menambahkan akun ke database.");
+    }
   };
 
   // Open Edit Modal
@@ -272,91 +313,87 @@ export default function ChartOfAccountsPage() {
   };
 
   // Save Edit Modal
-  const handleUpdateAccount = (e: React.FormEvent) => {
+  const handleUpdateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeAccount) return;
 
-    const diffs: { field: string; oldValue: string; newValue: string }[] = [];
-    if (activeAccount.accountName !== editAccount.accountName) {
-      diffs.push({ field: "accountName", oldValue: activeAccount.accountName, newValue: editAccount.accountName });
+    const accountTypeByCategory: Record<CoaAccount["category"], string> = {
+      ASET: "ASSET",
+      KEWAJIBAN: "LIABILITY",
+      EKUITAS: "EQUITY",
+      PENDAPATAN: "REVENUE",
+      HPP: "COGS",
+      BEBAN: "EXPENSE",
+      LAIN_LAIN: "EXPENSE",
+    };
+    if (!activeAccount.dbId) {
+      setErrorMessage("ID akun tidak ditemukan; muat ulang COA sebelum mengubah.");
+      return;
     }
-    if (activeAccount.category !== editAccount.category) {
-      diffs.push({ field: "category", oldValue: activeAccount.category, newValue: editAccount.category });
+    try {
+      await api.accounting.updateCoa(activeAccount.dbId, {
+        account_name: editAccount.accountName.trim(),
+        account_type: accountTypeByCategory[editAccount.category],
+        normal_balance: editAccount.normalBalance === "KREDIT" ? "CREDIT" : "DEBIT",
+        level: Number(editAccount.level),
+        is_header: editAccount.accountType === "HEADER",
+        is_active: editAccount.isActive,
+      });
+      setIsEditModalOpen(false);
+      showToast(`Akun ${activeAccount.accountNumber} berhasil diperbarui!`);
+      await loadAccounts();
+    } catch (error) {
+      console.error("Gagal memperbarui akun COA:", error);
+      setErrorMessage("Gagal memperbarui akun di database.");
     }
-    if (activeAccount.normalBalance !== editAccount.normalBalance) {
-      diffs.push({ field: "normalBalance", oldValue: activeAccount.normalBalance, newValue: editAccount.normalBalance });
-    }
-    if (activeAccount.isActive !== editAccount.isActive) {
-      diffs.push({ field: "isActive", oldValue: activeAccount.isActive ? "Aktif" : "Non-Aktif", newValue: editAccount.isActive ? "Aktif" : "Non-Aktif" });
-    }
-
-    const updated = accounts.map((acc) => {
-      if (acc.accountNumber === activeAccount.accountNumber) {
-        return {
-          ...acc,
-          accountName: editAccount.accountName.trim(),
-          category: editAccount.category,
-          normalBalance: editAccount.normalBalance,
-          level: Number(editAccount.level),
-          isActive: editAccount.isActive,
-        };
-      }
-      return acc;
-    });
-
-    if (diffs.length > 0) {
-      const newLog: CoaAuditLog = {
-        id: `aud-${Date.now()}`,
-        accountNumber: activeAccount.accountNumber,
-        accountName: editAccount.accountName,
-        action: "UPDATE_AKUN",
-        changedBy: "Staf Accounting Gudang",
-        changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-        notes: `Pembaruan akun ${activeAccount.accountNumber}`,
-        changes: diffs,
-      };
-      setAuditLogs([newLog, ...auditLogs]);
-    }
-
-    setAccounts(updated);
-    setIsEditModalOpen(false);
-    showToast(`Akun ${activeAccount.accountNumber} berhasil diperbarui!`);
   };
 
   // Toggle Active Status
-  const handleToggleStatus = (account: CoaAccount) => {
+  const handleToggleStatus = async (account: CoaAccount) => {
     if (account.isSystemLocked) {
       alert(`Akun sistem ${account.accountNumber} tidak boleh dinonaktifkan demi integritas pembukuan ganda!`);
       return;
     }
 
-    const nextStatus = !account.isActive;
-    const updated = accounts.map((acc) =>
-      acc.accountNumber === account.accountNumber ? { ...acc, isActive: nextStatus } : acc
-    );
-
-    const newLog: CoaAuditLog = {
-      id: `aud-${Date.now()}`,
-      accountNumber: account.accountNumber,
-      accountName: account.accountName,
-      action: "UBAH_STATUS",
-      changedBy: "Staf Accounting Gudang",
-      changedAt: new Date().toISOString().replace("T", " ").substring(0, 19),
-      notes: `Perubahan status akun ${account.accountNumber} menjadi ${nextStatus ? "AKTIF" : "NON-AKTIF"}`,
-      changes: [
-        { field: "isActive", oldValue: account.isActive ? "Aktif" : "Non-Aktif", newValue: nextStatus ? "Aktif" : "Non-Aktif" },
-      ],
-    };
-
-    setAccounts(updated);
-    setAuditLogs([newLog, ...auditLogs]);
-    showToast(`Status akun ${account.accountNumber} diubah menjadi ${nextStatus ? "AKTIF" : "NON-AKTIF"}`);
+    if (!account.dbId) {
+      setErrorMessage("ID akun tidak ditemukan; muat ulang COA sebelum mengubah status.");
+      return;
+    }
+    try {
+      await api.accounting.toggleCoaStatus(account.dbId);
+      showToast(`Status akun ${account.accountNumber} berhasil diperbarui.`);
+      await loadAccounts();
+    } catch (error) {
+      console.error("Gagal mengubah status akun COA:", error);
+      setErrorMessage("Gagal mengubah status akun di database.");
+    }
   };
 
   // Open Audit Log Modal
-  const openAuditModal = (account: CoaAccount) => {
+  const openAuditModal = async (account: CoaAccount) => {
     setActiveAccount(account);
     setIsAuditModalOpen(true);
+    if (!account.dbId) return;
+    try {
+      const records = await api.accounting.getCoaAuditLogs(account.dbId);
+      setAuditLogs((Array.isArray(records) ? records : []).map((record: any) => ({
+        id: String(record.id),
+        accountNumber: account.accountNumber,
+        accountName: account.accountName,
+        action: record.operation === "INSERT" ? "TAMBAH_AKUN" : "UPDATE_AKUN",
+        changedBy: record.user?.full_name || record.user?.fullName || "-",
+        changedAt: new Date(record.created_at || record.createdAt).toLocaleString("id-ID"),
+        notes: record.changed_columns?.join(", ") || "Perubahan akun",
+        changes: (record.changed_columns || []).map((field: string) => ({
+          field,
+          oldValue: String(record.old_data?.[field] ?? "-"),
+          newValue: String(record.new_data?.[field] ?? "-"),
+        })),
+      })));
+    } catch (error) {
+      console.error("Gagal memuat audit log COA:", error);
+      setErrorMessage("Gagal memuat riwayat perubahan akun.");
+    }
   };
 
   const getActionBadgeClass = (action: CoaAuditLog["action"]) => {
@@ -403,6 +440,11 @@ export default function ChartOfAccountsPage() {
             Daftar kode akun akuntansi terstruktur untuk penjurnalan otomatis transaksi gudang, persediaan, dan laporan keuangan.
           </p>
         </div>
+        {errorMessage && (
+          <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">
+            {errorMessage}
+          </div>
+        )}
 
         <button
           onClick={openAddModal}
@@ -460,7 +502,11 @@ export default function ChartOfAccountsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono">
-              {filteredAccounts.map((account) => {
+              {loading ? (
+                <tr><td colSpan={7} className="px-5 py-10 text-center text-slate-500">Memuat daftar COA...</td></tr>
+              ) : filteredAccounts.length === 0 ? (
+                <tr><td colSpan={7} className="px-5 py-10 text-center text-slate-500">Tidak ada akun yang ditemukan.</td></tr>
+              ) : filteredAccounts.map((account) => {
                 const isHeader = account.accountType === "HEADER";
                 const indentClass =
                   account.level === 1

@@ -64,6 +64,8 @@ export interface ListQuery {
   startDate?: string;
   endDate?: string;
   status?: string;
+  categoryName?: string;
+  group?: string;
   freezerId?: number;
   zone?: string;
   referenceType?: string;
@@ -110,17 +112,26 @@ const AUTH_SOURCE_KEY = "icecream_auth_source";
 
 export function clearAuthSession() {
   if (typeof window === "undefined") return;
-  localStorage.removeItem("token");
-  localStorage.removeItem("access_token");
-  localStorage.removeItem("user");
-  localStorage.removeItem("icecream_user_session");
-  localStorage.removeItem(AUTH_SOURCE_KEY);
+  try {
+    localStorage.removeItem("token");
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("user");
+    localStorage.removeItem("icecream_user_session");
+    localStorage.removeItem(AUTH_SOURCE_KEY);
+  } catch (error) {
+    console.error("Unable to clear the authentication session:", error);
+  }
 }
 
 export async function getAuthToken(): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  if (localStorage.getItem(AUTH_SOURCE_KEY) !== "real") return null;
-  return localStorage.getItem("token") || localStorage.getItem("access_token");
+  try {
+    if (localStorage.getItem(AUTH_SOURCE_KEY) !== "real") return null;
+    return localStorage.getItem("token") || localStorage.getItem("access_token");
+  } catch (error) {
+    console.error("Unable to read the authentication session:", error);
+    return null;
+  }
 }
 
 // Request interceptor to inject Authorization header
@@ -232,6 +243,16 @@ export const api = {
 
   // 2. MASTER PRODUCTS
   products: {
+    getPage: (params: ListQuery) =>
+      getPaginated<any>("/products", params),
+    getAllOrThrow: async () => {
+      const res = await apiClient.get("/products");
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar produk tidak valid.");
+      }
+      return data;
+    },
     getAll: async (search?: string, categoryId?: number) => {
       try {
         const params: any = {};
@@ -267,6 +288,14 @@ export const api = {
 
   // 3. MASTER FREEZERS / RAK GUDANG
   freezers: {
+    getAllOrThrow: async () => {
+      const res = await apiClient.get("/freezer-locations");
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar freezer tidak valid.");
+      }
+      return data;
+    },
     getAll: async () => {
       try {
         const res = await apiClient.get("/freezer-locations");
@@ -335,6 +364,8 @@ export const api = {
     },
   },
   customers: {
+    getPage: (params: ListQuery) =>
+      getPaginated<any>("/customers", params),
     getAll: async (search?: string, categoryId?: number) => {
       try {
         const res = await apiClient.get("/customers", {
@@ -435,6 +466,14 @@ export const api = {
     },
     getTemperatureLogsPage: (params: ListQuery) =>
       getPaginated<any>("/inbound/temperature-logs", params),
+    createTemperatureLog: async (data: {
+      freezerLocationId: number;
+      temperatureCelsius: number;
+      notes?: string;
+    }) => {
+      const res = await apiClient.post("/inbound/temperature-logs", data);
+      return res.data?.data || res.data;
+    },
     getStocks: async () => {
       try {
         const res = await apiClient.get("/inbound/stocks");
@@ -451,6 +490,14 @@ export const api = {
 
   // 6. INVENTORY
   inventory: {
+    getStocksOrThrow: async () => {
+      const res = await apiClient.get("/inbound/stocks");
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar stok tidak valid.");
+      }
+      return data;
+    },
     getStocks: async () => {
       try {
         const res = await apiClient.get("/inbound/stocks");
@@ -500,6 +547,14 @@ export const api = {
   outbound: {
     getSalesOrdersPage: (params: ListQuery) =>
       getPaginated<any>("/outbound/so", params),
+    getSalesOrdersByStatusOrThrow: async (status: string) => {
+      const res = await apiClient.get("/outbound/so", { params: { status } });
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar sales order tidak valid.");
+      }
+      return data;
+    },
     getSalesOrders: async () => {
       try {
         const res = await apiClient.get("/outbound/so");
@@ -603,6 +658,32 @@ export const api = {
 
   // 7. ACCOUNTING & FINANCIAL REPORTS
   accounting: {
+    getExpenseCategoriesOrThrow: async () => {
+      const res = await apiClient.get("/accounting/expense-categories");
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar kategori pengeluaran tidak valid.");
+      }
+      return data;
+    },
+    getGeneralLedgerOrThrow: async (accountCode?: string) => {
+      const res = await apiClient.get("/accounting/reports/general-ledger", {
+        params: { accountCode: accountCode || "1-10100" },
+      });
+      return res.data?.data || res.data;
+    },
+    getTrialBalanceOrThrow: async () => {
+      const res = await apiClient.get("/accounting/reports/trial-balance");
+      return res.data?.data || res.data;
+    },
+    getBalanceSheetOrThrow: async () => {
+      const res = await apiClient.get("/accounting/reports/balance-sheet");
+      return res.data?.data || res.data;
+    },
+    getIncomeStatementOrThrow: async () => {
+      const res = await apiClient.get("/accounting/reports/income-statement");
+      return res.data?.data || res.data;
+    },
     getGeneralJournalPage: (params: ListQuery) =>
       getPaginated<any>("/accounting/reports/general-journal", params),
     getCoa: async (view?: string) => {
@@ -614,6 +695,32 @@ export const api = {
       } catch (e) {
         return [];
       }
+    },
+    getCoaOrThrow: async (view?: string) => {
+      const res = await apiClient.get("/accounts", {
+        params: view ? { view } : {},
+      });
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar akun COA tidak valid.");
+      }
+      return data;
+    },
+    createCoa: async (data: Record<string, unknown>) => {
+      const res = await apiClient.post("/accounts", data);
+      return res.data?.data || res.data;
+    },
+    updateCoa: async (id: number, data: Record<string, unknown>) => {
+      const res = await apiClient.put(`/accounts/${id}`, data);
+      return res.data?.data || res.data;
+    },
+    toggleCoaStatus: async (id: number) => {
+      const res = await apiClient.patch(`/accounts/${id}/toggle-status`);
+      return res.data?.data || res.data;
+    },
+    getCoaAuditLogs: async (id: number) => {
+      const res = await apiClient.get(`/accounts/${id}/audit-logs`);
+      return res.data?.data || res.data;
     },
     getGeneralJournal: async (params?: {
       startDate?: string;
@@ -673,6 +780,10 @@ export const api = {
         return null;
       }
     },
+    getStockMovementOrThrow: async () => {
+      const res = await apiClient.get("/accounting/reports/stock-movement");
+      return res.data?.data || res.data;
+    },
     getStockMovementPage: (params: ListQuery) =>
       getPaginated<any>("/accounting/reports/stock-movement", params),
     getSalesReport: async (params?: {
@@ -707,6 +818,8 @@ export const api = {
         return [];
       }
     },
+    getExpenseCategoriesPage: (params: ListQuery) =>
+      getPaginated<any>("/accounting/expense-categories", params),
     createExpenseCategory: async (data: any) => {
       const res = await apiClient.post("/accounting/expense-categories", data);
       return res.data?.data || res.data;
@@ -787,6 +900,14 @@ export const api = {
 
   // 8. PRICING MATRIX
   prices: {
+    getAllOrThrow: async (params?: { product_id?: number; category_id?: number }) => {
+      const res = await apiClient.get("/prices", { params });
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar harga tidak valid.");
+      }
+      return data;
+    },
     getAll: async (params?: { product_id?: number; category_id?: number }) => {
       try {
         const res = await apiClient.get("/prices", { params });

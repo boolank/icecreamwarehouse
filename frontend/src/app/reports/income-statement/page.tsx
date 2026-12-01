@@ -22,6 +22,7 @@ import { generateIncomeStatementPdf } from "@/lib/pdf-generator";
 export default function IncomeStatementPage() {
   const [period, setPeriod] = useState("Tahun Berjalan 2026");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Live Data State
   const [revenueData, setRevenueData] = useState<{ items: any[]; total: number }>({ items: [], total: 0 });
@@ -34,8 +35,9 @@ export default function IncomeStatementPage() {
 
   const fetchIncomeStatement = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.accounting.getIncomeStatement();
+      const res = await api.accounting.getIncomeStatementOrThrow();
       const data = res?.data || res;
       if (data) {
         setRevenueData(data.revenue || { items: [], total: 0 });
@@ -48,14 +50,15 @@ export default function IncomeStatementPage() {
         if (data.period) setPeriod(data.period);
       }
     } catch (e) {
-      console.warn("Failed fetching income statement:", e);
+      console.error("Failed fetching income statement:", e);
+      setLoadError("Gagal memuat laporan laba rugi dari database.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchIncomeStatement();
+    void fetchIncomeStatement();
   }, []);
 
   // Filter Beban Rantai Dingin vs Beban Operasional Umum
@@ -68,6 +71,7 @@ export default function IncomeStatementPage() {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {loadError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">{loadError}</div>}
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
         <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>

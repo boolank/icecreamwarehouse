@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { generateGeneralJournalPdf } from "@/lib/pdf-generator";
+import Pagination from "@/components/ui/pagination";
 
 interface JournalLineItem {
   id: number;
@@ -34,134 +35,78 @@ interface JournalEntryRecord {
   lines: JournalLineItem[];
 }
 
-const DEMO_JOURNAL_ENTRIES: JournalEntryRecord[] = [
-  {
-    id: 1,
-    entryNumber: "JV-202610-0001",
-    entryDate: "2026-10-29",
-    referenceType: "INBOUND",
-    referenceCode: "PO-DIS10114",
-    description: "Penerimaan Pasokan 560 Dus Es Krim Miami (PT Indo Van Houten)",
-    lines: [
-      {
-        id: 1,
-        accountCode: "1130",
-        accountName: "Persediaan Barang Dagang Es Krim",
-        description: "Penambahan Persediaan Masuk PO-DIS10114",
-        debit: 40790214,
-        credit: 0,
-      },
-      {
-        id: 2,
-        accountCode: "2101",
-        accountName: "Utang Usaha",
-        description: "Kewajiban Supplier PT Indo Van Houten (COD 0 Hari)",
-        debit: 0,
-        credit: 40790214,
-      },
-    ],
-  },
-  {
-    id: 2,
-    entryNumber: "JV-202610-0002",
-    entryDate: "2026-10-29",
-    referenceType: "PAYMENT_AP",
-    referenceCode: "BKK-202610-001",
-    description: "Pelunasan Hutang Pembelian PO-DIS10114 via Rekening BCA",
-    lines: [
-      {
-        id: 3,
-        accountCode: "2101",
-        accountName: "Utang Usaha",
-        description: "Pelunasan Tagihan PT Indo Van Houten",
-        debit: 40790214,
-        credit: 0,
-      },
-      {
-        id: 4,
-        accountCode: "1103",
-        accountName: "Bank BCA — Rekening Operasional",
-        description: "Pengeluaran Kas Transfer Pelunasan",
-        debit: 0,
-        credit: 40790214,
-      },
-    ],
-  },
-];
-
 export default function GeneralJournalPage() {
   const [entries, setEntries] = useState<JournalEntryRecord[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [refFilter, setRefFilter] = useState("ALL");
-  const [startDate, setStartDate] = useState("2026-10-01");
-  const [endDate, setEndDate] = useState("2026-10-31");
+  const startDate = "";
+  const endDate = "";
   const [loading, setLoading] = useState(true);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalEntries, setTotalEntries] = useState(0);
+  const [summary, setSummary] = useState({ totalDebit: 0, totalCredit: 0 });
 
   useEffect(() => {
     let active = true;
-    api.accounting
-      .getGeneralJournal()
-      .then((res) => {
-        if (active && res && res.entries) {
-          const mapped: JournalEntryRecord[] = res.entries.map((e: any) => {
-            const rawDate =
-              e.transactionDate ||
-              e.transaction_date ||
-              e.entryDate ||
-              e.entry_date ||
-              e.created_at ||
-              e.createdAt;
-            const validDate =
-              rawDate && rawDate !== "undefined"
-                ? String(rawDate).substring(0, 10)
-                : new Date().toISOString().substring(0, 10);
-
-            return {
-              id: e.id,
-              entryNumber: e.entry_number || e.entryNumber || `JV-${e.id}`,
-              entryDate: validDate,
-              referenceType: e.reference_type || e.referenceType || "MANUAL",
-              referenceCode: e.reference_code || e.referenceCode || "-",
-              description: e.description,
-              lines: (e.lines || []).map((l: any, idx: number) => ({
-                id: Number(l.id || idx + 1),
-                accountCode: l.account?.account_code || l.accountCode || "",
-                accountName: l.account?.account_name || l.accountName || "",
-                description: l.description || "",
-                debit: Number(l.debitAmount ?? l.debit ?? 0),
-                credit: Number(l.creditAmount ?? l.credit ?? 0),
-              })),
-            };
-          });
-          setEntries(mapped);
-        }
-      })
-      .catch(console.warn)
-      .finally(() => {
+    const timer = window.setTimeout(async () => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        const result = await api.accounting.getGeneralJournalPage({
+          page: currentPage,
+          limit: pageSize,
+          search: searchTerm.trim() || undefined,
+          referenceType: refFilter === "ALL" ? undefined : refFilter,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+        });
+        if (!active) return;
+        const mapped: JournalEntryRecord[] = result.items.map((e: any) => ({
+          id: e.id,
+          entryNumber: e.entry_number || e.entryNumber || `JV-${e.id}`,
+          entryDate: String(e.transaction_date || e.transactionDate || e.entry_date || e.entryDate || "").substring(0, 10),
+          referenceType: e.reference_type || e.referenceType || "MANUAL",
+          referenceCode: e.reference_code || e.referenceCode || "-",
+          description: e.description || "",
+          lines: (e.lines || []).map((l: any, idx: number) => ({
+            id: Number(l.id || idx + 1),
+            accountCode: l.account?.account_code || l.accountCode || "",
+            accountName: l.account?.account_name || l.accountName || "",
+            description: l.description || "",
+            debit: Number(l.debitAmount ?? l.debit ?? 0),
+            credit: Number(l.creditAmount ?? l.credit ?? 0),
+          })),
+        }));
+        setEntries(mapped);
+        setTotalEntries(result.meta.total);
+        const totals = result.summary as { totalDebit?: number; totalCredit?: number } | undefined;
+        setSummary({
+          totalDebit: Number(totals?.totalDebit || 0),
+          totalCredit: Number(totals?.totalCredit || 0),
+        });
+      } catch (error) {
+        if (!active) return;
+        console.error("Gagal memuat jurnal umum:", error);
+        setEntries([]);
+        setTotalEntries(0);
+        setSummary({ totalDebit: 0, totalCredit: 0 });
+        setLoadError("Gagal memuat jurnal umum dari database.");
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    }, 250);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [currentPage, pageSize, searchTerm, refFilter, startDate, endDate, refreshKey]);
 
-  const filtered = entries.filter((e) => {
-    const matchesSearch =
-      e.entryNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.referenceCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.description.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesRef = refFilter === "ALL" || e.referenceType === refFilter;
-    return matchesSearch && matchesRef;
-  });
-
-  const grandTotalDebit = filtered.reduce(
-    (sum, e) => sum + e.lines.reduce((s, l) => s + l.debit, 0),
-    0
-  );
-  const grandTotalCredit = filtered.reduce(
-    (sum, e) => sum + e.lines.reduce((s, l) => s + l.credit, 0),
-    0
-  );
+  const filtered = entries;
+  const grandTotalDebit = summary.totalDebit;
+  const grandTotalCredit = summary.totalCredit;
 
   return (
     <div className="space-y-6">
@@ -184,19 +129,12 @@ export default function GeneralJournalPage() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setEntries([])}
-            className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-gray-600 hover:text-rose-600 dark:text-gray-400 dark:hover:text-rose-400 font-medium text-xs transition cursor-pointer"
-            title="Kosongkan jurnal untuk simulasi awal"
+            onClick={() => setRefreshKey((key) => key + 1)}
+            disabled={loading}
+            className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-400 font-medium text-xs transition cursor-pointer disabled:opacity-50"
+            title="Muat ulang jurnal dari database"
           >
-            Kosongkan Jurnal
-          </button>
-          <button
-            type="button"
-            onClick={() => setEntries(DEMO_JOURNAL_ENTRIES)}
-            className="px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-300 font-medium text-xs transition cursor-pointer"
-            title="Muat contoh ayat jurnal penyeimbang (Inbound & Pembayaran PO-DIS10114)"
-          >
-            Muat Jurnal PO-DIS10114
+            {loading ? "Memuat..." : "Segarkan Jurnal"}
           </button>
           <button
             type="button"
@@ -236,7 +174,10 @@ export default function GeneralJournalPage() {
           <input
             type="text"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setCurrentPage(1);
+            }}
             placeholder="Cari No. Bukti, Ref, atau Keterangan..."
             className="w-full pl-9 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
           />
@@ -246,7 +187,10 @@ export default function GeneralJournalPage() {
           <span className="text-xs text-gray-500">Jenis Transaksi:</span>
           <select
             value={refFilter}
-            onChange={(e) => setRefFilter(e.target.value)}
+            onChange={(e) => {
+              setRefFilter(e.target.value);
+              setCurrentPage(1);
+            }}
             className="text-xs px-2.5 py-1.5 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white outline-none"
           >
             <option value="ALL">Semua Transaksi</option>
@@ -274,7 +218,11 @@ export default function GeneralJournalPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-              {filtered.length === 0 ? (
+              {loading ? (
+                <tr><td colSpan={6} className="py-12 text-center text-gray-500">Memuat jurnal dari database...</td></tr>
+              ) : loadError ? (
+                <tr><td colSpan={6} role="alert" className="py-12 text-center text-rose-500">{loadError}</td></tr>
+              ) : filtered.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 px-4 text-center">
                     <div className="flex flex-col items-center justify-center max-w-sm mx-auto text-gray-400">
@@ -285,13 +233,6 @@ export default function GeneralJournalPage() {
                       <p className="text-xs text-gray-400 mt-1 mb-4">
                         Buku jurnal bersih untuk memverifikasi otomatisasi pembukuan dari transaksi alur bisnis nyata.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => setEntries(DEMO_JOURNAL_ENTRIES)}
-                        className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium text-xs shadow-sm transition cursor-pointer"
-                      >
-                        Muat Contoh Jurnal Penyeimbang PO-DIS10114
-                      </button>
                     </div>
                   </td>
                 </tr>
@@ -368,6 +309,17 @@ export default function GeneralJournalPage() {
             </tfoot>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalEntries}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+          pageSizeOptions={[5, 10, 20, 50]}
+        />
       </div>
     </div>
   );

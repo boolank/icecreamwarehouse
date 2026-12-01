@@ -36,11 +36,13 @@ export default function TrialBalancePage() {
   const [grandDebit, setGrandDebit] = useState(0);
   const [grandCredit, setGrandCredit] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchTrialBalance = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.accounting.getTrialBalance();
+      const res = await api.accounting.getTrialBalanceOrThrow();
       const data = res?.data || res;
       if (data && Array.isArray(data.rows)) {
         setLiveRows(data.rows);
@@ -50,14 +52,15 @@ export default function TrialBalancePage() {
         if (data.asOfDate) setAsOfDate(data.asOfDate);
       }
     } catch (e) {
-      console.warn("Failed fetching trial balance:", e);
+      console.error("Failed fetching trial balance:", e);
+      setLoadError("Gagal memuat neraca saldo dari database.");
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchTrialBalance();
+    void fetchTrialBalance();
   }, []);
 
   const filteredRows = liveRows.filter((r) => {
@@ -89,6 +92,7 @@ export default function TrialBalancePage() {
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
+      {loadError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">{loadError}</div>}
       {/* Kop Cetak Formal */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
         <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>

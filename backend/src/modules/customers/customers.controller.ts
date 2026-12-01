@@ -15,6 +15,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller()
@@ -28,10 +29,10 @@ export class CustomersController {
 
   @Get('customers')
   async getCustomers(
-    @Query('search') search?: string,
+    @Query() query: PaginationQueryDto,
     @Query('category_id') categoryId?: number,
   ) {
-    return this.customersService.findAllCustomers(search, categoryId);
+    return this.customersService.findAllCustomers(query, categoryId);
   }
 
   @Get('customers/:id')

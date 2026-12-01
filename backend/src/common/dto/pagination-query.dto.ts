@@ -30,6 +30,11 @@ export class PaginationQueryDto {
   search?: string;
 
   @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  categoryName?: string;
+
+  @IsOptional()
   @IsDateString()
   startDate?: string;
 

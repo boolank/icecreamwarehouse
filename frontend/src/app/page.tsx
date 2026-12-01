@@ -27,9 +27,6 @@ import {
   XAxis,
   YAxis,
   Tooltip,
-  PieChart,
-  Pie,
-  Cell,
 } from "recharts";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
@@ -246,42 +243,23 @@ export default function DashboardPage() {
     return (sum / temperatureLogs.length).toFixed(1);
   }, [temperatureLogs]);
 
-  // Data distribusi penjualan per kanal dihitung dari data riil sales orders
-  const categorySalesData = useMemo(() => {
-    if (!salesOrders || salesOrders.length === 0) {
-      return [{ name: "Belum Ada Transaksi", value: 100, color: "#334155" }];
-    }
-    const catMap: Record<string, number> = {};
-    let total = 0;
+  const customerSalesData = useMemo(() => {
+    const customerTotals = new Map<string, number>();
     salesOrders.forEach((so) => {
-      const cat =
-        so.customer?.category?.name ||
-        so.customer?.category ||
-        "General Trade (GT)";
+      const customerName =
+        so.customer?.name || so.customerName || "Pelanggan Tidak Diketahui";
       const amount = Number(so.total_amount || so.totalAmount || 0);
-      catMap[cat] = (catMap[cat] || 0) + amount;
-      total += amount;
+      customerTotals.set(
+        customerName,
+        (customerTotals.get(customerName) || 0) + amount,
+      );
     });
 
-    if (total === 0) {
-      return [{ name: "Belum Ada Nilai", value: 100, color: "#334155" }];
-    }
-
-    const palette = [
-      "#06B6D4",
-      "#3B82F6",
-      "#10B981",
-      "#F59E0B",
-      "#EC4899",
-      "#8B5CF6",
-    ];
-    return Object.entries(catMap).map(([name, amount], idx) => ({
-      name,
-      value: Math.round((amount / total) * 100),
-      amount,
-      color: palette[idx % palette.length],
-    }));
+    return Array.from(customerTotals, ([name, amount]) => ({ name, amount }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
   }, [salesOrders]);
+  const highestCustomerSales = customerSalesData[0]?.amount || 0;
 
   return (
     <div className="space-y-6">
@@ -581,56 +559,64 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Kolom Kanan: Distribusi Target Kanal Penjualan (4 cols / ~33%) */}
+        {/* Kolom Kanan: Penjualan per Customer (4 cols / ~33%) */}
         <div className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-sm flex flex-col justify-between">
           <div>
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Distribusi Kanal Penjualan
+              Penjualan per Customer
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               {sectionLoading.salesOrders
                 ? "Memuat data pesanan..."
                 : sectionErrors.salesOrders
                   ? "Data pesanan tidak tersedia"
-                  : salesOrders.length > 0
-                    ? "Komposisi omzet dari pesanan SO database riil"
+                  : customerSalesData.length > 0
+                    ? "5 customer dengan nilai penjualan terbesar"
                     : "Menunggu transaksi Sales Order pertama"}
             </p>
           </div>
 
-          <div className="h-52 w-full my-auto flex items-center justify-center">
+          <div className="min-h-64 w-full py-4 flex flex-col justify-center">
             {sectionLoading.salesOrders ? (
               <DataLoading label="Memuat distribusi..." />
             ) : sectionErrors.salesOrders ? (
               <DataLoadError />
-            ) : salesOrders.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={categorySalesData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={50}
-                    outerRadius={75}
-                    paddingAngle={4}
-                    dataKey="value"
-                  >
-                    {categorySalesData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val: any) => [`${val}%`, "Porsi"]}
-                    contentStyle={{
-                      backgroundColor: "#0F172A",
-                      borderColor: "#334155",
-                      borderRadius: "0.5rem",
-                      color: "#F8FAFC",
-                      fontSize: "12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+            ) : customerSalesData.length > 0 ? (
+              <ol className="space-y-3">
+                {customerSalesData.map((customer, index) => {
+                  const barWidth =
+                    highestCustomerSales > 0
+                      ? Math.max((customer.amount / highestCustomerSales) * 100, 2)
+                      : 0;
+                  return (
+                    <li
+                      key={customer.name}
+                      className="space-y-1"
+                      title={`${customer.name}: ${formatRupiah(customer.amount)}`}
+                    >
+                      <div className="flex items-center justify-between gap-3 text-xs">
+                        <span className="min-w-0 truncate font-medium text-slate-700 dark:text-slate-200">
+                          <span className="mr-1.5 text-slate-400">{index + 1}.</span>
+                          {customer.name}
+                        </span>
+                        <span className="shrink-0 font-semibold text-slate-900 dark:text-white">
+                          {formatRupiah(customer.amount)}
+                        </span>
+                      </div>
+                      <div
+                        role="img"
+                        aria-label={`Penjualan ${customer.name}: ${formatRupiah(customer.amount)}`}
+                        className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"
+                      >
+                        <div
+                          className="h-full rounded-full bg-cyan-500"
+                          style={{ width: `${barWidth}%` }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
             ) : (
               <div className="text-center p-4 text-slate-400">
                 <TrendingUp className="w-8 h-8 mx-auto mb-2 text-slate-400 stroke-1" />
@@ -638,32 +624,11 @@ export default function DashboardPage() {
                   Belum Ada Penjualan (0 SO)
                 </p>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Grafik distribusi kanal akan terisi otomatis saat SO dibuat.
+                  Grafik penjualan per customer akan terisi otomatis saat SO dibuat.
                 </p>
               </div>
             )}
           </div>
-
-          {!sectionLoading.salesOrders &&
-            !sectionErrors.salesOrders &&
-            salesOrders.length > 0 && (
-            <div className="grid grid-cols-3 gap-2 text-center pt-3 border-t border-slate-100 dark:border-slate-800 text-[11px]">
-              {categorySalesData.map((item) => (
-                <div key={item.name}>
-                  <div className="flex items-center justify-center gap-1 text-slate-500 dark:text-slate-400">
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="truncate">{item.name.split(" ")[0]}</span>
-                  </div>
-                  <p className="font-bold text-slate-800 dark:text-white mt-0.5">
-                    {item.value}%
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       </div>
 

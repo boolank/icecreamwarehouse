@@ -262,7 +262,16 @@ export class OutboundService {
     if (query.endDate) {
       qb.andWhere("so.orderDate <= :endDate", { endDate: query.endDate });
     }
-    if (status) {
+    if (status === "LUNAS") {
+      qb.andWhere("so.status = :paidStatus", { paidStatus: "PAID" });
+    } else if (status === "BELUM_LUNAS") {
+      qb.andWhere("so.status != :paidStatus", { paidStatus: "PAID" });
+    } else if (status === "JATUH_TEMPO") {
+      qb.andWhere(
+        "so.status != :paidStatus AND COALESCE(so.dueDate, so.orderDate + INTERVAL '14 days') < CURRENT_DATE",
+        { paidStatus: "PAID" }
+      );
+    } else if (status) {
       qb.andWhere("so.status = :status", { status });
     }
 
@@ -273,7 +282,20 @@ export class OutboundService {
 
     const summary = await this.soRepo
       .createQueryBuilder("so")
-      .select("COALESCE(SUM(so.totalAmount), 0)", "totalAmount")
+      .select("COALESCE(SUM(so.totalAmount), 0)", "totalReceivables")
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN so.status != 'PAID' THEN so.totalAmount ELSE 0 END), 0)",
+        "totalOutstanding"
+      )
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN so.status = 'PAID' THEN so.totalAmount ELSE 0 END), 0)",
+        "totalPaid"
+      )
+      .addSelect(
+        "COALESCE(SUM(CASE WHEN so.status != 'PAID' AND COALESCE(so.dueDate, so.orderDate + INTERVAL '14 days') < CURRENT_DATE THEN so.totalAmount ELSE 0 END), 0)",
+        "totalOverdue"
+      )
+      .addSelect("COALESCE(SUM(so.totalAmount), 0)", "totalAmount")
       .addSelect("COALESCE(SUM(so.discountAmount), 0)", "totalDiscount")
       .addSelect(
         "COALESCE(SUM(CASE WHEN so.status = 'CONFIRMED' THEN 1 ELSE 0 END), 0)",
@@ -475,14 +497,9 @@ export class OutboundService {
    */
   async generateFefoPickingList(soId: number, userId?: number): Promise<PickingList> {
     const so = await this.findSalesOrderById(soId);
-    if (so.status === "DRAFT") {
-      so.status = "CONFIRMED";
-      so.approvedBy = userId;
-      so.approvedAt = new Date();
-      await this.soRepo.save(so);
-    } else if (so.status !== "CONFIRMED") {
+    if (so.status !== "CONFIRMED") {
       throw new BadRequestException(
-        `Picking list hanya dapat dibuat untuk SO yang berstatus DRAFT atau CONFIRMED (Status saat ini: ${so.status}).`
+        `Picking list hanya dapat dibuat untuk SO yang berstatus CONFIRMED (Status saat ini: ${so.status}).`
       );
     }
 

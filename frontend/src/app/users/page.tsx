@@ -173,8 +173,10 @@ export default function UserManagementPage() {
     setIsLoading(true);
     setRequestError(null);
     try {
-      const apiRoles = await api.users.getRoles();
-      const apiUsers = await api.users.getAll();
+      const [apiRoles, apiUsers] = await Promise.all([
+        api.users.getRoles(),
+        api.users.getAll(),
+      ]);
       setUsers(apiUsers.map(mapApiUser));
       setRoles(apiRoles);
     } catch (error) {

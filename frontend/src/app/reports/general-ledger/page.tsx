@@ -36,34 +36,21 @@ interface CoaOption {
   normal: string;
 }
 
-const DEFAULT_ACCOUNTS: CoaOption[] = [
-  { code: "1-10100", name: "Kas Operasional", type: "ASSET", normal: "DEBIT" },
-  { code: "1-10200", name: "Bank BCA", type: "ASSET", normal: "DEBIT" },
-  { code: "1-10300", name: "Piutang Usaha / Dagang", type: "ASSET", normal: "DEBIT" },
-  { code: "1-10400", name: "Persediaan Es Krim", type: "ASSET", normal: "DEBIT" },
-  { code: "2-10100", name: "Pinjaman Perorangan (Kas Awal)", type: "LIABILITY", normal: "CREDIT" },
-  { code: "2-10200", name: "Utang Usaha / Dagang", type: "LIABILITY", normal: "CREDIT" },
-  { code: "3-10100", name: "Modal Pemilik", type: "EQUITY", normal: "CREDIT" },
-  { code: "4-10100", name: "Pendapatan Penjualan Es Krim", type: "REVENUE", normal: "CREDIT" },
-  { code: "5-10100", name: "Beban Pokok Penjualan (HPP)", type: "COGS", normal: "DEBIT" },
-  { code: "6-10100", name: "Beban Listrik Cold Storage", type: "EXPENSE", normal: "DEBIT" },
-  { code: "6-10300", name: "Beban Transportasi & Bahan Bakar", type: "EXPENSE", normal: "DEBIT" },
-  { code: "6-10400", name: "Beban Pemeliharaan & Servis Freezer", type: "EXPENSE", normal: "DEBIT" },
-];
-
 export default function GeneralLedgerPage() {
-  const [accounts, setAccounts] = useState<CoaOption[]>(DEFAULT_ACCOUNTS);
-  const [selectedAccount, setSelectedAccount] = useState("1-10100");
+  const [accounts, setAccounts] = useState<CoaOption[]>([]);
+  const [selectedAccount, setSelectedAccount] = useState("");
   const [ledgerEntries, setLedgerEntries] = useState<LedgerRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [accountInfo, setAccountInfo] = useState<any>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadingAccounts, setLoadingAccounts] = useState(true);
 
   // 1. Fetch COA List
   useEffect(() => {
     const fetchCoa = async () => {
+      setLoadingAccounts(true);
       try {
-        const res = await api.accounting.getCoa("flat");
-        const list = Array.isArray(res) ? res : (res?.data || []);
+        const list = await api.accounting.getCoaOrThrow("flat");
         if (list.length > 0) {
           const mapped: CoaOption[] = list
             .filter((c: any) => !c.is_header)
@@ -74,22 +61,26 @@ export default function GeneralLedgerPage() {
               normal: c.normal_balance,
             }));
           setAccounts(mapped);
-          if (!mapped.some((a) => a.code === selectedAccount) && mapped[0]) {
-            setSelectedAccount(mapped[0].code);
-          }
+          setSelectedAccount(mapped[0]?.code || "");
+        } else {
+          setAccounts([]);
         }
       } catch (e) {
-        console.warn("Using default COA for GL:", e);
+        console.error("Failed fetching COA for GL:", e);
+        setLoadError("Gagal memuat daftar akun dari database.");
+      } finally {
+        setLoadingAccounts(false);
       }
     };
-    fetchCoa();
+    void fetchCoa();
   }, []);
 
   // 2. Fetch General Ledger for selected account
   const fetchLedger = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.accounting.getGeneralLedger(selectedAccount);
+      const res = await api.accounting.getGeneralLedgerOrThrow(selectedAccount);
       const data = res?.data || res;
       if (data && data.entries) {
         setLedgerEntries(data.entries);
@@ -98,8 +89,9 @@ export default function GeneralLedgerPage() {
         setLedgerEntries([]);
       }
     } catch (e) {
-      console.warn("Failed fetching ledger:", e);
+      console.error("Failed fetching ledger:", e);
       setLedgerEntries([]);
+      setLoadError("Gagal memuat buku besar dari database.");
     } finally {
       setLoading(false);
     }
@@ -107,7 +99,7 @@ export default function GeneralLedgerPage() {
 
   useEffect(() => {
     if (selectedAccount) {
-      fetchLedger();
+      void fetchLedger();
     }
   }, [selectedAccount]);
 
@@ -122,6 +114,7 @@ export default function GeneralLedgerPage() {
 
   return (
     <div className="space-y-6">
+      {loadError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">{loadError}</div>}
       {/* Kop Cetak Formal (Print Only) */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
         <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
@@ -149,6 +142,7 @@ export default function GeneralLedgerPage() {
           <button
             type="button"
             onClick={fetchLedger}
+            disabled={!selectedAccount || loading}
             className="inline-flex items-center gap-2 px-3 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 rounded-lg text-xs font-semibold transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-blue-500" : ""}`} />
@@ -198,7 +192,7 @@ export default function GeneralLedgerPage() {
             }))}
             value={selectedAccount}
             onChange={(val) => setSelectedAccount(String(val || ""))}
-            placeholder="-- Pilih Akun Buku Besar --"
+            placeholder={loadingAccounts ? "Memuat akun COA..." : "-- Pilih Akun Buku Besar --"}
             searchPlaceholder="Cari nomor atau nama akun COA..."
             className="w-full text-xs font-mono font-bold"
           />

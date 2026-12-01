@@ -11,6 +11,8 @@ import { ProductUom } from './entities/product-uom.entity';
 import { CreateProductDto, ProductUomDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
 import { DataChangeLog } from '../users/entities/data-change-log.entity';
+import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
+import { paginateQuery } from '../../common/utils/pagination';
 
 @Injectable()
 export class ProductsService {
@@ -23,16 +25,16 @@ export class ProductsService {
     private dataChangeLogRepository: Repository<DataChangeLog>,
   ) {}
 
-  async findAll(search?: string, categoryId?: number) {
+  async findAll(query: PaginationQueryDto, categoryId?: number) {
     const qb = this.productRepository
       .createQueryBuilder('product')
       .leftJoinAndSelect('product.category', 'category')
       .leftJoinAndSelect('product.uoms', 'uoms')
       .where('product.is_deleted = false');
 
-    if (search) {
+    if (query.search?.trim()) {
       qb.andWhere('(product.sku ILIKE :search OR product.name ILIKE :search)', {
-        search: `%${search}%`,
+        search: `%${query.search.trim()}%`,
       });
     }
 
@@ -40,8 +42,14 @@ export class ProductsService {
       qb.andWhere('product.category_id = :categoryId', { categoryId });
     }
 
+    if (query.categoryName) {
+      qb.andWhere('category.category_name = :categoryName', {
+        categoryName: query.categoryName,
+      });
+    }
+
     qb.orderBy('product.created_at', 'DESC');
-    return qb.getMany();
+    return paginateQuery(qb, query);
   }
 
   async findOne(id: number) {

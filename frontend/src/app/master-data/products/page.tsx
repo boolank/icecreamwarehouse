@@ -82,12 +82,15 @@ const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
 ];
 
 export default function MasterProductsPage() {
-  const [products, setProducts] = useState<ProductItem[]>(INITIAL_PRODUCTS);
+  const [products, setProducts] = useState<ProductItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>(INITIAL_AUDIT_LOGS);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("Semua");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [totalProducts, setTotalProducts] = useState(0);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -123,19 +126,21 @@ export default function MasterProductsPage() {
     setTimeout(() => setFeedbackMsg(null), 4000);
   };
 
-  // Load from PostgreSQL via API
   useEffect(() => {
-    let mounted = true;
-    api.products
-      .getAll()
-      .then((data) => {
-        if (!mounted || !Array.isArray(data) || data.length === 0) return;
-        // Map data from DB entity if needed
-        const mapped: ProductItem[] = data.map((item: any) => {
-          if (item.uoms && item.uoms[0]?.conversionRatio !== undefined) {
-            return item as ProductItem;
-          }
-          const localMatch = MASTER_PRODUCTS.find((p) => p.sku === item.sku);
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setIsLoading(true);
+      setLoadError(null);
+      try {
+        const result = await api.products.getPage({
+          page: currentPage,
+          limit: pageSize,
+          search: searchTerm.trim() || undefined,
+          categoryName: selectedCategory === "Semua" ? undefined : selectedCategory,
+        });
+        if (!active) return;
+        const mapped: ProductItem[] = result.items.map((item: any) => {
+          const localMatch = MASTER_PRODUCTS.find((product) => product.sku === item.sku);
           const uoms: ProductUomItem[] = (item.uoms || []).map((u: any) => ({
             id: String(u.id),
             uomName: u.uom_name || u.uomName,
@@ -160,31 +165,28 @@ export default function MasterProductsPage() {
           };
         });
         setProducts(mapped);
-      })
-      .catch((err) => console.warn("Failed fetching products from PostgreSQL:", err));
+        setTotalProducts(result.meta.total);
+      } catch (error) {
+        if (active) {
+          console.error("Failed fetching products from PostgreSQL:", error);
+          setLoadError("Gagal memuat produk dari database. Coba muat ulang.");
+          setProducts([]);
+          setTotalProducts(0);
+        }
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }, 250);
     return () => {
-      mounted = false;
+      active = false;
+      window.clearTimeout(timer);
     };
-  }, []);
+  }, [currentPage, pageSize, searchTerm, selectedCategory]);
 
   const categories = ["Semua", "Cup", "Stick/Bar", "Cone", "Bulk/Family Pack"];
-
-  const filteredProducts = products.filter((p) => {
-    const matchesSearch =
-      p.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      p.barcode.includes(searchTerm);
-    const matchesCat =
-      selectedCategory === "Semua" || p.category === selectedCategory;
-    return matchesSearch && matchesCat;
-  });
-
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const paginatedProducts = products;
+  const totalPages = Math.max(1, Math.ceil(totalProducts / pageSize));
   const safeCurrentPage = Math.min(currentPage, totalPages);
-  const paginatedProducts = filteredProducts.slice(
-    (safeCurrentPage - 1) * pageSize,
-    safeCurrentPage * pageSize
-  );
 
   // 1. OPEN ADD MODAL
   const openAddModal = () => {
@@ -523,7 +525,7 @@ export default function MasterProductsPage() {
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Cari SKU, nama produk, atau nomor barcode..."
+            placeholder="Cari SKU atau nama produk..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
@@ -573,7 +575,19 @@ export default function MasterProductsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-              {paginatedProducts.length === 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
+                    Memuat produk dari database...
+                  </td>
+                </tr>
+              ) : loadError ? (
+                <tr>
+                  <td colSpan={9} role="alert" className="px-5 py-8 text-center text-rose-500">
+                    {loadError}
+                  </td>
+                </tr>
+              ) : paginatedProducts.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-8 text-center text-slate-400">
                     Tidak ada produk yang sesuai dengan kriteria pencarian.
@@ -730,7 +744,7 @@ export default function MasterProductsPage() {
         {/* Pagination Bar */}
         <Pagination
           currentPage={safeCurrentPage}
-          totalItems={filteredProducts.length}
+          totalItems={totalProducts}
           pageSize={pageSize}
           onPageChange={setCurrentPage}
           onPageSizeChange={(newSize) => {

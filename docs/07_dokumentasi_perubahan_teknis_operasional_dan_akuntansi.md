@@ -179,3 +179,13 @@ Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses
 - `backend`: `npm run build` lulus; Jest helper paginasi lulus (3 tes).
 - `frontend`: `npx tsc --noEmit` dan `npm run build` lulus.
 - Pemeriksaan endpoint saat runtime belum dilakukan pada pembaruan ini; browser pengujian sebelumnya mengembalikan `ERR_CONNECTION_REFUSED`, sehingga konektivitas API/database perlu diverifikasi saat layanan berjalan.
+
+---
+
+## 11. Indikator Validasi Sesi Login
+**Pembaruan:** 29 November 2026
+
+- Saat sesi sedang diperiksa, layar teks penuh diganti dengan placeholder header, skeleton konten, dan garis progress indeterminate setebal 2 px tepat di bawah header.
+- Konten halaman dan navigasi aplikasi tetap tidak dirender sampai validasi sesi berhasil, sehingga konten terlindungi tidak tampil sebelum autentikasi terkonfirmasi. Sesi tidak dianggap valid hanya berdasarkan data profil yang tersimpan di browser.
+- Indikator menyediakan label aksesibilitas dan animasi skeleton/progress menghormati preferensi `prefers-reduced-motion`.
+- Jika sesi tidak ada atau gagal divalidasi, alur redirect ke `/login` tetap sama.

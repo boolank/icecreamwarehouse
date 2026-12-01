@@ -17,6 +17,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('products')
@@ -25,10 +26,10 @@ export class ProductsController {
 
   @Get()
   async findAll(
-    @Query('search') search?: string,
+    @Query() query: PaginationQueryDto,
     @Query('category_id') categoryId?: number,
   ) {
-    return this.productsService.findAll(search, categoryId);
+    return this.productsService.findAll(query, categoryId);
   }
 
   @Get(':id')

@@ -10,6 +10,7 @@ import {
   escapeLikeTerm,
   paginateQuery,
 } from '../../common/utils/pagination';
+import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 
 @Injectable()
 export class ExpensesService {
@@ -35,12 +36,53 @@ export class ExpensesService {
     });
   }
 
-  async findAllCategories() {
-    return this.categoryRepo.find({
-      where: { is_deleted: false },
-      relations: ['account'],
-      order: { category_group: 'ASC', name: 'ASC' },
-    });
+  async findAllCategories(query: PaginationQueryDto = {}, group?: string) {
+    const qb = this.categoryRepo
+      .createQueryBuilder('category')
+      .leftJoinAndSelect('category.account', 'account')
+      .where('category.is_deleted = false')
+      .orderBy('category.category_group', 'ASC')
+      .addOrderBy('category.name', 'ASC');
+
+    if (group) {
+      qb.andWhere('category.category_group = :group', { group });
+    }
+
+    if (query.search?.trim()) {
+      const search = `%${escapeLikeTerm(query.search.trim())}%`;
+      qb.andWhere(
+        '(category.code ILIKE :search OR category.name ILIKE :search OR category.category_group ILIKE :search)',
+        { search }
+      );
+    }
+
+    const result = await paginateQuery(qb, query);
+    if (Array.isArray(result)) {
+      return result;
+    }
+
+    const groupCounts = await this.categoryRepo
+      .createQueryBuilder('category')
+      .select('category.category_group', 'group')
+      .addSelect('COUNT(*)', 'count')
+      .where('category.is_deleted = false')
+      .groupBy('category.category_group')
+      .getRawMany<{ group: string; count: string }>();
+
+    return {
+      ...result,
+      summary: {
+        totalActive: await this.categoryRepo.count({
+          where: { is_deleted: false, is_active: true },
+        }),
+        groups: Object.fromEntries(
+          groupCounts.map(({ group: groupName, count }) => [
+            groupName,
+            Number(count),
+          ])
+        ),
+      },
+    };
   }
 
   async findOneCategory(id: number) {

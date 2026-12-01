@@ -108,61 +108,24 @@ export default function StockMutationPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [locationFilter, setLocationFilter] = useState("ALL");
   const [uomMode, setUomMode] = useState<"MULTI" | "BASE">("MULTI");
-  const [isDemoMode, setIsDemoMode] = useState(false);
   const [liveRecords, setLiveRecords] = useState<StockMutationRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   const fetchStockMutation = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
-      const res = await api.accounting.getStockMovement();
-      const items = Array.isArray(res) ? res : res?.data;
-      if (Array.isArray(items) && items.length > 0) {
-        setLiveRecords(items);
-      } else {
-        // Fallback jika laporan spesifik belum terisi
-        const stocks = await api.inventory.getStocks();
-        if (Array.isArray(stocks) && stocks.length > 0) {
-          const mapped: StockMutationRecord[] = stocks.map((s: any, idx: number) => {
-            const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
-            const factor = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
-            const endingPcs = Number(s.quantityInBaseUom || 0);
-            const endingDus = Math.round(endingPcs / factor);
-            const hpp = Number(s.batch?.costPricePerBaseUom || 1000);
-            const loc = s.freezerLocation?.location_code || "FRZ-A1";
-            const expDate = s.batch?.expiredDate ? new Date(s.batch.expiredDate).toISOString().split("T")[0] : "2027-10-25";
-
-            return {
-              id: s.id || idx + 1,
-              productCode: s.product?.sku || `SKU-${s.productId}`,
-              productName: s.product?.name || "Es Krim Korudo",
-              batchNumber: s.batch?.batchNumber || s.batch?.batch_number || `BATCH-${s.id}`,
-              expiredDate: expDate,
-              locationCode: s.freezerLocation?.location_name ? `${loc} (${s.freezerLocation.location_name})` : `${loc} / RAK-01`,
-              initialStockDus: 0,
-              initialStockPcs: 0,
-              inflowDus: endingDus,
-              inflowPcs: endingPcs,
-              inflowDesc: "Penerimaan PO (Inbound QC)",
-              outflowDus: 0,
-              outflowPcs: 0,
-              outflowDesc: "-",
-              endingStockDus: endingDus,
-              endingStockPcs: endingPcs,
-              hppPerPcs: Math.round(hpp),
-              endingValuation: endingPcs * hpp,
-            };
-          });
-          setLiveRecords(mapped);
-        } else {
-          setLiveRecords([]);
-        }
-      }
+      const result = await api.accounting.getStockMovementOrThrow();
+      const items = Array.isArray(result) ? result : result?.items || result?.data;
+      if (!Array.isArray(items)) throw new Error("Respons mutasi stok tidak valid.");
+      setLiveRecords(items);
     } catch (e) {
-      console.warn("Failed fetching stock mutation:", e);
+      console.error("Failed fetching stock mutation:", e);
       setLiveRecords([]);
+      setLoadError("Gagal memuat laporan mutasi stok dari database.");
     } finally {
       setIsLoading(false);
     }
@@ -172,7 +135,7 @@ export default function StockMutationPage() {
     fetchStockMutation();
   }, []);
 
-  const records: StockMutationRecord[] = isDemoMode ? DEMO_MUTATION_RECORDS : liveRecords;
+  const records: StockMutationRecord[] = liveRecords;
 
   const filteredRecords = records.filter((r) => {
     const matchesSearch =
@@ -235,12 +198,6 @@ export default function StockMutationPage() {
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
             Sinkron Real
           </button>
-          <button
-            onClick={() => setIsDemoMode(!isDemoMode)}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 transition"
-          >
-            {isDemoMode ? "Tampilkan Data Live DB" : "Contoh Simulasi"}
-          </button>
           {/* Multi-UOM Switcher */}
           <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
             <button
@@ -283,22 +240,18 @@ export default function StockMutationPage() {
       </div>
 
       {/* Status Notice Banner */}
-      {!isDemoMode && (
+      {loadError ? (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">{loadError}</div>
+      ) : !isLoading && records.length === 0 ? (
         <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-xl flex items-center justify-between text-xs text-amber-800 dark:text-amber-300">
           <div className="flex items-center gap-2">
             <Warehouse className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span>
-              <strong>Kondisi Awal Pengujian:</strong> Belum ada mutasi barang masuk karena PO-DIS10114 masih berstatus <strong>DRAFT</strong> (barang fisik belum diterima di Inbound QC). Saldo stok gudang dan mutasi bernilai <strong>0</strong>.
+              <strong>Belum ada data mutasi stok</strong> untuk ditampilkan dari database.
             </span>
           </div>
-          <button
-            onClick={() => setIsDemoMode(true)}
-            className="underline font-semibold hover:text-amber-900 dark:hover:text-amber-100"
-          >
-            Lihat Contoh Mutasi
-          </button>
         </div>
-      )}
+      ) : null}
 
       {/* Summary Valuation Card */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -402,7 +355,9 @@ export default function StockMutationPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {filteredRecords.length === 0 ? (
+              {isLoading ? (
+                <tr><td colSpan={7} className="py-12 text-center text-slate-500">Memuat mutasi stok dari database...</td></tr>
+              ) : filteredRecords.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
                     <Package className="w-8 h-8 mx-auto mb-2 text-slate-300 dark:text-slate-600" />
