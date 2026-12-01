@@ -1,5 +1,44 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { COMPANY_INFO } from "./company";
+
+let companyLogoDataUrlPromise: Promise<string> | undefined;
+
+function getCompanyLogoDataUrl(): Promise<string> {
+  if (!companyLogoDataUrlPromise) {
+    companyLogoDataUrlPromise = fetch(COMPANY_INFO.logoPath).then(async (response) => {
+      if (!response.ok) {
+        throw new Error(`Gagal memuat logo perusahaan (${response.status}).`);
+      }
+
+      const blob = await response.blob();
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === "string") {
+            resolve(reader.result);
+          } else {
+            reject(new Error("Format logo perusahaan tidak dapat dibaca."));
+          }
+        };
+        reader.onerror = () => reject(new Error("Gagal membaca logo perusahaan."));
+        reader.readAsDataURL(blob);
+      });
+    });
+  }
+
+  return companyLogoDataUrlPromise;
+}
+
+async function addCompanyLogo(
+  doc: jsPDF,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+) {
+  doc.addImage(await getCompanyLogoDataUrl(), "PNG", x, y, width, height);
+}
 
 // Format mata uang Rupiah standar
 export function formatRupiahPdf(val: number | string): string {
@@ -35,25 +74,27 @@ export function openOrDownloadPdf(doc: jsPDF, filename: string) {
   }
 }
 
-// Tambahkan Kop Surat Resmi PT. Pesat Jaya Barokah
-function addCompanyHeader(
+// Tambahkan kop surat dan identitas resmi perusahaan.
+async function addCompanyHeader(
   doc: jsPDF,
   title: string,
   docNumber: string,
   extraSubTitle?: string
-) {
+): Promise<void> {
   // Garis Header Perusahaan
+  await addCompanyLogo(doc, 14, 12, 22, 12.5);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
+  doc.setFontSize(12);
   doc.setTextColor(15, 23, 42); // slate-900
-  doc.text("PT. Pesat Jaya Barokah", 14, 18);
+  doc.text(COMPANY_INFO.name, 40, 17);
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
+  doc.setFontSize(7);
   doc.setTextColor(71, 85, 105); // slate-600
-  doc.text("Cold Chain Logistic & Ice Cream Distribution Hub", 14, 23);
-  doc.text("Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta", 14, 27);
-  doc.text("Telp: (021) 8899-7711 • Fax: (021) 8899-7722", 14, 31);
+  const addressLines = doc.splitTextToSize(COMPANY_INFO.address, 82);
+  doc.text(addressLines, 40, 22);
+  const contactY = 22 + addressLines.length * 3.2;
+  doc.text(`${COMPANY_INFO.phone} · ${COMPANY_INFO.email}`, 40, contactY);
 
   // Kotak Judul Dokumen di Kanan
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -95,7 +136,7 @@ function addPageFooters(doc: jsPDF) {
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184); // slate-400
     doc.text(
-      `FROST/FLOW Cold Chain WMS & ERP — Dokumen Resmi PT. Pesat Jaya Barokah`,
+      `Dokumen Resmi ${COMPANY_INFO.name}`,
       14,
       pageHeight - 8
     );
@@ -140,11 +181,11 @@ export interface SalesInvoicePdfData {
   }>;
 }
 
-export function generateSalesInvoicePdf(data: SalesInvoicePdfData) {
+export async function generateSalesInvoicePdf(data: SalesInvoicePdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const invNumber = data.invoiceNumber || `INV/${data.soNumber}`;
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "FAKTUR PENJUALAN",
     invNumber,
@@ -312,9 +353,9 @@ export function generateSalesInvoicePdf(data: SalesInvoicePdfData) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(51, 65, 85);
-  doc.text("Bank BCA Kantor Cabang Utama Tangerang", 18, leftBoxY + 10);
-  doc.text("No. Rekening : 883-091-2838", 18, leftBoxY + 14.5);
-  doc.text("Atas Nama    : PT. Pesat Jaya Barokah", 18, leftBoxY + 19);
+  doc.text(COMPANY_INFO.bankName, 18, leftBoxY + 10);
+  doc.text(`No. Rekening : ${COMPANY_INFO.bankAccountNumber}`, 18, leftBoxY + 14.5);
+  doc.text(`Atas Nama    : ${COMPANY_INFO.bankAccountHolder}`, 18, leftBoxY + 19);
   doc.text("* Bukti transfer wajib mencantumkan No. Faktur", 18, leftBoxY + 23.5);
 
   // Lembar Tanda Tangan
@@ -377,10 +418,10 @@ export interface PoPrintPdfData {
   }>;
 }
 
-export function generatePurchaseOrderPdf(data: PoPrintPdfData) {
+export async function generatePurchaseOrderPdf(data: PoPrintPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "SURAT PESANAN (PO)",
     data.poNumber,
@@ -409,7 +450,7 @@ export function generatePurchaseOrderPdf(data: PoPrintPdfData) {
   doc.text(`Estimasi Kedatangan: ${data.expectedDate}`, 18, 60);
 
   doc.setFont("helvetica", "bold");
-  doc.text("Gudang Pusat Cold Storage PT. Pesat Jaya Barokah", 105, 52);
+  doc.text(`Gudang Penerimaan ${COMPANY_INFO.name}`, 105, 52);
   doc.setFont("helvetica", "normal");
   doc.text("Zona Loading Dock Reefer (Suhu Standar <= -18°C)", 105, 56);
   doc.text(`Status Dokumen: ${data.status}`, 105, 60);
@@ -571,7 +612,7 @@ export interface PoListPdfRow {
   totalAmount: number;
 }
 
-export function generatePoListPdf(
+export async function generatePoListPdf(
   rows: PoListPdfRow[],
   filterStatus = "Semua"
 ) {
@@ -582,7 +623,7 @@ export function generatePoListPdf(
     year: "numeric",
   });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "REKAPITULASI PO",
     "REKAP-PO",
@@ -698,10 +739,10 @@ export interface BkkVoucherPdfData {
   notes?: string | null;
 }
 
-export function generateBkkVoucherPdf(data: BkkVoucherPdfData) {
+export async function generateBkkVoucherPdf(data: BkkVoucherPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "BUKTI KAS KELUAR",
     data.expenseNumber,
@@ -815,7 +856,7 @@ export interface ExpenseListPdfRow {
   notes?: string | null;
 }
 
-export function generateExpenseListPdf(
+export async function generateExpenseListPdf(
   rows: ExpenseListPdfRow[],
   periodText = "Awal s/d Sekarang"
 ) {
@@ -826,7 +867,7 @@ export function generateExpenseListPdf(
     year: "numeric",
   });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "REKAPITULASI BKK",
     "REKAP-BKK",
@@ -966,10 +1007,10 @@ export interface DeliveryOrderPdfData {
   }>;
 }
 
-export function generateDeliveryOrderPdf(data: DeliveryOrderPdfData) {
+export async function generateDeliveryOrderPdf(data: DeliveryOrderPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "SURAT JALAN (DO)",
     data.deliveryNumber,
@@ -1166,21 +1207,23 @@ export interface SalesReportPdfData {
   }>;
 }
 
-export function generateSalesReportPdf(data: SalesReportPdfData) {
+export async function generateSalesReportPdf(data: SalesReportPdfData) {
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
 
   // Kop Header Perusahaan Landscape
+  await addCompanyLogo(doc, 14, 11, 22, 12.5);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
+  doc.setFontSize(12);
   doc.setTextColor(15, 23, 42);
-  doc.text("PT. Pesat Jaya Barokah", 14, 16);
+  doc.text(COMPANY_INFO.name, 40, 16);
 
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(8.5);
+  doc.setFontSize(7.5);
   doc.setTextColor(71, 85, 105);
-  doc.text("Laporan Resmi Analisis Penjualan & Distribusi Es Krim", 14, 21);
-  doc.text(`Periode: ${data.periodLabel} • Dicetak: ${new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "long", year: "numeric" })}`, 14, 25);
+  doc.text(COMPANY_INFO.address, 40, 21);
+  doc.text(`${COMPANY_INFO.phone} · ${COMPANY_INFO.email}`, 40, 25);
+  doc.text(`Laporan penjualan · Periode ${data.periodLabel}`, 40, 29);
 
   // Judul Dokumen Kanan
   doc.setDrawColor(15, 23, 42);
@@ -1335,10 +1378,10 @@ export interface BalanceSheetPdfData {
   isBalanced: boolean;
 }
 
-export function generateBalanceSheetPdf(data: BalanceSheetPdfData) {
+export async function generateBalanceSheetPdf(data: BalanceSheetPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "LAPORAN NERACA",
     `PER-${new Date().toISOString().slice(0, 10)}`,
@@ -1434,10 +1477,10 @@ export interface IncomeStatementPdfData {
   netIncome: number;
 }
 
-export function generateIncomeStatementPdf(data: IncomeStatementPdfData) {
+export async function generateIncomeStatementPdf(data: IncomeStatementPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "LABA RUGI RESMI",
     `LR-${new Date().toISOString().slice(0, 10)}`,
@@ -1515,10 +1558,10 @@ export interface TrialBalancePdfData {
   isBalanced: boolean;
 }
 
-export function generateTrialBalancePdf(data: TrialBalancePdfData) {
+export async function generateTrialBalancePdf(data: TrialBalancePdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "NERACA SALDO",
     `TB-${new Date().toISOString().slice(0, 10)}`,
@@ -1593,10 +1636,10 @@ export interface GeneralLedgerPdfData {
   }>;
 }
 
-export function generateGeneralLedgerPdf(data: GeneralLedgerPdfData) {
+export async function generateGeneralLedgerPdf(data: GeneralLedgerPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "BUKU BESAR (GL)",
     `GL-${data.accountCode}`,
@@ -1649,10 +1692,10 @@ export interface GeneralJournalPdfData {
   }>;
 }
 
-export function generateGeneralJournalPdf(data: GeneralJournalPdfData) {
+export async function generateGeneralJournalPdf(data: GeneralJournalPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "JURNAL UMUM",
     `JU-${new Date().toISOString().slice(0, 10)}`,
@@ -1700,11 +1743,11 @@ export interface CustomerReceiptPdfData {
   notes?: string;
 }
 
-export function generateCustomerReceiptPdf(data: CustomerReceiptPdfData) {
+export async function generateCustomerReceiptPdf(data: CustomerReceiptPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
   const docNum = data.receiptNumber || `BKM-${data.soNumber}`;
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "KWITANSI PEMBAYARAN",
     docNum,
@@ -1790,10 +1833,10 @@ export interface PickingListPdfData {
   }>;
 }
 
-export function generatePickingListPdf(data: PickingListPdfData) {
+export async function generatePickingListPdf(data: PickingListPdfData) {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  addCompanyHeader(
+  await addCompanyHeader(
     doc,
     "PICKING LIST (FEFO)",
     data.plNumber,

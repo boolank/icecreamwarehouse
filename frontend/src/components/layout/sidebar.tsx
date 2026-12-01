@@ -32,7 +32,6 @@ import {
   Receipt,
   CreditCard,
   Layers,
-  Snowflake,
   UserCheck,
   LogOut,
   Shield,
@@ -40,6 +39,7 @@ import {
   Tags,
   BarChart3,
 } from "lucide-react";
+import { COMPANY_INFO } from "@/lib/company";
 
 interface MenuItem {
   title: string;
@@ -189,18 +189,18 @@ export function Sidebar({
           <button
             onClick={onToggleCollapse}
             type="button"
-            className="w-9 h-9 rounded-xl bg-cyan-600 flex items-center justify-center text-white shadow-sm shrink-0 cursor-pointer hover:bg-cyan-500 transition"
+            className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-white shadow-sm transition hover:bg-slate-50"
             title={isCollapsed ? "Perluas Menu Samping (Expand)" : "Kecilkan Menu Samping (Collapse)"}
           >
-            <Snowflake className="w-5 h-5 animate-spin-slow" />
+            <img src={COMPANY_INFO.logoPath} alt="" className="h-9 w-9 object-contain" />
           </button>
           {!isCollapsed && (
             <div className="min-w-0 overflow-hidden">
               <h1 className="text-sm font-black tracking-wider text-slate-900 dark:text-white uppercase truncate">
-                FROST<span className="text-cyan-500">/FLOW</span>
+                {COMPANY_INFO.name}
               </h1>
               <p className="text-[9px] font-semibold tracking-widest text-slate-400 uppercase truncate">
-                COLD CHAIN WMS &amp; ERP
+                FROST/FLOW · GUDANG &amp; KEUANGAN
               </p>
             </div>
           )}

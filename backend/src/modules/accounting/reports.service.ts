@@ -41,7 +41,7 @@ export class AccountingReportsService {
       .createQueryBuilder("j")
       .leftJoinAndSelect("j.lines", "l")
       .leftJoinAndSelect("l.account", "acc")
-      .orderBy("j.transaction_date", "DESC")
+      .orderBy("j.transactionDate", "DESC")
       .addOrderBy("j.id", "DESC");
 
     if (params.referenceType) {

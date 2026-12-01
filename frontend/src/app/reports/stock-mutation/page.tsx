@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import Pagination from "@/components/ui/pagination";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
+import { COMPANY_INFO } from "@/lib/company";
 
 interface StockMutationRecord {
   id: number;
@@ -159,9 +161,8 @@ export default function StockMutationPage() {
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {/* Kop Cetak Formal */}
-      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
-        <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
+      <div className="hidden print:flex items-end justify-between border-b-2 border-slate-900 pb-4 mb-4">
+        <CompanyIdentity compact />
         <p className="text-xs text-slate-600 font-bold mt-1">Laporan Mutasi Persediaan & Kartu Stok</p>
       </div>
 
@@ -178,7 +179,7 @@ export default function StockMutationPage() {
                   Laporan Mutasi Persediaan &amp; Kartu Stok
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300">
-                  PT. Pesat Jaya Barokah
+                  {COMPANY_INFO.name}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">

@@ -15,6 +15,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
+import { COMPANY_INFO } from "@/lib/company";
 import { generateTrialBalancePdf } from "@/lib/pdf-generator";
 
 interface TrialBalanceRow {
@@ -94,9 +96,8 @@ export default function TrialBalancePage() {
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
       {loadError && <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-600">{loadError}</div>}
       {/* Kop Cetak Formal */}
-      <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-4">
-        <h2 className="text-xl font-black uppercase text-slate-900">PT. Pesat Jaya Barokah</h2>
-        <p className="text-xs text-slate-600">Pergudangan Rantai Dingin Terpadu & Distributor Es Krim</p>
+      <div className="hidden print:flex items-end justify-between border-b-2 border-slate-900 pb-4 mb-4">
+        <CompanyIdentity compact />
         <p className="text-xs text-slate-600 font-bold mt-1">Laporan Neraca Saldo (Trial Balance) per {asOfDate}</p>
       </div>
 
@@ -113,7 +114,7 @@ export default function TrialBalancePage() {
                   Neraca Saldo (Trial Balance)
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
-                  PT. Pesat Jaya Barokah
+                  {COMPANY_INFO.name}
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -132,8 +133,8 @@ export default function TrialBalancePage() {
             Segarkan
           </button>
           <button
-            onClick={() => {
-              generateTrialBalancePdf({
+            onClick={async () => {
+              await generateTrialBalancePdf({
                 asOfDate,
                 accounts: liveRows.map((r) => ({
                   code: r.accountCode,

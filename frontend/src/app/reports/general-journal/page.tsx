@@ -138,7 +138,7 @@ export default function GeneralJournalPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               const flatRows: any[] = [];
               filtered.forEach((e) => {
                 (e.lines || []).forEach((l) => {
@@ -153,7 +153,7 @@ export default function GeneralJournalPage() {
                   });
                 });
               });
-              generateGeneralJournalPdf({
+              await generateGeneralJournalPdf({
                 periodLabel: "Semua Ayat Jurnal Terfilter",
                 entries: flatRows,
               });

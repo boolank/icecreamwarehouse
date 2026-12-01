@@ -19,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
+import { CompanyIdentity } from "@/components/company-identity";
+import { COMPANY_INFO } from "@/lib/company";
 
 interface QuarantineStockItem {
   id: number;
@@ -572,17 +574,7 @@ export default function DispositionPage() {
             <div className="flex-1 overflow-y-auto p-8 bg-white text-slate-900 dark:text-slate-900 printable-document">
               {/* Kop Surat Dokumen */}
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
-                <div>
-                  <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. Pesat Jaya Barokah
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Komite Pengawasan Mutu Rantai Dingin &amp; Manajemen Persediaan
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Kawasan Industri Pergudangan Cold Storage No. 18, Tangerang &bull; Telp: (021) 555-0199
-                  </p>
-                </div>
+                <CompanyIdentity compact />
                 <div className="text-right">
                   <div className="inline-block px-3 py-1 bg-purple-900 text-white font-black text-sm tracking-widest uppercase mb-1">
                     BERITA ACARA PEMUSNAHAN
@@ -598,7 +590,7 @@ export default function DispositionPage() {
 
               {/* Paragraf Pembuka Hukum */}
               <p className="text-xs leading-relaxed text-slate-700 mb-6">
-                Pada hari ini, bertempat di Gudang Karantina Cold Storage PT. Pesat Jaya Barokah, telah dilakukan pemeriksaan fisik, verifikasi integritas rantai dingin, dan tindakan disposisi pemusnahan terhadap produk es krim yang mengalami kerusakan permanen / kegagalan suhu beku sebagai berikut:
+                Pada hari ini, bertempat di gudang karantina {COMPANY_INFO.name}, telah dilakukan pemeriksaan fisik, verifikasi integritas rantai dingin, dan tindakan disposisi pemusnahan terhadap produk es krim yang mengalami kerusakan permanen / kegagalan suhu beku sebagai berikut:
               </p>
 
               {/* Data Produk yang Dimusnahkan */}

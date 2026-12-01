@@ -31,6 +31,7 @@ import {
   Send,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import Pagination from "@/components/ui/pagination";
@@ -849,15 +850,7 @@ export default function ExpensesPage() {
             {/* Header Voucher */}
             <div className="border-b-2 border-slate-900 pb-4 mb-6">
               <div className="flex justify-between items-start">
-                <div>
-                  <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                    PT. Pesat Jaya Barokah
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
-                  </p>
-                  <p className="text-xs text-slate-600">Telp: (021) 8899-7711 • Fax: (021) 8899-7722</p>
-                </div>
+                <CompanyIdentity compact />
                 <div className="text-right">
                   <div className="inline-block border-2 border-slate-900 px-3 py-1 font-bold text-sm tracking-wider uppercase bg-slate-100">
                     BUKTI KAS KELUAR (BKK)
@@ -970,8 +963,8 @@ export default function ExpensesPage() {
                 Tutup
               </button>
               <button
-                onClick={() => {
-                  generateBkkVoucherPdf({
+                onClick={async () => {
+                  await generateBkkVoucherPdf({
                     expenseNumber: selectedExpenseForPrint.expense_number,
                     expenseDate: selectedExpenseForPrint.expense_date,
                     categoryName: selectedExpenseForPrint.category?.name || "Beban Operasional",
@@ -1016,17 +1009,7 @@ export default function ExpensesPage() {
               {/* Header Rekap Pengeluaran */}
               <div className="border-b-2 border-slate-900 pb-4 mb-5">
                 <div className="flex justify-between items-start">
-                  <div>
-                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                      PT. Pesat Jaya Barokah
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      Cold Chain Logistic & Ice Cream Distribution Hub
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
-                    </p>
-                  </div>
+                  <CompanyIdentity compact />
                   <div className="text-right">
                     <div className="inline-block border-2 border-slate-900 px-3 py-1 font-black text-sm tracking-wider uppercase bg-slate-100">
                       REKAPITULASI PENGELUARAN KAS & BEBAN OPERASIONAL
@@ -1129,8 +1112,8 @@ export default function ExpensesPage() {
                 Tutup
               </button>
               <button
-                onClick={() => {
-                  generateExpenseListPdf(
+                onClick={async () => {
+                  await generateExpenseListPdf(
                     filteredExpenses.map((exp) => ({
                       expenseNumber: exp.expense_number,
                       expenseDate: exp.expense_date,

@@ -28,6 +28,7 @@ import {
   Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
 import { generateCustomerReceiptPdf } from "@/lib/pdf-generator";
 import Pagination from "@/components/ui/pagination";
 
@@ -710,8 +711,8 @@ export default function AccountsReceivablePage() {
               <span className="font-bold text-sm text-gray-700">Bukti Kwitansi Kas Masuk</span>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    generateCustomerReceiptPdf({
+                  onClick={async () => {
+                    await generateCustomerReceiptPdf({
                       soNumber: receiptVoucher.item.soNumber,
                       customerName: receiptVoucher.item.customerName,
                       amount: Number(receiptVoucher.paidAmount || 0),
@@ -743,14 +744,7 @@ export default function AccountsReceivablePage() {
             {/* Voucher Body */}
             <div className="border-2 border-gray-800 rounded-xl p-5 space-y-4 bg-white font-sans text-xs">
               <div className="flex justify-between items-start border-b-2 border-gray-800 pb-3">
-                <div>
-                  <h2 className="font-extrabold text-base tracking-wider text-blue-900">
-                    PT. Pesat Jaya Barokah
-                  </h2>
-                  <p className="text-[10px] text-gray-600">
-                    Kawasan Pergudangan Rantai Dingin BSD Blok C-12, Tangerang
-                  </p>
-                </div>
+                <CompanyIdentity compact />
                 <div className="text-right">
                   <span className="px-2.5 py-1 bg-emerald-100 text-emerald-900 font-extrabold text-xs rounded border border-emerald-300">
                     LUNAS / PAID

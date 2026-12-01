@@ -4,8 +4,9 @@ import { showAlert as alert } from "@/lib/dialogs";
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import axios from "axios";
-import { Snowflake, Lock, User, Eye, EyeOff, ShieldCheck, ThermometerSnowflake } from "lucide-react";
+import { Lock, User, Eye, EyeOff, ShieldCheck, ThermometerSnowflake } from "lucide-react";
 import { api, clearAuthSession } from "@/lib/api";
+import { COMPANY_INFO } from "@/lib/company";
 
 export default function LoginPage() {
   const [username, setUsername] = useState("deri_atr");
@@ -68,14 +69,18 @@ export default function LoginPage() {
       <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 backdrop-blur-xl rounded-2xl shadow-2xl p-6 sm:p-8 relative z-10">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-6">
-          <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 mb-3 shadow-inner">
-            <Snowflake className="w-8 h-8 animate-pulse" />
+          <div className="mb-3 flex h-24 w-48 items-center justify-center">
+            <img
+              src={COMPANY_INFO.logoPath}
+              alt={`${COMPANY_INFO.name} logo`}
+              className="max-h-full max-w-full object-contain"
+            />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-1.5">
-            FROST<span className="text-cyan-400">/FLOW</span>
+          <h1 className="text-2xl font-bold tracking-tight text-white">
+            {COMPANY_INFO.name}
           </h1>
           <p className="text-xs uppercase tracking-widest text-slate-400 mt-1 font-semibold">
-            Cold Chain WMS &amp; Double-Entry Accounting
+            FROST/FLOW · Sistem Gudang &amp; Keuangan
           </p>
           <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-950/60 border border-cyan-800/40 text-[11px] text-cyan-300">
             <ThermometerSnowflake className="w-3.5 h-3.5" />
@@ -171,6 +176,10 @@ export default function LoginPage() {
           </button>
         </form>
 
+        <div className="mt-6 border-t border-slate-800 pt-4 text-center text-[10px] leading-relaxed text-slate-400">
+          <p>{COMPANY_INFO.address}</p>
+          <p className="mt-1">{COMPANY_INFO.phone} · {COMPANY_INFO.email}</p>
+        </div>
       </div>
     </div>
   );

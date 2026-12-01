@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { clearAuthSession } from "@/lib/api";
+import { COMPANY_INFO } from "@/lib/company";
 import {
   Menu,
   Search,
@@ -110,6 +111,17 @@ export function Header({
           >
             <Menu className="w-5 h-5" />
           </button>
+
+          <div className="hidden xl:flex items-center gap-2 min-w-0">
+            <img
+              src={COMPANY_INFO.logoPath}
+              alt=""
+              className="h-8 w-8 shrink-0 object-contain"
+            />
+            <span className="max-w-40 truncate text-xs font-bold text-slate-700 dark:text-slate-200">
+              {COMPANY_INFO.name}
+            </span>
+          </div>
 
           {/* Global Cold Chain Quick Pill */}
           <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800 shadow-sm">

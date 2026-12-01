@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { formatRupiah } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { generateBkkVoucherPdf } from "@/lib/pdf-generator";
 
@@ -836,8 +837,8 @@ export default function AccountsPayablePage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    generateBkkVoucherPdf({
+                  onClick={async () => {
+                    await generateBkkVoucherPdf({
                       expenseNumber: `BKK-${selectedPaymentVoucher.payment.referenceNo || selectedPaymentVoucher.invoice.invoiceNo}`,
                       expenseDate: selectedPaymentVoucher.payment.paymentDate,
                       categoryName: `Pelunasan Hutang Supplier (${selectedPaymentVoucher.invoice.supplierCategory || "Dagang"})`,
@@ -877,17 +878,7 @@ export default function AccountsPayablePage() {
             <div className="flex-1 overflow-y-auto p-8 bg-white text-slate-900 dark:text-slate-900 printable-document">
               {/* Kop Surat Voucher */}
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
-                <div>
-                  <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. Pesat Jaya Barokah
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Departemen Keuangan &amp; Akuntansi
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Kawasan Industri Pergudangan Cold Storage No. 18, Tangerang &bull; Telp: (021) 555-0199
-                  </p>
-                </div>
+                <CompanyIdentity compact />
                 <div className="text-right">
                   <div className="inline-block px-3 py-1 bg-slate-900 text-white font-black text-sm tracking-widest uppercase mb-1">
                     BUKTI KAS KELUAR

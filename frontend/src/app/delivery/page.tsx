@@ -24,6 +24,7 @@ import {
   Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
 import Pagination from "@/components/ui/pagination";
 import { generateDeliveryOrderPdf } from "@/lib/pdf-generator";
 
@@ -581,8 +582,8 @@ export default function DeliveryPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    generateDeliveryOrderPdf({
+                  onClick={async () => {
+                    await generateDeliveryOrderPdf({
                       deliveryNumber: selectedDeliveryForPrint.deliveryNumber,
                       soNumber: selectedDeliveryForPrint.soNumber,
                       customerName: selectedDeliveryForPrint.customerName,
@@ -621,19 +622,7 @@ export default function DeliveryPage() {
             <div className="flex-1 overflow-y-auto p-8 bg-white text-slate-900 dark:text-slate-900 printable-document">
               {/* Kop Surat Resmi */}
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                      PT. Pesat Jaya Barokah
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Gudang Pusat Distribusi Es Krim & Rantai Dingin Terpadu
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Kawasan Industri Pergudangan Cold Storage No. 18, Tangerang &bull; Telp: (021) 555-0199
-                  </p>
-                </div>
+                <CompanyIdentity compact />
                 <div className="text-right">
                   <div className="inline-block px-3 py-1 bg-slate-900 text-white font-black text-sm tracking-widest uppercase mb-1">
                     SURAT JALAN

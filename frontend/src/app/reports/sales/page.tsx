@@ -26,6 +26,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import Pagination from "@/components/ui/pagination";
@@ -488,7 +489,7 @@ export default function SalesReportPage() {
         alert("Tidak ada data penjualan untuk dicetak.");
         return;
       }
-      generateSalesReportPdf({
+      await generateSalesReportPdf({
         periodLabel,
         kpi: {
           totalOmzet: summaryMetrics.totalRevenue,
@@ -532,17 +533,7 @@ export default function SalesReportPage() {
       {/* KOP CETAK FORMAL (Tampil Saat Cetak / Print PDF) */}
       <div className="hidden print:block border-b-2 border-slate-900 pb-4 mb-6">
         <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-xl font-black uppercase text-slate-900 tracking-wider">
-              PT. Pesat Jaya Barokah
-            </h1>
-            <p className="text-xs text-slate-700 font-medium">
-              Distributor Resmi Es Krim Korudo & Pergudangan Rantai Dingin Terpadu
-            </p>
-            <p className="text-xs text-slate-500">
-              Jl. Industri Pendingin No. 8, Kawasan Logistik Dingin
-            </p>
-          </div>
+          <CompanyIdentity compact />
           <div className="text-right">
             <span className="inline-block px-3 py-1 bg-slate-900 text-white font-bold text-xs rounded uppercase">
               LAPORAN PENJUALAN

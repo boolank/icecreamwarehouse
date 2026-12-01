@@ -27,6 +27,8 @@ import {
   Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
+import { COMPANY_INFO } from "@/lib/company";
 import { MASTER_PRODUCTS } from "@/lib/products-data";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
@@ -1069,8 +1071,8 @@ export default function PurchaseOrdersPage() {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    generatePurchaseOrderPdf({
+                  onClick={async () => {
+                    await generatePurchaseOrderPdf({
                       poNumber: selectedPoDetail.poNumber,
                       supplierName: selectedPoDetail.supplierName,
                       orderDate: selectedPoDetail.orderDate,
@@ -1382,18 +1384,7 @@ export default function PurchaseOrdersPage() {
               {/* Header Dokumen PO */}
               <div className="border-b-2 border-slate-900 pb-4 mb-5">
                 <div className="flex flex-col sm:flex-row justify-between items-start gap-4">
-                  <div>
-                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                      PT. Pesat Jaya Barokah
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      Cold Chain Logistic & Ice Cream Distribution Hub
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
-                    </p>
-                    <p className="text-xs text-slate-600">Telp: (021) 8899-7711 • Fax: (021) 8899-7722</p>
-                  </div>
+                  <CompanyIdentity compact />
                   <div className="text-left sm:text-right">
                     <div className="inline-block border-2 border-slate-900 px-3 py-1 font-black text-sm tracking-wider uppercase bg-slate-100">
                       SURAT PESANAN (PURCHASE ORDER)
@@ -1429,7 +1420,7 @@ export default function PurchaseOrdersPage() {
                     GUDANG PENERIMAAN / ALAMAT BONGKAR:
                   </p>
                   <p className="font-bold text-slate-900">
-                    Gudang Pusat Cold Storage PT. Pesat Jaya Barokah
+                    Gudang Penerimaan · {COMPANY_INFO.name}
                   </p>
                   <p className="text-slate-600 mt-0.5">
                     Zona Loading Dock Reefer (Suhu Standar ≤ -18°C)
@@ -1574,8 +1565,8 @@ export default function PurchaseOrdersPage() {
                 Tutup
               </button>
               <button
-                onClick={() => {
-                  generatePurchaseOrderPdf({
+                onClick={async () => {
+                  await generatePurchaseOrderPdf({
                     poNumber: selectedPoForPrint.poNumber,
                     supplierName: selectedPoForPrint.supplierName,
                     orderDate: selectedPoForPrint.orderDate,
@@ -1622,17 +1613,7 @@ export default function PurchaseOrdersPage() {
               {/* Header Rekap PO */}
               <div className="border-b-2 border-slate-900 pb-4 mb-5">
                 <div className="flex justify-between items-start">
-                  <div>
-                    <h2 className="text-xl font-black tracking-tight text-slate-900 uppercase">
-                      PT. Pesat Jaya Barokah
-                    </h2>
-                    <p className="text-xs text-slate-600">
-                      Cold Chain Logistic & Ice Cream Distribution Hub
-                    </p>
-                    <p className="text-xs text-slate-600">
-                      Kawasan Pergudangan Rantai Dingin Terpadu Blok C-12, Jakarta
-                    </p>
-                  </div>
+                  <CompanyIdentity compact />
                   <div className="text-right">
                     <div className="inline-block border-2 border-slate-900 px-3 py-1 font-black text-sm tracking-wider uppercase bg-slate-100">
                       REKAPITULASI PURCHASE ORDER (PO)
@@ -1717,8 +1698,8 @@ export default function PurchaseOrdersPage() {
                 Tutup
               </button>
               <button
-                onClick={() => {
-                  generatePoListPdf(
+                onClick={async () => {
+                  await generatePoListPdf(
                     filteredPos.map((p) => ({
                       poNumber: p.poNumber,
                       supplierName: p.supplierName,

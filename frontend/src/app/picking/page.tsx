@@ -26,6 +26,7 @@ import {
   Download,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CompanyIdentity } from "@/components/company-identity";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { generatePickingListPdf } from "@/lib/pdf-generator";
 import Pagination from "@/components/ui/pagination";
@@ -1034,8 +1035,8 @@ export default function PickingListPage() {
               </div>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => {
-                    generatePickingListPdf({
+                  onClick={async () => {
+                    await generatePickingListPdf({
                       plNumber: activePL.plNumber,
                       soNumber: activePL.soNumber,
                       customerName: activePL.customerName,
@@ -1080,17 +1081,7 @@ export default function PickingListPage() {
             <div className="flex-1 overflow-y-auto p-8 bg-white text-slate-900 dark:text-slate-900 printable-document">
               {/* Kop Surat Dokumen */}
               <div className="flex items-start justify-between border-b-2 border-slate-800 pb-4 mb-6">
-                <div>
-                  <h2 className="text-xl font-black tracking-wider text-slate-900 uppercase">
-                    PT. Pesat Jaya Barokah
-                  </h2>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    Unit Operasional Logistik &amp; Pergudangan Cold Storage
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    SOP Rantai Dingin: Batas Maksimal Kerja di Cold Room 25 Menit per Sesi
-                  </p>
-                </div>
+                <CompanyIdentity compact />
                 <div className="text-right">
                   <div className="inline-block px-3 py-1 bg-blue-600 text-white font-black text-sm tracking-widest uppercase mb-1">
                     PICKING LIST (FEFO)
