@@ -67,6 +67,13 @@ interface SupplierOption {
   phone?: string;
 }
 
+interface PurchaseOrderSummary {
+  purchaseOrderCount: number;
+  totalDpp: number;
+  totalTax: number;
+  totalInvoice: number;
+}
+
 // Default standard purchase prices (DPP per Dus) from Price_list & sample po.jpeg
 const DEFAULT_PO_PRICES: Record<string, number> = {
   "KRD-BLU-60": 64865,
@@ -120,6 +127,7 @@ export default function PurchaseOrdersPage() {
   const [poPage, setPoPage] = useState(1);
   const [poPageSize, setPoPageSize] = useState(10);
   const [poMeta, setPoMeta] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 });
+  const [poSummary, setPoSummary] = useState<PurchaseOrderSummary | null>(null);
   const [isLoadingPo, setIsLoadingPo] = useState(true);
   const [poError, setPoError] = useState<string | null>(null);
   const [modalPage, setModalPage] = useState(1);
@@ -151,6 +159,22 @@ export default function PurchaseOrdersPage() {
         endDate: endDate || undefined,
       });
       setPoMeta(result.meta);
+      const summary = result.summary as Record<string, unknown> | undefined;
+      const summaryValues = [
+        summary?.purchaseOrderCount,
+        summary?.totalDpp,
+        summary?.totalTax,
+        summary?.totalInvoice,
+      ].map(Number);
+      if (!summary || summaryValues.some((value) => !Number.isFinite(value))) {
+        throw new Error("Ringkasan pembelian dari database tidak valid.");
+      }
+      setPoSummary({
+        purchaseOrderCount: summaryValues[0],
+        totalDpp: summaryValues[1],
+        totalTax: summaryValues[2],
+        totalInvoice: summaryValues[3],
+      });
       const data = result.items;
       if (!Array.isArray(data) || data.length === 0) {
         setPoList([]);
@@ -193,6 +217,7 @@ export default function PurchaseOrdersPage() {
       console.error("Failed fetching PO from PostgreSQL:", err);
       setPoError(err instanceof Error ? err.message : "Gagal memuat Purchase Order.");
       setPoList([]);
+      setPoSummary(null);
       setPoMeta((current) => ({ ...current, total: 0, totalPages: 0 }));
     } finally {
       setIsLoadingPo(false);
@@ -792,6 +817,70 @@ export default function PurchaseOrdersPage() {
         </div>
       </div>
 
+      <section>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Ringkasan Pembelian
+            </h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Akumulasi seluruh PO sesuai filter yang aktif.
+            </p>
+          </div>
+          {isLoadingPo && (
+            <span className="text-xs text-slate-500 dark:text-slate-400">Memuat ringkasan...</span>
+          )}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {[
+            {
+              label: "Jumlah Purchase Order",
+              value: poSummary ? poSummary.purchaseOrderCount.toLocaleString("id-ID") : "—",
+              icon: Receipt,
+              accent: "text-cyan-600 dark:text-cyan-400",
+            },
+            {
+              label: "Total Pembelian DPP",
+              value: poSummary ? formatRupiah(poSummary.totalDpp) : "—",
+              icon: Layers,
+              accent: "text-indigo-600 dark:text-indigo-400",
+            },
+            {
+              label: "Total PPN",
+              value: poSummary ? formatRupiah(poSummary.totalTax) : "—",
+              icon: Building2,
+              accent: "text-amber-600 dark:text-amber-400",
+            },
+            {
+              label: "Total Nilai Faktur",
+              value: poSummary ? formatRupiah(poSummary.totalInvoice) : "—",
+              icon: Package,
+              accent: "text-emerald-600 dark:text-emerald-400",
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <article
+                key={item.label}
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {item.label}
+                    </p>
+                    <p className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
+                      {item.value}
+                    </p>
+                  </div>
+                  <Icon className={`h-5 w-5 shrink-0 ${item.accent}`} />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
       {/* PO Table */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
@@ -803,7 +892,7 @@ export default function PurchaseOrdersPage() {
                 <th className="px-5 py-4 font-semibold">Tgl Order</th>
                 <th className="px-5 py-4 font-semibold">Estimasi Tiba</th>
                 <th className="px-5 py-4 font-semibold">Status</th>
-                <th className="px-5 py-4 font-semibold text-right">Total Nilai DPP</th>
+                <th className="px-5 py-4 font-semibold text-right">Total Nilai Faktur</th>
                 <th className="px-5 py-4 font-semibold text-center">Aksi</th>
               </tr>
             </thead>
@@ -1051,16 +1140,31 @@ export default function PurchaseOrdersPage() {
                 <div className="w-full md:w-80 shrink-0 text-right space-y-1.5 border-t md:border-t-0 md:border-l border-slate-200 dark:border-slate-800 pt-3 md:pt-0 md:pl-4">
                   <div className="flex justify-between text-slate-600 dark:text-slate-400">
                     <span>DPP (Dasar Pengenaan Pajak):</span>
-                    <span className="font-mono font-semibold">{formatRupiah(selectedPoDetail.totalAmount)}</span>
+                    <span className="font-mono font-semibold">
+                      {formatRupiah(
+                        selectedPoDetail.items.reduce(
+                          (sum, item) => sum + item.orderedQty * item.unitPrice,
+                          0,
+                        ),
+                      )}
+                    </span>
                   </div>
                   <div className="flex justify-between text-slate-600 dark:text-slate-400">
                     <span>PPN 11%:</span>
-                    <span className="font-mono font-semibold">{formatRupiah(Math.round(selectedPoDetail.totalAmount * 0.11))}</span>
+                    <span className="font-mono font-semibold">
+                      {formatRupiah(
+                        selectedPoDetail.totalAmount -
+                          selectedPoDetail.items.reduce(
+                            (sum, item) => sum + item.orderedQty * item.unitPrice,
+                            0,
+                          ),
+                      )}
+                    </span>
                   </div>
                   <div className="flex justify-between font-bold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-1.5">
                     <span>Total Nilai Faktur:</span>
                     <span className="font-mono text-cyan-600 dark:text-cyan-400">
-                      {formatRupiah(Math.round(selectedPoDetail.totalAmount * 1.11))}
+                      {formatRupiah(selectedPoDetail.totalAmount)}
                     </span>
                   </div>
                 </div>
@@ -1638,7 +1742,7 @@ export default function PurchaseOrdersPage() {
                     <th className="p-2 border-r border-slate-300 text-center">TGL ORDER</th>
                     <th className="p-2 border-r border-slate-300 text-center">ESTIMASI TIBA</th>
                     <th className="p-2 border-r border-slate-300 text-center">STATUS</th>
-                    <th className="p-2 text-right">TOTAL NILAI DPP</th>
+                    <th className="p-2 text-right">TOTAL NILAI FAKTUR</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -1665,7 +1769,7 @@ export default function PurchaseOrdersPage() {
                 <tfoot>
                   <tr className="bg-slate-100 font-bold border-t-2 border-slate-300">
                     <td colSpan={6} className="p-2.5 text-right border-r border-slate-300 text-slate-900 uppercase">
-                      TOTAL NILAI KESELURUHAN (DPP):
+                      TOTAL NILAI KESELURUHAN (FAKTUR):
                     </td>
                     <td className="p-2.5 text-right font-mono font-black text-slate-900">
                       {formatRupiah(filteredPos.reduce((sum, p) => sum + (p.totalAmount || 0), 0))}

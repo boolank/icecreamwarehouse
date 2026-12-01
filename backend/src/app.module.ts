@@ -51,6 +51,11 @@ import { ReturnOrder } from './modules/returns/entities/return-order.entity';
 import { ReturnOrderItem } from './modules/returns/entities/return-order-item.entity';
 import { StockOpname } from './modules/opname/entities/stock-opname.entity';
 import { StockOpnameItem } from './modules/opname/entities/stock-opname-item.entity';
+import { SupplierBonusProgram } from './modules/inbound/entities/supplier-bonus-program.entity';
+import { SupplierBonusPeriod } from './modules/inbound/entities/supplier-bonus-period.entity';
+import { SupplierBonusPeriodSource } from './modules/inbound/entities/supplier-bonus-period-source.entity';
+import { SupplierBonusReceipt } from './modules/inbound/entities/supplier-bonus-receipt.entity';
+import { SupplierBonusReceiptItem } from './modules/inbound/entities/supplier-bonus-receipt-item.entity';
 
 @Module({
   imports: [
@@ -105,6 +110,11 @@ import { StockOpnameItem } from './modules/opname/entities/stock-opname-item.ent
           ReturnOrderItem,
           StockOpname,
           StockOpnameItem,
+          SupplierBonusProgram,
+          SupplierBonusPeriod,
+          SupplierBonusPeriodSource,
+          SupplierBonusReceipt,
+          SupplierBonusReceiptItem,
         ],
         synchronize: false, // Gunakan migration / DDL script
         logging: config.get<string>('NODE_ENV') === 'development',

@@ -311,6 +311,35 @@ Ambil profil user yang sedang login.
 }
 ```
 
+### Program Bonus Produk Supplier
+Bonus dihitung dari total kuantitas inbound dalam Dus dari semua SKU selama satu bulan, dikurangi retur supplier yang disetujui. Kuantitas per SKU dikonversi memakai faktor UOM DUS produk masing-masing. Periode hanya dapat difinalisasi setelah bulan berakhir. Penerimaan bonus tidak memakai PO, tidak menambah utang supplier atau pajak, dan mencatat stok jual serta jurnal alokasi biaya.
+
+| Method | Endpoint | Deskripsi | Role |
+|---|---|---|---|
+| `GET` | `/inbound/supplier-bonus/programs` | Daftar program target bonus supplier | Semua |
+| `POST` | `/inbound/supplier-bonus/programs` | Membuat program target bulanan | Admin Sistem, Manajer Operasional |
+| `PATCH` | `/inbound/supplier-bonus/programs/:id/status` | Mengaktifkan atau menonaktifkan program | Admin Sistem, Manajer Operasional |
+| `GET` | `/inbound/supplier-bonus/periods?month=YYYY-MM` | Progres, entitlement, dan status periode | Semua |
+| `POST` | `/inbound/supplier-bonus/periods/close` | Membekukan snapshot pembelian serta hak bonus | Admin Sistem, Manajer Operasional |
+| `GET` | `/inbound/supplier-bonus/receipts?month=YYYY-MM` | Riwayat penerimaan bonus | Semua |
+| `POST` | `/inbound/supplier-bonus/receipts` | QC dan penerimaan bonus parsial/non-PO | Admin Sistem, Staf Gudang, Manajer Operasional |
+
+**Contoh program:**
+```json
+{
+  "supplierId": 1,
+  "targetPurchaseQuantityDus": 1000,
+  "bonusQuantityDus": 50,
+  "effectiveFrom": "2026-11-01"
+}
+```
+
+Dengan target 1.000 Dus dan bonus 50 Dus, pembelian 300 + 600 + 1.000 Dus lintas SKU menghasilkan 1.900 Dus eligible dan hak bonus 50 Dus. Hak dihitung per kelipatan penuh target. Hanya barang inbound yang diterima dan lolos QC yang dihitung; retur supplier yang disetujui mengurangi kuantitas eligible.
+
+Setiap baris penerimaan memilih SKU bonus sendiri, sehingga hak bonus dapat diterima sebagai beberapa SKU dan batch. Kuantitas tiap baris dikonversi ke Dus berdasarkan UOM DUS produk dan dijumlahkan terhadap sisa hak bonus. Biaya referensi per base UOM pada baris digunakan hanya untuk alokasi nilai bonus ke persediaan/HPP; biaya ini bukan tagihan supplier. Penerimaan mencatat UOM, kuantitas, nomor batch, kedaluwarsa, lokasi freezer, dan QC suhu truk (maksimal -18°C), serta menolak kuantitas yang melebihi sisa hak.
+
+Jurnal penerimaan bonus mendebit Persediaan untuk nilai barang bonus dan mengkredit Persediaan eligible serta HPP sesuai porsi stok yang masih ada dan barang eligible yang telah terjual. Tidak dibuat baris Utang Usaha maupun PPN.
+
 ---
 
 ## MODUL 5 — INVENTORY MANAGEMENT

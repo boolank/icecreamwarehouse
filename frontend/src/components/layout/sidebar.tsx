@@ -38,6 +38,7 @@ import {
   Wallet,
   Tags,
   BarChart3,
+  Gift,
 } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/company";
 
@@ -77,6 +78,7 @@ const menuGroups: MenuGroup[] = [
     items: [
       { title: "Purchase Order Receiving", href: "/inbound/po", icon: Inbox },
       { title: "Pemeriksaan QC Suhu & Batch", href: "/inbound/qc", icon: ShieldCheck },
+      { title: "Bonus Produk Supplier", href: "/inbound/supplier-bonus", icon: Gift },
     ],
   },
   {

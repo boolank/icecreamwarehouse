@@ -5,7 +5,7 @@ import {
   UnprocessableEntityException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository, DataSource } from "typeorm";
+import { Repository, DataSource, SelectQueryBuilder } from "typeorm";
 import { PurchaseOrder } from "./entities/purchase-order.entity";
 import { PurchaseOrderItem } from "./entities/purchase-order-item.entity";
 import { ProductBatch } from "./entities/product-batch.entity";
@@ -151,23 +151,65 @@ export class InboundService {
       .leftJoinAndSelect("items.productUom", "productUom")
       .orderBy("po.id", "DESC");
 
+    this.applyPurchaseOrderFilters(qb, query, status);
+    const result = await paginateQuery(qb, query);
+    if (Array.isArray(result)) {
+      return result;
+    }
+
+    const summary = await this.poRepo
+      .createQueryBuilder("po")
+      .leftJoin("po.supplier", "supplier")
+      .select("COUNT(po.id)", "purchaseOrderCount")
+      .addSelect("COALESCE(SUM(po.totalAmount), 0)", "totalInvoice")
+      .addSelect(
+        `COALESCE(SUM((
+          SELECT COALESCE(SUM(poi.ordered_qty * poi.unit_price), 0)
+          FROM purchase_order_items poi
+          WHERE poi.po_id = po.id
+        )), 0)`,
+        "totalDpp",
+      );
+    this.applyPurchaseOrderFilters(summary, query, status);
+    const totals = await summary.getRawOne<{
+      purchaseOrderCount: string;
+      totalDpp: string;
+      totalInvoice: string;
+    }>();
+    const totalDpp = Number(totals?.totalDpp || 0);
+    const totalInvoice = Number(totals?.totalInvoice || 0);
+
+    return {
+      ...result,
+      summary: {
+        purchaseOrderCount: Number(totals?.purchaseOrderCount || 0),
+        totalDpp,
+        totalTax: Math.round((totalInvoice - totalDpp + Number.EPSILON) * 100) / 100,
+        totalInvoice,
+      },
+    };
+  }
+
+  private applyPurchaseOrderFilters(
+    queryBuilder: SelectQueryBuilder<PurchaseOrder>,
+    query: PaginationQueryDto,
+    status?: string,
+  ): void {
     if (query.search?.trim()) {
-      qb.andWhere(
+      queryBuilder.andWhere(
         "(po.poNumber ILIKE :search OR supplier.name ILIKE :search)",
         { search: `%${escapeLikeTerm(query.search.trim())}%` }
       );
     }
     if (query.startDate) {
-      qb.andWhere("po.orderDate >= :startDate", { startDate: query.startDate });
+      queryBuilder.andWhere("po.orderDate >= :startDate", { startDate: query.startDate });
     }
     if (query.endDate) {
-      qb.andWhere("po.orderDate <= :endDate", { endDate: query.endDate });
+      queryBuilder.andWhere("po.orderDate <= :endDate", { endDate: query.endDate });
     }
     if (status) {
-      qb.andWhere("po.status = :status", { status });
+      queryBuilder.andWhere("po.status = :status", { status });
     }
-
-    return paginateQuery(qb, query);
   }
 
   /**

@@ -346,6 +346,14 @@ export const api = {
 
   // 4. MASTER SUPPLIERS & CUSTOMERS
   suppliers: {
+    getAllOrThrow: async () => {
+      const res = await apiClient.get("/suppliers");
+      const data = res.data?.data || res.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons daftar supplier tidak valid.");
+      }
+      return data;
+    },
     getAll: async () => {
       try {
         const res = await apiClient.get("/suppliers");
@@ -486,6 +494,73 @@ export const api = {
     },
     getStocksPage: (params: ListQuery) =>
       getPaginated<any>("/inbound/stocks", params),
+    getSupplierBonusPrograms: async () => {
+      const res = await apiClient.get("/inbound/supplier-bonus/programs");
+      return res.data?.data || res.data;
+    },
+    createSupplierBonusProgram: async (data: {
+      supplierId: number;
+      targetPurchaseQuantityDus: number;
+      bonusQuantityDus: number;
+      effectiveFrom: string;
+      effectiveTo?: string;
+      notes?: string;
+    }) => {
+      const res = await apiClient.post("/inbound/supplier-bonus/programs", data);
+      return res.data?.data || res.data;
+    },
+    setSupplierBonusProgramStatus: async (id: number, isActive: boolean) => {
+      const res = await apiClient.patch(
+        `/inbound/supplier-bonus/programs/${id}/status`,
+        { isActive },
+      );
+      return res.data?.data || res.data;
+    },
+    getSupplierBonusPeriods: async (month: string) => {
+      const res = await apiClient.get("/inbound/supplier-bonus/periods", {
+        params: { month },
+      });
+      return res.data?.data || res.data;
+    },
+    closeSupplierBonusPeriod: async (data: {
+      programId: number;
+      periodMonth: string;
+    }) => {
+      const res = await apiClient.post(
+        "/inbound/supplier-bonus/periods/close",
+        data,
+      );
+      return res.data?.data || res.data;
+    },
+    getSupplierBonusReceipts: async (month?: string) => {
+      const res = await apiClient.get("/inbound/supplier-bonus/receipts", {
+        params: month ? { month } : {},
+      });
+      return res.data?.data || res.data;
+    },
+    receiveSupplierBonus: async (data: {
+      periodId: number;
+      receivedDate?: string;
+      truckTemperature: number;
+      notes?: string;
+      items: {
+        productId: number;
+        inputQuantity: number;
+        inputUomId: number;
+        referenceUnitCost: number;
+        batchNumber: string;
+        productionDate?: string;
+        expiredDate: string;
+        freezerLocationId: number;
+        notes?: string;
+      }[];
+    }) => {
+      const res = await apiClient.post(
+        "/inbound/supplier-bonus/receipts",
+        data,
+      );
+      return res.data?.data || res.data;
+    },
   },
 
   // 6. INVENTORY

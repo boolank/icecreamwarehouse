@@ -195,6 +195,7 @@ export default function GeneralJournalPage() {
           >
             <option value="ALL">Semua Transaksi</option>
             <option value="INBOUND">Penerimaan Pasokan (PO)</option>
+            <option value="SUPPLIER_BONUS">Alokasi Biaya Bonus Supplier</option>
             <option value="OUTBOUND_REV">Penjualan (Sales Order)</option>
             <option value="OUTBOUND_COGS">Beban Pokok Penjualan (HPP)</option>
             <option value="SPOILAGE_WRITEOFF">Pemusnahan (Spoilage)</option>

@@ -652,9 +652,9 @@ export class AccountingReportsService {
       const qty = Number(row.totalQtyBase || 0);
       const ref = row.refDoc || "";
 
-      if (row.type === "INBOUND") {
+      if (row.type === "INBOUND" || row.type === "SUPPLIER_BONUS") {
         item.inflowBase += qty;
-        if (ref) item.inflowDocs.add(ref);
+        if (ref) item.inflowDocs.add(`${row.type}:${ref}`);
       } else if (row.type === "OUTBOUND") {
         item.outflowBase += qty;
         if (ref) item.outflowDocs.add(ref);
@@ -701,7 +701,11 @@ export class AccountingReportsService {
       const inflowDesc =
         txData.inflowDocs.size > 0
           ? Array.from(txData.inflowDocs)
-              .map((d) => `Penerimaan ${d} (Inbound QC)`)
+              .map((doc) =>
+                doc.startsWith("SUPPLIER_BONUS:")
+                  ? `Bonus supplier ${doc.slice("SUPPLIER_BONUS:".length)}`
+                  : `Penerimaan ${doc.slice("INBOUND:".length)} (Inbound QC)`,
+              )
               .join(", ")
           : inflowPcs > 0
           ? "Penerimaan Stok (Inbound QC)"

@@ -19,11 +19,21 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { PaginationQueryDto } from "../../common/dto/pagination-query.dto";
+import { SupplierBonusService } from "./supplier-bonus.service";
+import {
+  CloseSupplierBonusPeriodDto,
+  CreateSupplierBonusProgramDto,
+  ReceiveSupplierBonusDto,
+  SetSupplierBonusProgramStatusDto,
+} from "./dto/supplier-bonus.dto";
 
 @Controller("inbound")
 @UseGuards(JwtAuthGuard, RolesGuard)
 export class InboundController {
-  constructor(private readonly inboundService: InboundService) {}
+  constructor(
+    private readonly inboundService: InboundService,
+    private readonly supplierBonusService: SupplierBonusService,
+  ) {}
 
   @Post("po")
   @Roles("ADMIN_SISTEM", "STAF_GUDANG", "MANAJER_OPERASIONAL")
@@ -129,6 +139,58 @@ export class InboundController {
   @Get("stocks")
   async getInventoryStocks(@Query() query: PaginationQueryDto) {
     return this.inboundService.getInventoryStocks(query);
+  }
+
+  @Get("supplier-bonus/programs")
+  async getSupplierBonusPrograms() {
+    return this.supplierBonusService.getPrograms();
+  }
+
+  @Post("supplier-bonus/programs")
+  @Roles("ADMIN_SISTEM", "MANAJER_OPERASIONAL")
+  async createSupplierBonusProgram(
+    @Body() dto: CreateSupplierBonusProgramDto,
+    @CurrentUser() user: any,
+  ) {
+    return this.supplierBonusService.createProgram(dto, user?.userId);
+  }
+
+  @Patch("supplier-bonus/programs/:id/status")
+  @Roles("ADMIN_SISTEM", "MANAJER_OPERASIONAL")
+  async setSupplierBonusProgramStatus(
+    @Param("id", ParseIntPipe) id: number,
+    @Body() dto: SetSupplierBonusProgramStatusDto,
+    @CurrentUser() user: any,
+  ) {
+    return this.supplierBonusService.setProgramStatus(id, dto.isActive, user?.userId);
+  }
+
+  @Get("supplier-bonus/periods")
+  async getSupplierBonusPeriods(@Query("month") month: string) {
+    return this.supplierBonusService.getPeriods(month);
+  }
+
+  @Post("supplier-bonus/periods/close")
+  @Roles("ADMIN_SISTEM", "MANAJER_OPERASIONAL")
+  async closeSupplierBonusPeriod(
+    @Body() dto: CloseSupplierBonusPeriodDto,
+    @CurrentUser() user: any,
+  ) {
+    return this.supplierBonusService.closePeriod(dto, user?.userId);
+  }
+
+  @Get("supplier-bonus/receipts")
+  async getSupplierBonusReceipts(@Query("month") month?: string) {
+    return this.supplierBonusService.getReceipts(month);
+  }
+
+  @Post("supplier-bonus/receipts")
+  @Roles("ADMIN_SISTEM", "STAF_GUDANG", "MANAJER_OPERASIONAL")
+  async receiveSupplierBonus(
+    @Body() dto: ReceiveSupplierBonusDto,
+    @CurrentUser() user: any,
+  ) {
+    return this.supplierBonusService.receiveBonus(dto, user?.userId);
   }
 }
 

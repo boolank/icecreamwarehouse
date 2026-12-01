@@ -299,6 +299,100 @@ export class JournalEngineService {
     }
   }
 
+  async createSupplierBonusAllocationJournal(params: {
+    receiptNumber: string;
+    supplierName: string;
+    transactionDate: string;
+    totalCost: number;
+    inventoryCostReduction: number;
+    cogsCostReduction: number;
+    userId?: number;
+    queryRunner: QueryRunner;
+  }): Promise<JournalEntry> {
+    const {
+      receiptNumber,
+      supplierName,
+      transactionDate,
+      totalCost,
+      inventoryCostReduction,
+      cogsCostReduction,
+      userId,
+      queryRunner,
+    } = params;
+    const roundedTotal = Math.round(totalCost * 100) / 100;
+    const roundedInventoryReduction =
+      Math.round(inventoryCostReduction * 100) / 100;
+    const roundedCogsReduction = Math.round(cogsCostReduction * 100) / 100;
+
+    if (
+      roundedTotal <= 0 ||
+      roundedInventoryReduction < 0 ||
+      roundedCogsReduction < 0 ||
+      Math.abs(
+        roundedInventoryReduction + roundedCogsReduction - roundedTotal,
+      ) >= 0.01
+    ) {
+      throw new BadRequestException(
+        "Alokasi biaya bonus harus seimbang dan bernilai positif.",
+      );
+    }
+
+    const entryNumber = await this.generateEntryNumber(queryRunner);
+    const inventoryAccount = await this.getAccountByNumber("1130", queryRunner);
+    const cogsAccount = await this.getAccountByNumber("5101", queryRunner);
+    const journal = queryRunner.manager.create(JournalEntry, {
+      entryNumber,
+      transactionDate,
+      referenceType: "SUPPLIER_BONUS",
+      referenceCode: receiptNumber,
+      description: `Alokasi biaya rebate bonus supplier ${supplierName} (${receiptNumber})`,
+      totalDebit: roundedTotal,
+      totalCredit: roundedTotal,
+      isPosted: true,
+      createdBy: userId,
+      postedBy: userId,
+      postedAt: new Date(),
+    });
+    const savedJournal = await queryRunner.manager.save(journal);
+    const lines: JournalLine[] = [
+      queryRunner.manager.create(JournalLine, {
+        journalId: savedJournal.id,
+        accountId: inventoryAccount.id,
+        description: `Persediaan barang bonus supplier ${receiptNumber}`,
+        debitAmount: roundedTotal,
+        creditAmount: 0,
+      }),
+    ];
+
+    if (roundedInventoryReduction > 0) {
+      lines.push(
+        queryRunner.manager.create(JournalLine, {
+          journalId: savedJournal.id,
+          accountId: inventoryAccount.id,
+          description: `Pengurangan biaya persediaan barang eligible ${receiptNumber}`,
+          debitAmount: 0,
+          creditAmount: roundedInventoryReduction,
+        }),
+      );
+    }
+
+    if (roundedCogsReduction > 0) {
+      lines.push(
+        queryRunner.manager.create(JournalLine, {
+          journalId: savedJournal.id,
+          accountId: cogsAccount.id,
+          description: `Pengurangan HPP rebate supplier ${receiptNumber}`,
+          debitAmount: 0,
+          creditAmount: roundedCogsReduction,
+        }),
+      );
+    }
+
+    await queryRunner.manager.save(lines);
+    savedJournal.lines = lines;
+    return savedJournal;
+  }
+
   /**
    * Otomasi Jurnal Penjualan Ganda Outbound:
    * Jurnal 1: Pendapatan & Piutang Usaha

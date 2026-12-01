@@ -44,7 +44,7 @@ export class ProductBatch {
     name: "cost_price_per_base_uom",
     type: "decimal",
     precision: 12,
-    scale: 2,
+    scale: 6,
   })
   costPricePerBaseUom: number;
 

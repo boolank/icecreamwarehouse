@@ -22,7 +22,7 @@ export class InventoryTransaction {
   transactionCode: string;
 
   @Column({ name: "transaction_type", length: 20 })
-  transactionType: string; // 'INBOUND' | 'OUTBOUND' | 'BREAKDOWN' | 'ADJUSTMENT' | 'SPOILAGE'
+  transactionType: string; // Includes 'SUPPLIER_BONUS' for non-PO bonus stock receipts.
 
   @Column({ name: "reference_doc", length: 30, nullable: true })
   referenceDoc: string;
@@ -79,7 +79,7 @@ export class InventoryTransaction {
     name: "unit_cost",
     type: "decimal",
     precision: 12,
-    scale: 2,
+    scale: 6,
     nullable: true,
   })
   unitCost: number;
