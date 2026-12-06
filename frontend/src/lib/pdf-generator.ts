@@ -2160,3 +2160,490 @@ export async function generatePickingListPdf(data: PickingListPdfData) {
   openOrDownloadPdf(doc, `${cleanPl}.pdf`);
 }
 
+export interface ExecutiveSummaryPdfData {
+  period: {
+    month: string;
+    label: string;
+    startDate: string;
+    endDate: string;
+  };
+  financial: {
+    incomeStatement: {
+      totalRevenue: number;
+      totalCogs: number;
+      grossProfit: number;
+      grossMarginPct: number;
+      totalExpense: number;
+      netOperatingIncome: number;
+      netMarginPct: number;
+      revenueItems: Array<{ accountCode: string; accountName: string; amount: number }>;
+      cogsItems: Array<{ accountCode: string; accountName: string; amount: number }>;
+      expenseItems: Array<{ accountCode: string; accountName: string; amount: number }>;
+    };
+    balanceSheet: {
+      asOfDate: string;
+      isBalanced: boolean;
+      totalCashAndBank: number;
+      totalAssets: number;
+      totalLiabilities: number;
+      totalEquities: number;
+      cumulativeRetainedEarnings: number;
+    };
+    trend: Array<{
+      month: string;
+      label: string;
+      revenue: number;
+      cogs: number;
+      expense: number;
+      netProfit: number;
+    }>;
+  };
+  inventory: {
+    totalSku: number;
+    totalPcs: number;
+    totalDus: number;
+    totalValuation: number;
+    nearExpirySkuCount: number;
+    byZone: Array<{ zone: string; qtyPcs: number; valuation: number }>;
+    topProducts: Array<{
+      sku: string;
+      name: string;
+      qtyDus: number;
+      qtyPcs: number;
+      dusFactor?: number;
+      valuation: number;
+      minDaysToExpiry: number;
+    }>;
+    items?: Array<{
+      sku: string;
+      name: string;
+      qtyDus: number;
+      qtyPcs: number;
+      dusFactor?: number;
+      valuation: number;
+      minDaysToExpiry: number;
+    }>;
+  };
+  purchasing: {
+    totalPoCount: number;
+    totalPoAmount: number;
+    totalOrderedQty: number;
+    totalReceivedQty: number;
+    receivedPoCount: number;
+    items: Array<{
+      poNumber: string;
+      orderDate: string;
+      supplierName: string;
+      status: string;
+      orderedQty: number;
+      receivedQty: number;
+      totalAmount: number;
+    }>;
+  };
+  sales: {
+    totalOrders: number;
+    totalGrossSales: number;
+    totalDiscount: number;
+    totalNetSales: number;
+    paidOrders: number;
+    bySegment: Array<{ segment: string; orders: number; totalAmount: number }>;
+    topProducts: Array<{ sku: string; productName: string; qtyPcs: number; totalSales: number }>;
+  };
+  receivablesAndPayables: {
+    receivableLedgerBalance: number;
+    openReceivableTotal: number;
+    openReceivableCount: number;
+    overdueReceivableCount: number;
+    openReceivables: Array<{
+      soNumber: string;
+      customerName: string;
+      orderDate: string;
+      dueDate: string;
+      amount: number;
+      isOverdue: boolean;
+    }>;
+    payableLedgerBalance: number;
+    openPayableTotal: number;
+    openPayableCount: number;
+    openPayables: Array<{
+      poNumber: string;
+      supplierName: string;
+      orderDate: string;
+      totalAmount: number;
+      paidAmount: number;
+      remainingAmount: number;
+    }>;
+    totalActiveLoans: number;
+    activeLoans: Array<{
+      loanCode: string;
+      facilityName: string;
+      creditorName: string;
+      remainingPrincipal: number;
+    }>;
+  };
+}
+
+/**
+ * Generate PDF Laporan Ringkasan Eksekutif Bulanan untuk Pemilik & Pemodal
+ */
+export async function generateExecutiveSummaryPdf(data: ExecutiveSummaryPdfData) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  await addCompanyHeader(
+    doc,
+    "LAPORAN RINGKASAN EKSEKUTIF",
+    `EXEC-${data.period.month}`,
+    `Periode: ${data.period.label} (${data.period.startDate} s.d. ${data.period.endDate})`
+  );
+
+  let y = 44;
+
+  const ensureSpace = (neededHeight: number) => {
+    if (y + neededHeight > pageHeight - 20) {
+      doc.addPage();
+      y = 18;
+    }
+  };
+
+  const drawSectionTitle = (title: string) => {
+    ensureSpace(14);
+    doc.setFillColor(15, 23, 42);
+    doc.rect(margin, y, 2.5, 5.5, "F");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(title, margin + 5, y + 4.2);
+    y += 8;
+  };
+
+  // 1. Kartu KPI Utama (2 baris x 3 kolom)
+  const inc = data.financial.incomeStatement;
+  const bs = data.financial.balanceSheet;
+  const rp = data.receivablesAndPayables;
+
+  const kpis = [
+    { label: "PENDAPATAN PENJUALAN", val: formatRupiahPdf(inc.totalRevenue), color: [8, 145, 178] as [number, number, number] },
+    { label: `LABA KOTOR (${inc.grossMarginPct}%)`, val: formatRupiahPdf(inc.grossProfit), color: [16, 185, 129] as [number, number, number] },
+    { label: `LABA BERSIH (${inc.netMarginPct}%)`, val: formatRupiahPdf(inc.netOperatingIncome), color: inc.netOperatingIncome >= 0 ? ([5, 150, 105] as [number, number, number]) : ([225, 29, 72] as [number, number, number]) },
+    { label: "BEBAN OPERASIONAL", val: formatRupiahPdf(inc.totalExpense), color: [217, 119, 6] as [number, number, number] },
+    { label: "KAS & BANK (POSISI AKHIR)", val: formatRupiahPdf(bs.totalCashAndBank), color: [37, 99, 235] as [number, number, number] },
+    { label: "VALUASI STOK SAAT INI", val: formatRupiahPdf(data.inventory.totalValuation), color: [124, 58, 237] as [number, number, number] },
+  ];
+
+  const cardW = (contentWidth - 6) / 3;
+  const cardH = 15;
+  kpis.forEach((k, idx) => {
+    const col = idx % 3;
+    const row = Math.floor(idx / 3);
+    const cx = margin + col * (cardW + 3);
+    const cy = y + row * (cardH + 3);
+
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(cx, cy, cardW, cardH, 1.5, 1.5, "FD");
+    doc.setFillColor(k.color[0], k.color[1], k.color[2]);
+    doc.rect(cx, cy, 1.8, cardH, "F");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(k.label, cx + 4, cy + 5);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(k.val, cx + 4, cy + 11.5);
+  });
+
+  y += cardH * 2 + 10;
+
+  // 2. Grafik Vektor Tren Kinerja Keuangan 6 Bulan
+  drawSectionTitle("1. GRAFIK TREN KINERJA KEUANGAN (6 BULAN TERAKHIR)");
+  ensureSpace(48);
+
+  const chartX = margin;
+  const chartY = y;
+  const chartW = contentWidth;
+  const chartH = 42;
+
+  doc.setFillColor(250, 252, 255);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(chartX, chartY, chartW, chartH, 1.5, 1.5, "FD");
+
+  // Legend
+  const legends = [
+    { name: "Pendapatan", color: [8, 145, 178] as [number, number, number] },
+    { name: "HPP", color: [245, 158, 11] as [number, number, number] },
+    { name: "Laba Bersih", color: [16, 185, 129] as [number, number, number] },
+  ];
+  let lx = chartX + 4;
+  legends.forEach((lg) => {
+    doc.setFillColor(lg.color[0], lg.color[1], lg.color[2]);
+    doc.rect(lx, chartY + 3, 3, 2.5, "F");
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(6.5);
+    doc.setTextColor(51, 65, 85);
+    doc.text(lg.name, lx + 4.5, chartY + 5.2);
+    lx += 26;
+  });
+
+  const trend = data.financial.trend || [];
+  const maxTrendVal = Math.max(
+    1,
+    ...trend.flatMap((t) => [Math.abs(t.revenue), Math.abs(t.cogs), Math.abs(t.netProfit)])
+  );
+
+  const plotBottom = chartY + chartH - 7;
+  const plotMaxH = chartH - 16;
+  doc.setDrawColor(203, 213, 225);
+  doc.line(chartX + 4, plotBottom, chartX + chartW - 4, plotBottom);
+
+  const groupW = (chartW - 12) / Math.max(1, trend.length);
+  const barW = Math.min(6, (groupW - 6) / 3);
+
+  trend.forEach((t, idx) => {
+    const gx = chartX + 6 + idx * groupW + (groupW - barW * 3 - 2) / 2;
+    const vals = [
+      { v: t.revenue, color: [8, 145, 178] as [number, number, number] },
+      { v: t.cogs, color: [245, 158, 11] as [number, number, number] },
+      { v: t.netProfit, color: t.netProfit >= 0 ? ([16, 185, 129] as [number, number, number]) : ([225, 29, 72] as [number, number, number]) },
+    ];
+    vals.forEach((b, bIdx) => {
+      const h = Math.max(0.8, (Math.abs(b.v) / maxTrendVal) * plotMaxH);
+      doc.setFillColor(b.color[0], b.color[1], b.color[2]);
+      doc.rect(gx + bIdx * (barW + 1), plotBottom - h, barW, h, "F");
+    });
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(t.label, gx + (barW * 3 + 2) / 2, plotBottom + 4, { align: "center" });
+  });
+
+  y = chartY + chartH + 6;
+
+  // 3. Ringkasan Laporan Keuangan (Laba Rugi & Posisi Neraca)
+  drawSectionTitle("2. LAPORAN KEUANGAN (LABA RUGI PERIODE & POSISI NERACA)");
+
+  autoTable(doc, {
+    startY: y,
+    head: [["Pos Laba Rugi (" + data.period.label + ")", "Nominal", "Pos Neraca (s.d. " + bs.asOfDate + ")", "Nominal"]],
+    body: [
+      ["Pendapatan Penjualan", formatRupiahPdf(inc.totalRevenue), "Total Aset (Kas, Piutang, Stok, dll.)", formatRupiahPdf(bs.totalAssets)],
+      ["Beban Pokok Penjualan (HPP)", `(${formatRupiahPdf(inc.totalCogs)})`, "Total Kewajiban / Utang", formatRupiahPdf(bs.totalLiabilities)],
+      ["Laba Kotor (" + inc.grossMarginPct + "%)", formatRupiahPdf(inc.grossProfit), "Total Ekuitas & Laba Ditahan", formatRupiahPdf(bs.totalEquities)],
+      ["Beban Operasional", `(${formatRupiahPdf(inc.totalExpense)})`, "Laba Tahun Berjalan (Kumulatif)", formatRupiahPdf(bs.cumulativeRetainedEarnings)],
+      [
+        "Laba Bersih Operasional (" + inc.netMarginPct + "%)",
+        formatRupiahPdf(inc.netOperatingIncome),
+        "Status Keseimbangan Neraca",
+        bs.isBalanced ? "SEIMBANG (BALANCED)" : "PERLU REKONSILIASI",
+      ],
+    ],
+    theme: "grid",
+    headStyles: { fillColor: [15, 23, 42], fontSize: 7.5 },
+    bodyStyles: { fontSize: 7.5 },
+    columnStyles: {
+      1: { halign: "right", fontStyle: "bold" },
+      3: { halign: "right", fontStyle: "bold" },
+    },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 7;
+
+  // 4. Penjualan & Top Produk
+  drawSectionTitle("3. RINGKASAN PENJUALAN & PRODUK TERLARIS");
+  autoTable(doc, {
+    startY: y,
+    head: [["Total Order (SO)", "Penjualan Bruto", "Total Diskon", "Penjualan Neto", "SO Lunas"]],
+    body: [[
+      `${data.sales.totalOrders} SO`,
+      formatRupiahPdf(data.sales.totalGrossSales),
+      formatRupiahPdf(data.sales.totalDiscount),
+      formatRupiahPdf(data.sales.totalNetSales),
+      `${data.sales.paidOrders} / ${data.sales.totalOrders} SO`,
+    ]],
+    theme: "striped",
+    headStyles: { fillColor: [8, 145, 178], fontSize: 7.5 },
+    bodyStyles: { fontSize: 8, fontStyle: "bold" },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 4;
+
+  if (data.sales.topProducts.length > 0) {
+    autoTable(doc, {
+      startY: y,
+      head: [["SKU", "Nama Produk Terlaris", "Qty Terjual (Pcs)", "Total Nilai Penjualan"]],
+      body: data.sales.topProducts.slice(0, 8).map((p) => [
+        p.sku,
+        p.productName,
+        `${p.qtyPcs.toLocaleString("id-ID")} Pcs`,
+        formatRupiahPdf(p.totalSales),
+      ]),
+      theme: "grid",
+      headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.2 },
+      columnStyles: { 2: { halign: "right" }, 3: { halign: "right", fontStyle: "bold" } },
+      margin: { left: margin, right: margin },
+    });
+    y = (doc as any).lastAutoTable.finalY + 7;
+  }
+
+  // 5. PO & Penerimaan Barang
+  drawSectionTitle("4. RINGKASAN PURCHASE ORDER (PO) & PENERIMAAN BARANG");
+  autoTable(doc, {
+    startY: y,
+    head: [["Jumlah PO", "PO Selesai Diterima", "Total Qty Dipesan", "Total Qty Diterima", "Total Nilai PO"]],
+    body: [[
+      `${data.purchasing.totalPoCount} PO`,
+      `${data.purchasing.receivedPoCount} PO`,
+      `${data.purchasing.totalOrderedQty.toLocaleString("id-ID")} Dus`,
+      `${data.purchasing.totalReceivedQty.toLocaleString("id-ID")} Dus`,
+      formatRupiahPdf(data.purchasing.totalPoAmount),
+    ]],
+    theme: "striped",
+    headStyles: { fillColor: [37, 99, 235], fontSize: 7.5 },
+    bodyStyles: { fontSize: 8, fontStyle: "bold" },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 4;
+
+  if (data.purchasing.items.length > 0) {
+    autoTable(doc, {
+      startY: y,
+      head: [["No. PO", "Tanggal", "Supplier", "Dipesan / Diterima", "Status", "Total Nilai"]],
+      body: data.purchasing.items.map((po) => [
+        po.poNumber,
+        po.orderDate,
+        po.supplierName,
+        `${po.orderedQty} / ${po.receivedQty} Dus`,
+        po.status,
+        formatRupiahPdf(po.totalAmount),
+      ]),
+      theme: "grid",
+      headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.2 },
+      columnStyles: { 5: { halign: "right", fontStyle: "bold" } },
+      margin: { left: margin, right: margin },
+    });
+    y = (doc as any).lastAutoTable.finalY + 7;
+  }
+
+  // 6. Hutang, Piutang & Pinjaman
+  drawSectionTitle("5. POSISI HUTANG, PIUTANG & PINJAMAN (S.D. " + data.period.endDate + ")");
+  autoTable(doc, {
+    startY: y,
+    head: [["Kategori Kewajiban / Tagihan", "Jumlah Dokumen", "Saldo Ledger COA", "Total Tagihan Terbuka"]],
+    body: [
+      [
+        "Piutang Usaha Konsumen (AR)",
+        `${rp.openReceivableCount} Faktur (${rp.overdueReceivableCount} Jatuh Tempo)`,
+        formatRupiahPdf(rp.receivableLedgerBalance),
+        formatRupiahPdf(rp.openReceivableTotal),
+      ],
+      [
+        "Hutang Usaha Supplier (AP)",
+        `${rp.openPayableCount} PO Belum Lunas`,
+        formatRupiahPdf(rp.payableLedgerBalance),
+        formatRupiahPdf(rp.openPayableTotal),
+      ],
+      [
+        "Pinjaman Eksternal Aktif",
+        `${rp.activeLoans.length} Fasilitas`,
+        "-",
+        formatRupiahPdf(rp.totalActiveLoans),
+      ],
+    ],
+    theme: "grid",
+    headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
+    bodyStyles: { fontSize: 7.5 },
+    columnStyles: { 2: { halign: "right" }, 3: { halign: "right", fontStyle: "bold" } },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 7;
+
+  // 7. Ringkasan Stok Barang Global Akhir Periode
+  drawSectionTitle(`6. POSISI STOK GLOBAL AKHIR PERIODE (S.D. ${data.period.endDate})`);
+  autoTable(doc, {
+    startY: y,
+    head: [["Total SKU Aktif", "Total Stok Global (Dus)", "Total Stok Global (Pcs)", "SKU Kritis (<=30 Hr)", "Total Valuasi Stok"]],
+    body: [[
+      `${data.inventory.totalSku} SKU`,
+      `${data.inventory.totalDus.toLocaleString("id-ID")} Dus`,
+      `${data.inventory.totalPcs.toLocaleString("id-ID")} Pcs`,
+      `${data.inventory.nearExpirySkuCount} SKU`,
+      formatRupiahPdf(data.inventory.totalValuation),
+    ]],
+    theme: "striped",
+    headStyles: { fillColor: [124, 58, 237], fontSize: 7.5 },
+    bodyStyles: { fontSize: 8, fontStyle: "bold" },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 4;
+
+  const stockItemsForPdf =
+    data.inventory.items && data.inventory.items.length > 0
+      ? data.inventory.items
+      : data.inventory.topProducts;
+
+  if (stockItemsForPdf.length > 0) {
+    autoTable(doc, {
+      startY: y,
+      head: [["SKU", "Nama Produk", "Stok (Dus)", "Stok (Pcs)", "Sisa ED Min", "Valuasi Persediaan"]],
+      body: stockItemsForPdf.map((item) => [
+        item.sku,
+        item.name,
+        `${item.qtyDus.toLocaleString("id-ID")} Dus`,
+        `${item.qtyPcs.toLocaleString("id-ID")} Pcs`,
+        item.minDaysToExpiry <= 900 ? `${item.minDaysToExpiry} Hr` : "-",
+        formatRupiahPdf(item.valuation),
+      ]),
+      foot: [[
+        "TOTAL GLOBAL",
+        `${data.inventory.totalSku} SKU`,
+        `${data.inventory.totalDus.toLocaleString("id-ID")} Dus`,
+        `${data.inventory.totalPcs.toLocaleString("id-ID")} Pcs`,
+        "-",
+        formatRupiahPdf(data.inventory.totalValuation),
+      ]],
+      theme: "grid",
+      headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
+      footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 7.5 },
+      bodyStyles: { fontSize: 7.2 },
+      columnStyles: {
+        2: { halign: "right" },
+        3: { halign: "right" },
+        4: { halign: "center" },
+        5: { halign: "right", fontStyle: "bold" },
+      },
+      margin: { left: margin, right: margin },
+    });
+    y = (doc as any).lastAutoTable.finalY + 12;
+  }
+
+  // Blok Tanda Tangan Pemilik & Pemodal
+  ensureSpace(32);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(71, 85, 105);
+
+  doc.text("Disusun Oleh,", 40, y, { align: "center" });
+  doc.line(18, y + 16, 62, y + 16);
+  doc.text("Bagian Keuangan & Akuntansi", 40, y + 20, { align: "center" });
+
+  doc.text("Diperiksa Oleh,", 105, y, { align: "center" });
+  doc.line(83, y + 16, 127, y + 16);
+  doc.text("Manajemen Operasional", 105, y + 20, { align: "center" });
+
+  doc.text("Disetujui Oleh,", 170, y, { align: "center" });
+  doc.line(148, y + 16, 192, y + 16);
+  doc.text("Pemilik / Pemodal", 170, y + 20, { align: "center" });
+
+  addPageFooters(doc);
+  openOrDownloadPdf(doc, `Laporan_Eksekutif_${data.period.month}.pdf`);
+}
+

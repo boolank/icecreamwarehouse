@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository, Between, DataSource } from "typeorm";
 import { JournalEntry } from "./entities/journal-entry.entity";
@@ -1010,5 +1010,681 @@ export class AccountingReportsService {
       salesByCustomerProduct,
     };
     return meta ? { ...response, items, meta } : { ...response, items };
+  }
+
+  /**
+   * Ringkasan Eksekutif Bulanan untuk Pemilik & Pemodal
+   * Menggabungkan Laporan Keuangan (Laba Rugi & Neraca), Stok Barang,
+   * PO & Penerimaan, Penjualan, serta Hutang & Piutang berdasarkan bulan terpilih (YYYY-MM).
+   */
+  async getExecutiveSummary(monthParam?: string) {
+    const now = new Date();
+    const defaultMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const targetMonth = (monthParam || defaultMonth).trim();
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(targetMonth)) {
+      throw new BadRequestException("Format parameter month harus YYYY-MM (contoh: 2026-11).");
+    }
+
+    const [yearStr, monthStr] = targetMonth.split("-");
+    const yearNum = Number(yearStr);
+    const monthNum = Number(monthStr);
+    const lastDay = new Date(yearNum, monthNum, 0).getDate();
+    const startDate = `${targetMonth}-01`;
+    const endDate = `${targetMonth}-${String(lastDay).padStart(2, "0")}`;
+
+    const monthNamesId = [
+      "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+      "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+    ];
+    const periodLabel = `${monthNamesId[monthNum - 1]} ${yearNum}`;
+
+    // Pastikan auto-sync jurnal outbound berjalan terlebih dahulu
+    await this.getTrialBalance();
+
+    // 1. KEUANGAN BULAN TERPILIH (Income Statement periode startDate..endDate)
+    const periodCoaRows: Array<{
+      id: number;
+      account_code: string;
+      account_name: string;
+      account_type: string;
+      normal_balance: string;
+      debit: string;
+      credit: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        coa.id,
+        coa.account_code,
+        coa.account_name,
+        coa.account_type,
+        coa.normal_balance,
+        COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit_amount ELSE 0 END), 0) AS debit,
+        COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit_amount ELSE 0 END), 0) AS credit
+      FROM chart_of_accounts coa
+      LEFT JOIN journal_lines jl ON jl.account_id = coa.id
+      LEFT JOIN journal_entries je ON je.id = jl.journal_id
+        AND je.is_posted = true
+        AND je.transaction_date >= $1
+        AND je.transaction_date <= $2
+      WHERE coa.is_deleted = false
+        AND coa.account_type IN ('REVENUE', 'COGS', 'EXPENSE')
+        AND NOT EXISTS (
+          SELECT 1 FROM chart_of_accounts c2
+          WHERE c2.parent_id = coa.id AND c2.is_deleted = false
+        )
+      GROUP BY coa.id, coa.account_code, coa.account_name, coa.account_type, coa.normal_balance
+      ORDER BY coa.account_code ASC
+      `,
+      [startDate, endDate]
+    );
+
+    const mapPeriodAccount = (r: (typeof periodCoaRows)[0]) => {
+      const debit = Number(r.debit || 0);
+      const credit = Number(r.credit || 0);
+      const amount = r.account_type === "REVENUE" ? credit - debit : debit - credit;
+      return {
+        accountCode: r.account_code,
+        accountName: r.account_name,
+        accountType: r.account_type,
+        amount: Math.round(amount * 100) / 100,
+      };
+    };
+
+    const revenueItems = periodCoaRows
+      .filter((r) => r.account_type === "REVENUE")
+      .map(mapPeriodAccount)
+      .filter((r) => Math.abs(r.amount) > 0.001);
+    const cogsItems = periodCoaRows
+      .filter((r) => r.account_type === "COGS")
+      .map(mapPeriodAccount)
+      .filter((r) => Math.abs(r.amount) > 0.001);
+    const expenseItems = periodCoaRows
+      .filter((r) => r.account_type === "EXPENSE")
+      .map(mapPeriodAccount)
+      .filter((r) => Math.abs(r.amount) > 0.001);
+
+    const totalRevenue = revenueItems.reduce((s, r) => s + r.amount, 0);
+    const totalCogs = cogsItems.reduce((s, r) => s + r.amount, 0);
+    const grossProfit = totalRevenue - totalCogs;
+    const grossMarginPct = totalRevenue > 0 ? Number(((grossProfit / totalRevenue) * 100).toFixed(2)) : 0;
+    const totalExpense = expenseItems.reduce((s, r) => s + r.amount, 0);
+    const netOperatingIncome = grossProfit - totalExpense;
+    const netMarginPct = totalRevenue > 0 ? Number(((netOperatingIncome / totalRevenue) * 100).toFixed(2)) : 0;
+
+    // 2. POSISI NERACA S/D AKHIR BULAN TERPILIH (As Of endDate)
+    const bsRows: Array<{
+      account_code: string;
+      account_name: string;
+      account_type: string;
+      normal_balance: string;
+      debit: string;
+      credit: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        coa.account_code,
+        coa.account_name,
+        coa.account_type,
+        coa.normal_balance,
+        COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.debit_amount ELSE 0 END), 0) AS debit,
+        COALESCE(SUM(CASE WHEN je.id IS NOT NULL THEN jl.credit_amount ELSE 0 END), 0) AS credit
+      FROM chart_of_accounts coa
+      LEFT JOIN journal_lines jl ON jl.account_id = coa.id
+      LEFT JOIN journal_entries je ON je.id = jl.journal_id
+        AND je.is_posted = true
+        AND je.transaction_date <= $1
+      WHERE coa.is_deleted = false
+        AND NOT EXISTS (
+          SELECT 1 FROM chart_of_accounts c2
+          WHERE c2.parent_id = coa.id AND c2.is_deleted = false
+        )
+      GROUP BY coa.account_code, coa.account_name, coa.account_type, coa.normal_balance
+      ORDER BY coa.account_code ASC
+      `,
+      [endDate]
+    );
+
+    const assets = bsRows
+      .filter((r) => r.account_type === "ASSET")
+      .map((r) => ({
+        accountCode: r.account_code,
+        accountName: r.account_name,
+        balance: Number(r.debit || 0) - Number(r.credit || 0),
+      }))
+      .filter((r) => Math.abs(r.balance) > 0.001);
+
+    const liabilities = bsRows
+      .filter((r) => r.account_type === "LIABILITY")
+      .map((r) => ({
+        accountCode: r.account_code,
+        accountName: r.account_name,
+        balance: Number(r.credit || 0) - Number(r.debit || 0),
+      }))
+      .filter((r) => Math.abs(r.balance) > 0.001);
+
+    const equities = bsRows
+      .filter((r) => r.account_type === "EQUITY")
+      .map((r) => ({
+        accountCode: r.account_code,
+        accountName: r.account_name,
+        balance: Number(r.credit || 0) - Number(r.debit || 0),
+      }))
+      .filter((r) => Math.abs(r.balance) > 0.001);
+
+    const cumRev = bsRows
+      .filter((r) => r.account_type === "REVENUE")
+      .reduce((s, r) => s + (Number(r.credit || 0) - Number(r.debit || 0)), 0);
+    const cumCogs = bsRows
+      .filter((r) => r.account_type === "COGS")
+      .reduce((s, r) => s + (Number(r.debit || 0) - Number(r.credit || 0)), 0);
+    const cumExp = bsRows
+      .filter((r) => r.account_type === "EXPENSE")
+      .reduce((s, r) => s + (Number(r.debit || 0) - Number(r.credit || 0)), 0);
+    const cumulativeRetainedEarnings = cumRev - cumCogs - cumExp;
+
+    const totalAssets = assets.reduce((s, r) => s + r.balance, 0);
+    const totalLiabilities = liabilities.reduce((s, r) => s + r.balance, 0);
+    const totalEquities = equities.reduce((s, r) => s + r.balance, 0) + cumulativeRetainedEarnings;
+    const isBalanced = Math.abs(totalAssets - (totalLiabilities + totalEquities)) < 1.0;
+
+    // Cash & Bank sum (akun 1-101* & 1-102*)
+    const totalCashAndBank = assets
+      .filter((a) => a.accountCode.startsWith("1-101") || a.accountCode.startsWith("1-102"))
+      .reduce((s, a) => s + a.balance, 0);
+
+    // 3. TREN KEUANGAN 6 BULAN TERAKHIR S/D BULAN TERPILIH
+    const trendMonths: string[] = [];
+    for (let offset = 5; offset >= 0; offset--) {
+      const d = new Date(yearNum, monthNum - 1 - offset, 1);
+      trendMonths.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    }
+    const trendStartDate = `${trendMonths[0]}-01`;
+    const trendRaw: Array<{
+      ym: string;
+      account_type: string;
+      debit: string;
+      credit: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        TO_CHAR(je.transaction_date, 'YYYY-MM') AS ym,
+        coa.account_type,
+        COALESCE(SUM(jl.debit_amount), 0) AS debit,
+        COALESCE(SUM(jl.credit_amount), 0) AS credit
+      FROM journal_lines jl
+      JOIN journal_entries je ON je.id = jl.journal_id
+      JOIN chart_of_accounts coa ON coa.id = jl.account_id
+      WHERE je.is_posted = true
+        AND je.transaction_date >= $1
+        AND je.transaction_date <= $2
+        AND coa.account_type IN ('REVENUE', 'COGS', 'EXPENSE')
+      GROUP BY TO_CHAR(je.transaction_date, 'YYYY-MM'), coa.account_type
+      `,
+      [trendStartDate, endDate]
+    );
+
+    const financialTrend = trendMonths.map((ym) => {
+      const [yStr, mStr] = ym.split("-");
+      const label = `${monthNamesId[Number(mStr) - 1].slice(0, 3)} ${yStr.slice(2)}`;
+      const rows = trendRaw.filter((r) => r.ym === ym);
+      const rev = rows
+        .filter((r) => r.account_type === "REVENUE")
+        .reduce((s, r) => s + (Number(r.credit || 0) - Number(r.debit || 0)), 0);
+      const cogsVal = rows
+        .filter((r) => r.account_type === "COGS")
+        .reduce((s, r) => s + (Number(r.debit || 0) - Number(r.credit || 0)), 0);
+      const expVal = rows
+        .filter((r) => r.account_type === "EXPENSE")
+        .reduce((s, r) => s + (Number(r.debit || 0) - Number(r.credit || 0)), 0);
+      return {
+        month: ym,
+        label,
+        revenue: Math.round(rev),
+        cogs: Math.round(cogsVal),
+        expense: Math.round(expVal),
+        grossProfit: Math.round(rev - cogsVal),
+        netProfit: Math.round(rev - cogsVal - expVal),
+      };
+    });
+
+    // 4. RINGKASAN STOK BARANG (Posisi s.d. Akhir Bulan Terpilih endDate)
+    const stockRows: Array<{
+      product_id: number;
+      sku: string;
+      product_name: string;
+      zone_name: string;
+      qty_pcs: string;
+      dus_factor: string;
+      valuation: string;
+      min_days_to_expiry: string;
+    }> = await this.dataSource.query(
+      `
+      WITH post_period_delta AS (
+        SELECT
+          it.product_id,
+          it.batch_id,
+          it.freezer_location_id,
+          SUM(
+            CASE
+              WHEN it.transaction_type IN ('INBOUND', 'SUPPLIER_BONUS', 'RETURN_IN')
+                OR (it.transaction_type = 'ADJUSTMENT' AND it.transaction_code LIKE '%-IN')
+                THEN -ABS(it.qty_in_base_uom)
+              WHEN it.transaction_type IN ('OUTBOUND', 'WRITE_OFF', 'SUPPLIER_CLAIM')
+                OR (it.transaction_type = 'ADJUSTMENT' AND it.transaction_code LIKE '%-OUT')
+                THEN ABS(it.qty_in_base_uom)
+              ELSE -it.qty_in_base_uom
+            END
+          ) AS delta_pcs
+        FROM inventory_transactions it
+        WHERE it.created_at::date > $1
+        GROUP BY it.product_id, it.batch_id, it.freezer_location_id
+      ),
+      as_of_stocks AS (
+        SELECT
+          COALESCE(ist.product_id, ppd.product_id) AS product_id,
+          COALESCE(ist.batch_id, ppd.batch_id) AS batch_id,
+          COALESCE(ist.freezer_location_id, ppd.freezer_location_id) AS freezer_location_id,
+          GREATEST(0, COALESCE(ist.quantity_in_base_uom, 0) + COALESCE(ppd.delta_pcs, 0)) AS qty_pcs
+        FROM inventory_stocks ist
+        FULL OUTER JOIN post_period_delta ppd
+          ON ppd.product_id = ist.product_id
+          AND ppd.batch_id = ist.batch_id
+          AND ppd.freezer_location_id = ist.freezer_location_id
+      )
+      SELECT
+        p.id AS product_id,
+        p.sku,
+        p.name AS product_name,
+        COALESCE(fl.location_code, 'LAINNYA') AS zone_name,
+        SUM(aos.qty_pcs) AS qty_pcs,
+        COALESCE(MAX(CASE WHEN UPPER(pu.uom_name) = 'DUS' THEN pu.conversion_factor END), 1) AS dus_factor,
+        SUM(aos.qty_pcs * pb.cost_price_per_base_uom) AS valuation,
+        MIN(pb.expired_date - $1::date) AS min_days_to_expiry
+      FROM as_of_stocks aos
+      JOIN products p ON p.id = aos.product_id
+      JOIN product_batches pb ON pb.id = aos.batch_id
+      LEFT JOIN freezer_locations fl ON fl.id = aos.freezer_location_id
+      LEFT JOIN product_uoms pu ON pu.product_id = p.id AND pu.is_active = true
+      WHERE aos.qty_pcs > 0 AND p.is_deleted = false
+      GROUP BY p.id, p.sku, p.name, fl.location_code
+      ORDER BY valuation DESC
+      `,
+      [endDate]
+    );
+
+    const stockProductMap = new Map<
+      number,
+      { sku: string; name: string; qtyPcs: number; qtyDus: number; dusFactor: number; valuation: number; minDaysToExpiry: number }
+    >();
+    const stockByZoneMap = new Map<string, { zone: string; qtyPcs: number; valuation: number }>();
+
+    for (const r of stockRows) {
+      const pid = Number(r.product_id);
+      const qtyPcs = Number(r.qty_pcs || 0);
+      const dusFactor = Math.max(1, Number(r.dus_factor || 1));
+      const val = Number(r.valuation || 0);
+      const minDays = Number(r.min_days_to_expiry ?? 999);
+
+      const prevP = stockProductMap.get(pid);
+      if (prevP) {
+        prevP.qtyPcs += qtyPcs;
+        prevP.qtyDus += qtyPcs / dusFactor;
+        prevP.valuation += val;
+        prevP.minDaysToExpiry = Math.min(prevP.minDaysToExpiry, minDays);
+      } else {
+        stockProductMap.set(pid, {
+          sku: r.sku,
+          name: r.product_name,
+          qtyPcs,
+          qtyDus: qtyPcs / dusFactor,
+          dusFactor,
+          valuation: val,
+          minDaysToExpiry: minDays,
+        });
+      }
+
+      const zoneKey = r.zone_name.startsWith("KRN")
+        ? "Karantina"
+        : r.zone_name.split("-")[0] || r.zone_name;
+      const prevZ = stockByZoneMap.get(zoneKey);
+      if (prevZ) {
+        prevZ.qtyPcs += qtyPcs;
+        prevZ.valuation += val;
+      } else {
+        stockByZoneMap.set(zoneKey, { zone: zoneKey, qtyPcs, valuation: val });
+      }
+    }
+
+    const stockByProduct = Array.from(stockProductMap.values())
+      .map((p) => ({
+        ...p,
+        qtyDus: Number(p.qtyDus.toFixed(2)),
+        valuation: Math.round(p.valuation),
+      }))
+      .sort((a, b) => b.valuation - a.valuation);
+
+    const totalStockPcs = stockByProduct.reduce((s, p) => s + p.qtyPcs, 0);
+    const totalStockDus = Number(stockByProduct.reduce((s, p) => s + p.qtyDus, 0).toFixed(2));
+    const totalStockValuation = stockByProduct.reduce((s, p) => s + p.valuation, 0);
+    const nearExpirySkuCount = stockByProduct.filter((p) => p.minDaysToExpiry <= 30).length;
+
+    // 5. RINGKASAN PO & PENERIMAAN (Periode Bulan Terpilih)
+    const poRows: Array<{
+      id: number;
+      po_number: string;
+      order_date: string;
+      expected_date: string | null;
+      status: string;
+      supplier_name: string;
+      total_amount: string;
+      ordered_qty: string;
+      received_qty: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        po.id,
+        po.po_number,
+        TO_CHAR(po.order_date, 'YYYY-MM-DD') AS order_date,
+        TO_CHAR(po.expected_date, 'YYYY-MM-DD') AS expected_date,
+        po.status,
+        COALESCE(s.name, '-') AS supplier_name,
+        po.total_amount,
+        COALESCE(SUM(poi.ordered_qty), 0) AS ordered_qty,
+        COALESCE(SUM(poi.received_qty), 0) AS received_qty
+      FROM purchase_orders po
+      LEFT JOIN suppliers s ON s.id = po.supplier_id
+      LEFT JOIN purchase_order_items poi ON poi.po_id = po.id
+      WHERE po.status <> 'CANCELLED'
+        AND po.order_date >= $1
+        AND po.order_date <= $2
+      GROUP BY po.id, po.po_number, po.order_date, po.expected_date, po.status, s.name, po.total_amount
+      ORDER BY po.order_date ASC, po.id ASC
+      `,
+      [startDate, endDate]
+    );
+
+    const poList = poRows.map((r) => ({
+      id: Number(r.id),
+      poNumber: r.po_number,
+      orderDate: r.order_date,
+      expectedDate: r.expected_date,
+      status: r.status,
+      supplierName: r.supplier_name,
+      totalAmount: Number(r.total_amount || 0),
+      orderedQty: Number(r.ordered_qty || 0),
+      receivedQty: Number(r.received_qty || 0),
+    }));
+
+    const poSummary = {
+      totalPoCount: poList.length,
+      totalPoAmount: poList.reduce((s, p) => s + p.totalAmount, 0),
+      totalOrderedQty: poList.reduce((s, p) => s + p.orderedQty, 0),
+      totalReceivedQty: poList.reduce((s, p) => s + p.receivedQty, 0),
+      receivedPoCount: poList.filter((p) => p.status === "RECEIVED").length,
+      items: poList,
+    };
+
+    // 6. RINGKASAN PENJUALAN (Periode Bulan Terpilih)
+    const salesOrderRows: Array<{
+      id: number;
+      so_number: string;
+      order_date: string;
+      status: string;
+      customer_name: string;
+      category_name: string;
+      subtotal: string;
+      discount_amount: string;
+      total_amount: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        so.id,
+        so.so_number,
+        TO_CHAR(so.order_date, 'YYYY-MM-DD') AS order_date,
+        so.status,
+        COALESCE(c.name, '-') AS customer_name,
+        COALESCE(cc.category_name, 'Umum') AS category_name,
+        so.subtotal,
+        so.discount_amount,
+        so.total_amount
+      FROM sales_orders so
+      LEFT JOIN customers c ON c.id = so.customer_id
+      LEFT JOIN customer_categories cc ON cc.id = c.category_id
+      WHERE so.status <> 'CANCELLED'
+        AND so.status <> 'DRAFT'
+        AND so.order_date >= $1
+        AND so.order_date <= $2
+      ORDER BY so.order_date ASC, so.id ASC
+      `,
+      [startDate, endDate]
+    );
+
+    const dailySalesMap = new Map<string, { date: string; orders: number; totalAmount: number }>();
+    const segmentSalesMap = new Map<string, { segment: string; orders: number; totalAmount: number }>();
+
+    for (const s of salesOrderRows) {
+      const amt = Number(s.total_amount || 0);
+      const day = dailySalesMap.get(s.order_date);
+      if (day) {
+        day.orders += 1;
+        day.totalAmount += amt;
+      } else {
+        dailySalesMap.set(s.order_date, { date: s.order_date, orders: 1, totalAmount: amt });
+      }
+
+      const seg = segmentSalesMap.get(s.category_name);
+      if (seg) {
+        seg.orders += 1;
+        seg.totalAmount += amt;
+      } else {
+        segmentSalesMap.set(s.category_name, { segment: s.category_name, orders: 1, totalAmount: amt });
+      }
+    }
+
+    const topProductSalesRows: Array<{
+      sku: string;
+      product_name: string;
+      qty_pcs: string;
+      total_sales: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        p.sku,
+        p.name AS product_name,
+        COALESCE(SUM(soi.ordered_qty * COALESCE(pu.conversion_factor, 1)), 0) AS qty_pcs,
+        COALESCE(SUM(soi.subtotal), 0) AS total_sales
+      FROM sales_order_items soi
+      JOIN sales_orders so ON so.id = soi.so_id
+      JOIN products p ON p.id = soi.product_id
+      LEFT JOIN product_uoms pu ON pu.id = soi.product_uom_id
+      WHERE so.status NOT IN ('CANCELLED', 'DRAFT')
+        AND so.order_date >= $1
+        AND so.order_date <= $2
+      GROUP BY p.sku, p.name
+      ORDER BY total_sales DESC
+      LIMIT 10
+      `,
+      [startDate, endDate]
+    );
+
+    const salesSummary = {
+      totalOrders: salesOrderRows.length,
+      totalGrossSales: salesOrderRows.reduce((s, r) => s + Number(r.subtotal || 0), 0),
+      totalDiscount: salesOrderRows.reduce((s, r) => s + Number(r.discount_amount || 0), 0),
+      totalNetSales: salesOrderRows.reduce((s, r) => s + Number(r.total_amount || 0), 0),
+      paidOrders: salesOrderRows.filter((r) => r.status === "PAID").length,
+      dailySales: Array.from(dailySalesMap.values()),
+      bySegment: Array.from(segmentSalesMap.values()).sort((a, b) => b.totalAmount - a.totalAmount),
+      topProducts: topProductSalesRows.map((p) => ({
+        sku: p.sku,
+        productName: p.product_name,
+        qtyPcs: Number(p.qty_pcs || 0),
+        totalSales: Number(p.total_sales || 0),
+      })),
+    };
+
+    // 7. HUTANG & PIUTANG (Posisi s/d Akhir Bulan Terpilih + Pembayaran di Bulan Terpilih)
+    const arRows: Array<{
+      so_number: string;
+      order_date: string;
+      due_date: string;
+      customer_name: string;
+      total_amount: string;
+      status: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        so.so_number,
+        TO_CHAR(so.order_date, 'YYYY-MM-DD') AS order_date,
+        TO_CHAR(so.order_date + (COALESCE(c.payment_term_days, 0) * INTERVAL '1 day'), 'YYYY-MM-DD') AS due_date,
+        COALESCE(c.name, '-') AS customer_name,
+        so.total_amount,
+        so.status
+      FROM sales_orders so
+      LEFT JOIN customers c ON c.id = so.customer_id
+      WHERE so.status NOT IN ('DRAFT', 'CANCELLED', 'PAID')
+        AND so.order_date <= $1
+      ORDER BY due_date ASC
+      `,
+      [endDate]
+    );
+
+    const apRows: Array<{
+      po_number: string;
+      order_date: string;
+      supplier_name: string;
+      total_amount: string;
+      paid_amount: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT
+        po.po_number,
+        TO_CHAR(po.order_date, 'YYYY-MM-DD') AS order_date,
+        COALESCE(s.name, '-') AS supplier_name,
+        po.total_amount,
+        COALESCE(SUM(sp.amount), 0) AS paid_amount
+      FROM purchase_orders po
+      LEFT JOIN suppliers s ON s.id = po.supplier_id
+      LEFT JOIN supplier_payments sp ON sp.po_id = po.id AND sp.payment_date <= $1
+      WHERE po.status NOT IN ('DRAFT', 'CANCELLED')
+        AND po.order_date <= $1
+      GROUP BY po.id, po.po_number, po.order_date, s.name, po.total_amount
+      HAVING po.total_amount - COALESCE(SUM(sp.amount), 0) > 0.01
+      ORDER BY po.order_date ASC
+      `,
+      [endDate]
+    );
+
+    const loanRows: Array<{
+      loan_code: string;
+      facility_name: string;
+      creditor_name: string;
+      remaining_principal: string;
+      status: string;
+    }> = await this.dataSource.query(
+      `
+      SELECT loan_code, facility_name, creditor_name, remaining_principal, status
+      FROM loans
+      WHERE status = 'AKTIF' AND disbursement_date <= $1
+      ORDER BY id ASC
+      `,
+      [endDate]
+    );
+
+    const arLedgerAccount = assets.find((a) => a.accountCode === "1-10300");
+    const apLedgerAccount = liabilities.find((l) => l.accountCode === "2-10200");
+
+    const openReceivables = arRows.map((r) => ({
+      soNumber: r.so_number,
+      orderDate: r.order_date,
+      dueDate: r.due_date,
+      customerName: r.customer_name,
+      amount: Number(r.total_amount || 0),
+      status: r.status,
+      isOverdue: r.due_date < endDate,
+    }));
+
+    const openPayables = apRows.map((r) => ({
+      poNumber: r.po_number,
+      orderDate: r.order_date,
+      supplierName: r.supplier_name,
+      totalAmount: Number(r.total_amount || 0),
+      paidAmount: Number(r.paid_amount || 0),
+      remainingAmount: Number(r.total_amount || 0) - Number(r.paid_amount || 0),
+    }));
+
+    const activeLoans = loanRows.map((l) => ({
+      loanCode: l.loan_code,
+      facilityName: l.facility_name,
+      creditorName: l.creditor_name,
+      remainingPrincipal: Number(l.remaining_principal || 0),
+      status: l.status,
+    }));
+
+    return {
+      period: {
+        month: targetMonth,
+        label: periodLabel,
+        startDate,
+        endDate,
+        generatedAt: new Date().toISOString(),
+      },
+      financial: {
+        incomeStatement: {
+          totalRevenue,
+          totalCogs,
+          grossProfit,
+          grossMarginPct,
+          totalExpense,
+          netOperatingIncome,
+          netMarginPct,
+          revenueItems,
+          cogsItems,
+          expenseItems,
+        },
+        balanceSheet: {
+          asOfDate: endDate,
+          isBalanced,
+          totalCashAndBank,
+          totalAssets,
+          totalLiabilities,
+          totalEquities,
+          cumulativeRetainedEarnings,
+          assets,
+          liabilities,
+          equities,
+        },
+        trend: financialTrend,
+      },
+      inventory: {
+        totalSku: stockByProduct.length,
+        totalPcs: totalStockPcs,
+        totalDus: totalStockDus,
+        totalValuation: totalStockValuation,
+        nearExpirySkuCount,
+        byZone: Array.from(stockByZoneMap.values()).map((z) => ({
+          ...z,
+          valuation: Math.round(z.valuation),
+        })),
+        topProducts: stockByProduct.slice(0, 15),
+        items: stockByProduct,
+      },
+      purchasing: poSummary,
+      sales: salesSummary,
+      receivablesAndPayables: {
+        receivableLedgerBalance: arLedgerAccount ? arLedgerAccount.balance : 0,
+        openReceivableTotal: openReceivables.reduce((s, r) => s + r.amount, 0),
+        openReceivableCount: openReceivables.length,
+        overdueReceivableCount: openReceivables.filter((r) => r.isOverdue).length,
+        openReceivables,
+        payableLedgerBalance: apLedgerAccount ? apLedgerAccount.balance : 0,
+        openPayableTotal: openPayables.reduce((s, p) => s + p.remainingAmount, 0),
+        openPayableCount: openPayables.length,
+        openPayables,
+        totalActiveLoans: activeLoans.reduce((s, l) => s + l.remainingPrincipal, 0),
+        activeLoans,
+      },
+    };
   }
 }

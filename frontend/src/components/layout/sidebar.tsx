@@ -119,6 +119,7 @@ const menuGroups: MenuGroup[] = [
   {
     groupName: "AKUNTANSI & LAPORAN",
     items: [
+      { title: "Ringkasan Eksekutif (Pemilik)", href: "/reports/executive-summary", icon: BarChart3 },
       { title: "General Journal", href: "/reports/general-journal", icon: FileText },
       { title: "General Ledger", href: "/reports/general-ledger", icon: BookMarked },
       { title: "Trial Balance", href: "/reports/trial-balance", icon: Scale },

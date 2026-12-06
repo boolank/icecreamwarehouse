@@ -906,6 +906,12 @@ export const api = {
     },
     getSalesReportPage: (params: ListQuery) =>
       getPaginated<any>("/accounting/reports/sales", params),
+    getExecutiveSummary: async (month: string) => {
+      const res = await apiClient.get("/accounting/reports/executive-summary", {
+        params: { month },
+      });
+      return res.data?.data || res.data;
+    },
     // Master Pos Biaya / Kategori Pengeluaran
     getExpenseAccounts: async () => {
       try {

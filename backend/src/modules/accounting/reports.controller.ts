@@ -41,5 +41,10 @@ export class AccountingReportsController {
   async getSalesReport(@Query() query: ReportListQueryDto) {
     return this.reportsService.getSalesReport(query);
   }
+
+  @Get("executive-summary")
+  async getExecutiveSummary(@Query("month") month?: string) {
+    return this.reportsService.getExecutiveSummary(month);
+  }
 }
 
