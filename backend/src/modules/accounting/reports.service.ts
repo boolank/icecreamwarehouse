@@ -599,7 +599,7 @@ export class AccountingReportsService {
 
   /**
    * Laporan Mutasi Persediaan (Stock Movement Card)
-   * Agregasi mutasi riil: Stok Awal, Masuk (PO Inbound), Keluar (SO Picking), Saldo Akhir, Valuasi
+   * Agregasi mutasi stok per produk, batch, dan lokasi.
    */
   async getStockMovement(query: PaginationQueryDto) {
     // 1. Ambil seluruh data stok fisik saat ini
@@ -618,16 +618,20 @@ export class AccountingReportsService {
       .createQueryBuilder("t")
       .select("t.product_id", "productId")
       .addSelect("t.batch_id", "batchId")
+      .addSelect("t.freezer_location_id", "freezerLocationId")
+      .addSelect("t.transaction_code", "transactionCode")
       .addSelect("t.transaction_type", "type")
       .addSelect("t.reference_doc", "refDoc")
       .addSelect("SUM(t.qty_in_base_uom)", "totalQtyBase")
       .groupBy("t.product_id")
       .addGroupBy("t.batch_id")
+      .addGroupBy("t.freezer_location_id")
+      .addGroupBy("t.transaction_code")
       .addGroupBy("t.transaction_type")
       .addGroupBy("t.reference_doc")
       .getRawMany();
 
-    // Petakan transaksi per (productId_batchId)
+    // Petakan transaksi per produk, batch, dan lokasi agar transfer tidak terduplikasi.
     const txMap = new Map<
       string,
       {
@@ -639,7 +643,7 @@ export class AccountingReportsService {
     >();
 
     txs.forEach((row) => {
-      const key = `${row.productId}_${row.batchId}`;
+      const key = `${row.productId}_${row.batchId}_${row.freezerLocationId}`;
       if (!txMap.has(key)) {
         txMap.set(key, {
           inflowBase: 0,
@@ -650,20 +654,47 @@ export class AccountingReportsService {
       }
       const item = txMap.get(key)!;
       const qty = Number(row.totalQtyBase || 0);
-      const ref = row.refDoc || "";
+      const type = String(row.type || "");
+      const transactionCode = String(row.transactionCode || "");
+      const ref = String(row.refDoc || transactionCode || "");
+      const addInflow = (description: string) => {
+        item.inflowBase += Math.abs(qty);
+        if (ref) item.inflowDocs.add(description);
+      };
+      const addOutflow = (description: string) => {
+        item.outflowBase += Math.abs(qty);
+        if (ref) item.outflowDocs.add(description);
+      };
 
-      if (row.type === "INBOUND" || row.type === "SUPPLIER_BONUS") {
-        item.inflowBase += qty;
-        if (ref) item.inflowDocs.add(`${row.type}:${ref}`);
-      } else if (row.type === "OUTBOUND") {
-        item.outflowBase += qty;
-        if (ref) item.outflowDocs.add(ref);
+      if (type === "INBOUND" || type === "SUPPLIER_BONUS" || type === "RETURN_IN") {
+        addInflow(
+          type === "SUPPLIER_BONUS"
+            ? `Bonus supplier ${ref}`
+            : type === "RETURN_IN"
+            ? `Retur masuk ${ref}`
+            : `Penerimaan ${ref} (Inbound QC)`,
+        );
+      } else if (type === "OUTBOUND") {
+        addOutflow(`Picking ${ref}`);
+      } else if (type === "ADJUSTMENT" && transactionCode.endsWith("-IN")) {
+        addInflow(`Transfer masuk ${ref}`);
+      } else if (type === "ADJUSTMENT" && transactionCode.endsWith("-OUT")) {
+        addOutflow(`Transfer keluar ${ref}`);
+      } else if (type === "ADJUSTMENT" || type === "OPNAME_ADJUSTMENT") {
+        if (qty > 0) addInflow(`Penyesuaian stok ${ref}`);
+        if (qty < 0) addOutflow(`Penyesuaian stok ${ref}`);
+      } else if (type === "WRITE_OFF" || type === "SUPPLIER_CLAIM") {
+        addOutflow(
+          type === "WRITE_OFF"
+            ? `Pemusnahan ${ref}`
+            : `Klaim supplier ${ref}`,
+        );
       }
     });
 
     // 3. Gabungkan data stok fisik dan mutasi transaksi
     const records = stocks.map((s, idx) => {
-      const key = `${s.productId}_${s.batchId}`;
+      const key = `${s.productId}_${s.batchId}_${s.freezerLocationId}`;
       const txData = txMap.get(key) || {
         inflowBase: 0,
         inflowDocs: new Set<string>(),
@@ -674,50 +705,32 @@ export class AccountingReportsService {
       const dusUom = s.product?.uoms?.find(
         (u) => u.uom_name === "DUS"
       );
-      const factor = dusUom?.conversion_factor || 60;
+      const factor = Number(dusUom?.conversion_factor) || 1;
 
       const endingPcs = Number(s.quantityInBaseUom || 0);
-      const endingDus = Math.round(endingPcs / factor);
+      const endingDus = Number((endingPcs / factor).toFixed(1));
 
-      let inflowPcs = txData.inflowBase;
-      let outflowPcs = txData.outflowBase;
+      const inflowPcs = txData.inflowBase;
+      const outflowPcs = txData.outflowBase;
 
-      // Fallback jika belum ada record transaksi spesifik
-      if (inflowPcs === 0 && outflowPcs === 0 && endingPcs > 0) {
-        inflowPcs = endingPcs;
-      }
+      const initialPcs = endingPcs + outflowPcs - inflowPcs;
+      const initialDus = Number((initialPcs / factor).toFixed(1));
+      const inflowDus = Number((inflowPcs / factor).toFixed(1));
+      const outflowDus = Number((outflowPcs / factor).toFixed(1));
 
-      const initialPcs = Math.max(0, endingPcs + outflowPcs - inflowPcs);
-      const initialDus = Math.round(initialPcs / factor);
-      const inflowDus = Math.round(inflowPcs / factor);
-      const outflowDus = Math.round(outflowPcs / factor);
-
-      const hpp = Number(s.batch?.costPricePerBaseUom || 1000);
+      const hpp = Number(s.batch?.costPricePerBaseUom || 0);
       const expDate = s.batch?.expiredDate
         ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
         : "2027-10-25";
-      const loc = s.freezerLocation?.location_code || "FRZ-A1";
+      const loc = s.freezerLocation?.location_code || "-";
 
       const inflowDesc =
         txData.inflowDocs.size > 0
-          ? Array.from(txData.inflowDocs)
-              .map((doc) =>
-                doc.startsWith("SUPPLIER_BONUS:")
-                  ? `Bonus supplier ${doc.slice("SUPPLIER_BONUS:".length)}`
-                  : `Penerimaan ${doc.slice("INBOUND:".length)} (Inbound QC)`,
-              )
-              .join(", ")
-          : inflowPcs > 0
-          ? "Penerimaan Stok (Inbound QC)"
+          ? Array.from(txData.inflowDocs).join(", ")
           : "-";
-
       const outflowDesc =
         txData.outflowDocs.size > 0
-          ? Array.from(txData.outflowDocs)
-              .map((d) => `Picking ${d}`)
-              .join(", ")
-          : outflowPcs > 0
-          ? "Pengeluaran SO (Picking)"
+          ? Array.from(txData.outflowDocs).join(", ")
           : "-";
 
       return {
@@ -727,9 +740,7 @@ export class AccountingReportsService {
         productName: s.product?.name || "Es Krim Korudo",
         batchNumber: s.batch?.batchNumber || `BATCH-${s.id}`,
         expiredDate: expDate,
-        locationCode: s.freezerLocation?.location_name
-          ? `${loc} (${s.freezerLocation.location_name})`
-          : `${loc} / RAK-01`,
+        locationCode: loc,
         conversionFactor: factor,
         initialStockDus: initialDus,
         initialStockPcs: initialPcs,
@@ -741,7 +752,7 @@ export class AccountingReportsService {
         outflowDesc,
         endingStockDus: endingDus,
         endingStockPcs: endingPcs,
-        hppPerPcs: Math.round(hpp),
+        hppPerPcs: hpp,
         endingValuation: endingPcs * hpp,
       };
     });
@@ -876,6 +887,45 @@ export class AccountingReportsService {
       };
     });
 
+    const customerProductRows = await createFilteredQuery()
+      .select("customer.id", "customerId")
+      .addSelect("customer.name", "customerName")
+      .addSelect("customer.customer_code", "customerCode")
+      .addSelect("customerCategory.category_name", "customerCategory")
+      .addSelect("product.id", "productId")
+      .addSelect("product.sku", "sku")
+      .addSelect("product.name", "productName")
+      .addSelect("MIN(productUom.uom_name)", "uom")
+      .addSelect("COUNT(DISTINCT so.id)", "orderCount")
+      .addSelect("COALESCE(SUM(item.orderedQty), 0)", "totalDus")
+      .addSelect(`COALESCE(SUM(${quantityPcsExpr}), 0)`, "totalPcs")
+      .addSelect(`COALESCE(SUM(${subtotalExpr}), 0)`, "totalRevenue")
+      .groupBy("customer.id")
+      .addGroupBy("customer.name")
+      .addGroupBy("customer.customer_code")
+      .addGroupBy("customerCategory.category_name")
+      .addGroupBy("product.id")
+      .addGroupBy("product.sku")
+      .addGroupBy("product.name")
+      .orderBy(`SUM(${subtotalExpr})`, "DESC")
+      .addOrderBy("customer.name", "ASC")
+      .addOrderBy("product.sku", "ASC")
+      .getRawMany();
+    const salesByCustomerProduct = customerProductRows.map((row) => ({
+      customerId: Number(row.customerId),
+      customerName: row.customerName || "-",
+      customerCode: row.customerCode || "-",
+      customerCategory: row.customerCategory || "General Trade",
+      productId: Number(row.productId),
+      sku: row.sku || "-",
+      productName: row.productName || "-",
+      uom: row.uom || "DUS",
+      orderCount: Number(row.orderCount || 0),
+      totalDus: Number(row.totalDus || 0),
+      totalPcs: Number(row.totalPcs || 0),
+      totalRevenue: Number(row.totalRevenue || 0),
+    }));
+
     const itemQuery = createFilteredQuery()
       .select("so.id", "soId")
       .addSelect("so.soNumber", "soNumber")
@@ -957,6 +1007,7 @@ export class AccountingReportsService {
       },
       salesByCustomer,
       salesByProduct,
+      salesByCustomerProduct,
     };
     return meta ? { ...response, items, meta } : { ...response, items };
   }

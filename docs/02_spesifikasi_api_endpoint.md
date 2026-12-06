@@ -311,6 +311,37 @@ Ambil profil user yang sedang login.
 }
 ```
 
+### Rekap Kuantitas PO dan Penerimaan
+
+| Method | Endpoint | Deskripsi |
+|---|---|---|
+| `GET` | `/inbound/reports/po-item-summary` | Rekap kuantitas PO dan penerimaan per supplier, tanggal PO, SKU, dan UOM |
+
+**Query parameter:**
+
+| Parameter | Deskripsi |
+|---|---|
+| `startDate`, `endDate` | Batas rentang tanggal PO inklusif, format `YYYY-MM-DD`. |
+| `supplierId` | ID supplier opsional. |
+
+PO berstatus `DRAFT` dan `CANCELLED` tidak disertakan. Hasil memuat `orderedQty`, `receivedQty`, dan `outstandingQty`. Filter SKU/nama produk diterapkan oleh halaman laporan pada hasil endpoint; ekspor PDF dan Excel menggunakan baris yang sudah difilter.
+
+**Contoh baris respons:**
+```json
+{
+  "orderDate": "2026-12-01",
+  "supplierId": 1,
+  "supplierCode": "SUP-001",
+  "supplierName": "Supplier Contoh",
+  "sku": "KRD-MIC-24",
+  "productName": "Es Krim Mini",
+  "uom": "DUS",
+  "orderedQty": 10,
+  "receivedQty": 8,
+  "outstandingQty": 2
+}
+```
+
 ### Program Bonus Produk Supplier
 Bonus dihitung dari total kuantitas inbound dalam Dus dari semua SKU selama satu bulan, dikurangi retur supplier yang disetujui. Kuantitas per SKU dikonversi memakai faktor UOM DUS produk masing-masing. Periode hanya dapat difinalisasi setelah bulan berakhir. Penerimaan bonus tidak memakai PO, tidak menambah utang supplier atau pajak, dan mencatat stok jual serta jurnal alokasi biaya.
 
@@ -561,13 +592,13 @@ Jurnal penerimaan bonus mendebit Persediaan untuk nilai barang bonus dan mengkre
 
 | Method | Endpoint | Deskripsi | Role |
 |---|---|---|---|
-| `GET` | `/reports/general-journal` | Jurnal Umum | STAF_FINANCE, OWNER |
-| `GET` | `/reports/general-ledger` | Buku Besar per akun | STAF_FINANCE, OWNER |
-| `GET` | `/reports/trial-balance` | Neraca Saldo | STAF_FINANCE, OWNER |
-| `GET` | `/reports/income-statement` | Laporan Laba Rugi | STAF_FINANCE, OWNER |
-| `GET` | `/reports/balance-sheet` | Neraca | STAF_FINANCE, OWNER |
-| `GET` | `/reports/stock-mutation` | Laporan Mutasi Stok | Semua |
-| `GET` | `/reports/temperature-log` | Log Suhu Harian | MANAJER_GUDANG, OWNER |
+| `GET` | `/accounting/reports/general-journal` | Jurnal Umum | STAF_FINANCE, OWNER |
+| `GET` | `/accounting/reports/general-ledger` | Buku Besar per akun | STAF_FINANCE, OWNER |
+| `GET` | `/accounting/reports/trial-balance` | Neraca Saldo | STAF_FINANCE, OWNER |
+| `GET` | `/accounting/reports/income-statement` | Laporan Laba Rugi | STAF_FINANCE, OWNER |
+| `GET` | `/accounting/reports/balance-sheet` | Neraca | STAF_FINANCE, OWNER |
+| `GET` | `/accounting/reports/stock-movement` | Laporan Mutasi Stok | Semua |
+| `GET` | `/inbound/temperature-logs` | Log Suhu Harian | MANAJER_GUDANG, OWNER |
 
 ### Implementasi Laporan Penjualan
 
@@ -580,38 +611,23 @@ Endpoint aktual pada aplikasi: `GET /api/v1/accounting/reports/sales`.
 | `productId`, `customerId` | Filter produk dan pelanggan. |
 | `search` | Mencari nomor SO, nama pelanggan, SKU, atau nama produk. |
 
-Untuk permintaan paginasi, respons mengembalikan detail baris pada `data` dan metadata halaman pada `meta`. `summary`, `salesByCustomer`, dan `salesByProduct` dihitung untuk seluruh hasil yang cocok dengan filter—bukan hanya baris pada halaman aktif. Ringkasan meliputi total omzet, volume Dus/Pcs, jumlah SO, dan rata-rata nilai order. Urutan detail stabil berdasarkan tanggal order terbaru, nomor SO, lalu ID item.
+Untuk permintaan paginasi, respons mengembalikan detail baris pada `data` dan metadata halaman pada `meta`. `summary`, `salesByCustomer`, `salesByProduct`, dan `salesByCustomerProduct` dihitung untuk seluruh hasil yang cocok dengan filter—bukan hanya baris pada halaman aktif. Rekap pasangan customer-produk berisi SKU, nama produk, jumlah SO, kuantitas Dus/Pcs, dan nilai penjualan. Ringkasan umum meliputi total omzet, volume Dus/Pcs, jumlah SO, dan rata-rata nilai order. Urutan detail stabil berdasarkan tanggal order terbaru, nomor SO, lalu ID item.
 
 Halaman `/reports/sales` memuat opsi produk/pelanggan dan konten laporan secara asynchronous. Pencarian teks di-debounce sebelum permintaan API. Ekspor CSV dan PDF mengambil semua halaman yang cocok agar isi ekspor tidak terbatas pada halaman yang sedang ditampilkan.
 
-**Query Parameter Laporan Keuangan:**
-```
-?date_from=2026-10-01&date_to=2026-10-31&account_id=1120&format=json|pdf|excel
-```
+`GET /accounting/reports/income-statement` saat ini tidak menerima parameter rentang tanggal. Laporan dihitung dari saldo Neraca Saldo dan respons menampilkan periode `"Tahun Berjalan 2026"`.
 
-**GET /reports/income-statement?date_from=2026-10-01&date_to=2026-10-31 — Response:**
+**Bentuk respons laporan laba rugi:**
 ```json
 {
-  "success": true,
-  "data": {
-    "period": "Oktober 2026",
-    "revenue": {
-      "total_sales": 150000000,
-      "sales_return": 2000000,
-      "discount": 500000,
-      "net_sales": 147500000
-    },
-    "cogs": {
-      "hpp": 90000000,
-      "spoilage_loss": 1500000,
-      "total_cogs": 91500000
-    },
-    "gross_profit": 56000000,
-    "operating_expenses": 20000000,
-    "operating_profit": 36000000,
-    "other_income": 500000,
-    "net_profit": 36500000
-  }
+  "period": "Tahun Berjalan 2026",
+  "revenue": { "items": [], "total": 150000000 },
+  "cogs": { "items": [], "total": 90000000 },
+  "grossProfit": 60000000,
+  "grossMarginPct": 40,
+  "expense": { "items": [], "total": 20000000 },
+  "netOperatingIncome": 40000000,
+  "netMarginPct": 26.67
 }
 ```
 

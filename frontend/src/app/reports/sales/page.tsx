@@ -85,6 +85,21 @@ interface ProductSummary {
   revenueContributionPct: number;
 }
 
+interface CustomerProductSummary {
+  customerId: number;
+  customerName: string;
+  customerCode?: string;
+  customerCategory: string;
+  productId: number;
+  sku: string;
+  productName: string;
+  uom: string;
+  orderCount: number;
+  totalDus: number;
+  totalPcs: number;
+  totalRevenue: number;
+}
+
 const MONTHS = [
   { value: "01", label: "Januari" },
   { value: "02", label: "Februari" },
@@ -118,7 +133,7 @@ const YEARS = [CURRENT_YEAR, CURRENT_YEAR - 1, CURRENT_YEAR - 2, CURRENT_YEAR + 
 export default function SalesReportPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<"ITEMS" | "CUSTOMERS" | "PRODUCTS">("ITEMS");
+  const [activeTab, setActiveTab] = useState<"ITEMS" | "CUSTOMERS" | "PRODUCTS" | "CUSTOMER_PRODUCTS">("ITEMS");
 
   // Master Data Options
   const [productsList, setProductsList] = useState<any[]>([]);
@@ -134,6 +149,7 @@ export default function SalesReportPage() {
   });
   const [customerSummary, setCustomerSummary] = useState<CustomerSummary[]>([]);
   const [productSummary, setProductSummary] = useState<ProductSummary[]>([]);
+  const [customerProductSummary, setCustomerProductSummary] = useState<CustomerProductSummary[]>([]);
   const [pageMeta, setPageMeta] = useState({ page: 1, limit: 12, total: 0, totalPages: 0 });
 
   // Filter States
@@ -315,6 +331,15 @@ export default function SalesReportPage() {
           totalRevenue: Number(row.totalRevenue || 0),
           revenueContributionPct: Number(row.revenueContributionPct || 0),
         })));
+        setCustomerProductSummary((result.salesByCustomerProduct || []).map((row: any) => ({
+          ...row,
+          customerId: Number(row.customerId),
+          productId: Number(row.productId),
+          orderCount: Number(row.orderCount || 0),
+          totalDus: Number(row.totalDus || 0),
+          totalPcs: Number(row.totalPcs || 0),
+          totalRevenue: Number(row.totalRevenue || 0),
+        })));
       })
       .catch((err) => {
         if (!active) return;
@@ -330,6 +355,7 @@ export default function SalesReportPage() {
         });
         setCustomerSummary([]);
         setProductSummary([]);
+        setCustomerProductSummary([]);
         setErrorMessage(err instanceof Error ? err.message : "Gagal memuat laporan penjualan.");
       })
       .finally(() => {
@@ -1113,7 +1139,7 @@ export default function SalesReportPage() {
       )}
 
       {/* TAB NAVIGATION */}
-      <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 print:hidden">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-slate-800 pb-2 print:hidden">
         <button
           type="button"
           onClick={() => setActiveTab("ITEMS")}
@@ -1145,6 +1171,17 @@ export default function SalesReportPage() {
             }`}
         >
           <Package className="w-3.5 h-3.5" /> Rekapitulasi Produk ({productSummary.length})
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("CUSTOMER_PRODUCTS")}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer ${activeTab === "CUSTOMER_PRODUCTS"
+            ? "bg-cyan-600 text-white shadow-sm"
+            : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            }`}
+        >
+          <Users className="w-3.5 h-3.5" /> Penjualan per SKU / Customer ({customerProductSummary.length})
         </button>
       </div>
 
@@ -1401,6 +1438,104 @@ export default function SalesReportPage() {
                       </td>
                       <td className="px-4 py-3 text-right font-mono font-semibold text-slate-600 dark:text-slate-400">
                         {p.revenueContributionPct.toFixed(1)}%
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* CONTENT TAB 4: PENJUALAN PER SKU / CUSTOMER */}
+      {activeTab === "CUSTOMER_PRODUCTS" && (
+        <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">
+          <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Rekap jumlah dan nilai penjualan untuk setiap SKU pada masing-masing customer. Pilih detail transaksi untuk melihat faktur dan item pembentuk total.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-950/80 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200 dark:border-slate-800 text-[10px]">
+                <tr>
+                  <th className="px-4 py-3 text-center w-12">No.</th>
+                  <th className="px-4 py-3">Customer</th>
+                  <th className="px-4 py-3">SKU</th>
+                  <th className="px-4 py-3">Nama Produk</th>
+                  <th className="px-4 py-3 text-center">Transaksi</th>
+                  <th className="px-4 py-3 text-center">Qty (Dus)</th>
+                  <th className="px-4 py-3 text-center">Qty (Pcs)</th>
+                  <th className="px-4 py-3 text-right">Total Penjualan</th>
+                  <th className="px-4 py-3 text-center">Detail</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {loading ? (
+                  <tr>
+                    <td colSpan={9} role="status" className="px-4 py-12 text-center text-slate-500">
+                      Memuat rekap penjualan per SKU dan customer...
+                    </td>
+                  </tr>
+                ) : errorMessage ? (
+                  <tr>
+                    <td colSpan={9} role="alert" className="px-4 py-12 text-center text-rose-600">
+                      {errorMessage}
+                    </td>
+                  </tr>
+                ) : customerProductSummary.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-12 text-center text-slate-400">
+                      Tidak ada penjualan per SKU dan customer pada kriteria filter ini.
+                    </td>
+                  </tr>
+                ) : (
+                  customerProductSummary.map((row, idx) => (
+                    <tr
+                      key={`${row.customerId}-${row.productId}`}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition"
+                    >
+                      <td className="px-4 py-3 text-center font-bold text-slate-400">
+                        {idx + 1}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900 dark:text-white">{row.customerName}</div>
+                        <div className="text-[10px] font-mono text-slate-400">
+                          {row.customerCode || "-"} · {row.customerCategory}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono font-bold text-cyan-600 dark:text-cyan-400 whitespace-nowrap">
+                        {row.sku}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-white">
+                        {row.productName}
+                      </td>
+                      <td className="px-4 py-3 text-center font-mono text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                        {row.orderCount} SO
+                      </td>
+                      <td className="px-4 py-3 text-center font-mono font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                        {formatNumber(row.totalDus)} {row.uom}
+                      </td>
+                      <td className="px-4 py-3 text-center font-mono text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                        {formatNumber(row.totalPcs)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono font-bold text-cyan-600 dark:text-cyan-400 whitespace-nowrap">
+                        {formatRupiah(row.totalRevenue)}
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCustomerId(String(row.customerId));
+                            setSelectedProductId(String(row.productId));
+                            setCurrentPage(1);
+                            setActiveTab("ITEMS");
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-cyan-700 dark:text-cyan-300 hover:underline whitespace-nowrap"
+                        >
+                          Lihat transaksi <ChevronRight className="w-3 h-3" />
+                        </button>
                       </td>
                     </tr>
                   ))

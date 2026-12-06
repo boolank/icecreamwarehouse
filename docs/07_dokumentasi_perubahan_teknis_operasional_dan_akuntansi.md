@@ -1,7 +1,7 @@
 # Dokumentasi Perubahan Teknis: Operasional Gudang, Harga Jual, Sales Order & Sinkronisasi Akuntansi
 
-**Tanggal Pembaruan:** 29 November 2026
-**Cakupan Commit:** `4a24b2f` – `db9c6d4`  
+**Tanggal Pembaruan:** 06 Desember 2026
+**Cakupan:** Riwayat perubahan operasional dan akuntansi sebelumnya serta pembaruan terbaru pada bagian 12.
 
 Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses**, **Master Data (Prices & Freezers)**, **Inventory Stocks**, **Outbound (SO/DO)**, dan **Accounting & Financial Reports**.
 
@@ -189,3 +189,35 @@ Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses
 - Konten halaman dan navigasi aplikasi tetap tidak dirender sampai validasi sesi berhasil, sehingga konten terlindungi tidak tampil sebelum autentikasi terkonfirmasi. Sesi tidak dianggap valid hanya berdasarkan data profil yang tersimpan di browser.
 - Indikator menyediakan label aksesibilitas dan animasi skeleton/progress menghormati preferensi `prefers-reduced-motion`.
 - Jika sesi tidak ada atau gagal divalidasi, alur redirect ke `/login` tetap sama.
+
+---
+
+## 12. Laporan Inbound, SKU per Customer, dan Ekspor Stok
+**Pembaruan:** 06 Desember 2026
+
+### A. Rekap PO dibandingkan Penerimaan (`/inbound/report`)
+- Menambahkan `GET /api/v1/inbound/reports/po-item-summary` untuk merangkum kuantitas yang dipesan, diterima, dan belum diterima berdasarkan tanggal PO, supplier, produk/SKU, dan UOM.
+- Parameter tanggal menerima format `YYYY-MM-DD`; rentang terbalik dan ID supplier tidak valid ditolak. PO berstatus `DRAFT` atau `CANCELLED` tidak dimasukkan.
+- Halaman laporan mendukung filter supplier, tanggal PO, dan pencarian SKU/nama produk. Ringkasan kuantitas, PDF, dan Excel mengikuti hasil filter item yang sedang dipilih.
+
+### B. Penjualan Produk per SKU per Customer (`/reports/sales`)
+- Respons laporan penjualan menambahkan `salesByCustomerProduct`, yang merangkum setiap pasangan customer dan produk: jumlah SO, kuantitas Dus, kuantitas Pcs, dan nilai penjualan.
+- Rekap mengikuti filter laporan; aksi **Lihat transaksi** menerapkan filter customer dan produk untuk menampilkan baris SO pembentuk total.
+
+### C. Rekonsiliasi Mutasi Stok (`/reports/stock-mutation`)
+- Pengelompokan transaksi stok diperinci berdasarkan produk, batch, dan lokasi, agar transfer antar lokasi tidak dihitung sebagai satu saldo gabungan.
+- Perhitungan arus mencakup penerimaan PO, bonus supplier, retur masuk, picking/outbound, transfer, penyesuaian/opname, pemusnahan, dan klaim supplier.
+- Saldo akhir memakai kuantitas pada `inventory_stocks`; saldo awal diturunkan dari saldo akhir ditambah arus keluar dikurangi arus masuk. Kuantitas Dus menggunakan faktor UOM DUS produk, bukan faktor default tetap.
+- Ekspor CSV dan Excel tersedia pada halaman mutasi stok dan menggunakan hasil pencarian yang sedang ditampilkan.
+
+### D. Ekspor Stok Real-Time (`/inventory/stocks`)
+- Menambahkan cetak PDF dan ekspor Excel untuk seluruh halaman hasil filter aktif, bukan hanya baris pada halaman tabel yang terlihat.
+- Filter pencarian, zona/lokasi, dan rentang kedaluwarsa diterapkan pada data ekspor. Kuantitas mengikuti mode UOM yang dipilih, dengan informasi stok dasar dan valuasi persediaan.
+
+### E. Konversi UOM pada Picking (`/picking`)
+- Jumlah yang diminta dihitung dari kuantitas base UOM dibagi faktor konversi UOM pada baris SO. Tampilan tidak lagi mengasumsikan 60 Pcs per Dus atau mengganti kuantitas kosong dengan jumlah contoh.
+- Endpoint Picking List memuat relasi UOM pada item SO agar UI dapat membaca nama satuan dan faktor konversinya.
+
+### F. Ringkasan Piutang dan Workspace
+- Respons halaman piutang menyertakan agregat total tagihan, piutang berjalan, SO lunas, dan piutang lewat jatuh tempo.
+- Repository menggunakan npm workspaces untuk `backend` dan `frontend`; dependency `exceljs` digunakan pada ekspor XLSX. Instalasi dependency dilakukan dari direktori root.

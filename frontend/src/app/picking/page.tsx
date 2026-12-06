@@ -126,7 +126,27 @@ export default function PickingListPage() {
             totalItems: items.length || 1,
             pickedItems: items.filter((i: any) => i.isDone || i.is_done).length,
             items: items.map((it: any) => {
-            const qtyDus = Math.round((it.qtyToPickBase || it.qty_to_pick_base || 600) / 60);
+            const baseQtyPcs = Number(it.qtyToPickBase ?? it.qty_to_pick_base ?? 0);
+            const salesOrderItem = it.salesOrderItem || it.sales_order_item;
+            const productUom =
+              salesOrderItem?.productUom || salesOrderItem?.product_uom;
+            const rawConversionFactor = Number(
+              productUom?.conversion_factor ?? productUom?.conversionFactor
+            );
+            const hasConversionFactor =
+              Number.isFinite(rawConversionFactor) && rawConversionFactor > 0;
+            const conversionFactor = hasConversionFactor ? rawConversionFactor : 1;
+            const uomName = hasConversionFactor
+              ? productUom?.uom_name || productUom?.uomName || "Pcs"
+              : "Pcs";
+            const requestedQty = Number(
+              (baseQtyPcs / conversionFactor).toFixed(4)
+            );
+            const baseUnitCost = Number(
+              it.batch?.costPricePerBaseUom ??
+                it.batch?.cost_price_per_base_uom ??
+                0
+            );
             return {
               id: it.id,
               productCode: it.product?.sku || "KRD-SKU",
@@ -135,12 +155,15 @@ export default function PickingListPage() {
               expiryDate: it.batch?.expiredDate || it.batch?.expired_date || "2027-10-15",
               daysToExpiry: 345,
               locationCode: `${it.freezerLocation?.zone || "FRZ-A"} / ${it.freezerLocation?.rack_number || "RAK-01"}`,
-              requestedQty: qtyDus > 0 ? qtyDus : 10,
-              uomName: "DUS (60 Pcs)",
-              baseQtyPcs: it.qtyToPickBase || it.qty_to_pick_base || 600,
-              pickedQty: (it.isDone || it.is_done) ? (qtyDus > 0 ? qtyDus : 10) : 0,
+              requestedQty,
+              uomName:
+                conversionFactor === 1
+                  ? uomName
+                  : `${uomName} (${conversionFactor} Pcs)`,
+              baseQtyPcs,
+              pickedQty: (it.isDone || it.is_done) ? requestedQty : 0,
               isPicked: it.isDone || it.is_done || false,
-              unitCost: Number(it.batch?.costPricePerBaseUom || 1100) * 60,
+              unitCost: baseUnitCost * conversionFactor,
               sellingPrice: 120000,
             };
           }),
@@ -297,7 +320,10 @@ export default function PickingListPage() {
       if (typeof window !== "undefined" && doNum) {
         try {
           const existingCache = JSON.parse(localStorage.getItem("delivery_orders_cache") || "[]");
-          const totalBoxes = activePL.items.reduce((s, i) => s + (i.requestedQty || 10), 0) || 20;
+          const totalBoxes = activePL.items.reduce(
+            (sum, item) => sum + item.requestedQty,
+            0
+          );
           const newDoCacheItem = {
             id: Date.now(),
             deliveryNumber: doNum,
@@ -1051,7 +1077,7 @@ export default function PickingListPage() {
                         expiryDate: it.expiryDate,
                         daysToExpiry: it.daysToExpiry,
                         requestedQty: it.requestedQty,
-                        uom: it.uom,
+                        uom: it.uomName,
                       })),
                     });
                   }}

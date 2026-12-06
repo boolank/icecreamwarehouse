@@ -310,6 +310,10 @@ export class OutboundService {
     return {
       ...result,
       summary: {
+        totalReceivables: Number(summary?.totalReceivables || 0),
+        totalOutstanding: Number(summary?.totalOutstanding || 0),
+        totalPaid: Number(summary?.totalPaid || 0),
+        totalOverdue: Number(summary?.totalOverdue || 0),
         totalAmount: Number(summary?.totalAmount || 0),
         totalDiscount: Number(summary?.totalDiscount || 0),
         confirmedCount: Number(summary?.confirmedCount || 0),
@@ -797,6 +801,7 @@ export class OutboundService {
       .leftJoinAndSelect("customer.category", "customerCategory")
       .leftJoinAndSelect("pl.items", "items")
       .leftJoinAndSelect("items.salesOrderItem", "salesOrderItem")
+      .leftJoinAndSelect("salesOrderItem.productUom", "salesOrderItemUom")
       .leftJoinAndSelect("items.product", "product")
       .leftJoinAndSelect("items.batch", "batch")
       .leftJoinAndSelect("items.freezerLocation", "freezerLocation")

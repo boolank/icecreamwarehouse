@@ -49,6 +49,19 @@ export class InboundController {
     return this.inboundService.findAllPo(query, status);
   }
 
+  @Get("reports/po-item-summary")
+  async getPoItemSummary(
+    @Query("startDate") startDate?: string,
+    @Query("endDate") endDate?: string,
+    @Query("supplierId") supplierId?: string
+  ) {
+    return this.inboundService.getPoItemSummary({
+      startDate,
+      endDate,
+      supplierId,
+    });
+  }
+
   @Get("po/:id")
   async findPoById(@Param("id", ParseIntPipe) id: number) {
     return this.inboundService.findPoById(id);

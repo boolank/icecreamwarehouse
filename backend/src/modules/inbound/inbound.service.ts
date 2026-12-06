@@ -212,6 +212,108 @@ export class InboundService {
     }
   }
 
+  async getPoItemSummary(filters: {
+    startDate?: string;
+    endDate?: string;
+    supplierId?: string;
+  }) {
+    const validateDate = (value: string | undefined, fieldName: string) => {
+      if (!value) {
+        return undefined;
+      }
+
+      const parsed = new Date(`${value}T00:00:00.000Z`);
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(value) ||
+        Number.isNaN(parsed.getTime()) ||
+        parsed.toISOString().slice(0, 10) !== value
+      ) {
+        throw new BadRequestException(`${fieldName} harus menggunakan format YYYY-MM-DD.`);
+      }
+      return value;
+    };
+
+    const startDate = validateDate(filters.startDate, "Tanggal mulai");
+    const endDate = validateDate(filters.endDate, "Tanggal akhir");
+    if (startDate && endDate && startDate > endDate) {
+      throw new BadRequestException("Tanggal mulai tidak boleh setelah tanggal akhir.");
+    }
+
+    let supplierId: number | undefined;
+    if (filters.supplierId?.trim()) {
+      supplierId = Number(filters.supplierId);
+      if (!Number.isInteger(supplierId) || supplierId <= 0) {
+        throw new BadRequestException("ID supplier tidak valid.");
+      }
+    }
+
+    const queryBuilder = this.poItemRepo
+      .createQueryBuilder("item")
+      .innerJoin("item.purchaseOrder", "po")
+      .innerJoin("po.supplier", "supplier")
+      .innerJoin("item.product", "product")
+      .innerJoin("item.productUom", "productUom")
+      .select("po.orderDate", "orderDate")
+      .addSelect("supplier.id", "supplierId")
+      .addSelect("supplier.supplier_code", "supplierCode")
+      .addSelect("supplier.name", "supplierName")
+      .addSelect("product.sku", "sku")
+      .addSelect("product.name", "productName")
+      .addSelect("productUom.uom_name", "uom")
+      .addSelect("SUM(item.ordered_qty)", "orderedQty")
+      .addSelect("SUM(item.received_qty)", "receivedQty")
+      .where("po.status IN (:...statuses)", {
+        statuses: ["CONFIRMED", "PARTIAL", "RECEIVED"],
+      })
+      .groupBy("po.orderDate")
+      .addGroupBy("supplier.id")
+      .addGroupBy("supplier.supplier_code")
+      .addGroupBy("supplier.name")
+      .addGroupBy("product.id")
+      .addGroupBy("product.sku")
+      .addGroupBy("product.name")
+      .addGroupBy("productUom.id")
+      .addGroupBy("productUom.uom_name")
+      .orderBy("po.orderDate", "ASC")
+      .addOrderBy("supplier.name", "ASC")
+      .addOrderBy("product.sku", "ASC")
+      .addOrderBy("productUom.uom_name", "ASC");
+
+    if (startDate) {
+      queryBuilder.andWhere("po.orderDate >= :startDate", { startDate });
+    }
+    if (endDate) {
+      queryBuilder.andWhere("po.orderDate <= :endDate", { endDate });
+    }
+    if (supplierId) {
+      queryBuilder.andWhere("supplier.id = :supplierId", { supplierId });
+    }
+
+    const rows = await queryBuilder.getRawMany<{
+      orderDate: string;
+      supplierId: string;
+      supplierCode: string;
+      supplierName: string;
+      sku: string;
+      productName: string;
+      uom: string;
+      orderedQty: string;
+      receivedQty: string;
+    }>();
+
+    return rows.map((row) => {
+      const orderedQty = Number(row.orderedQty);
+      const receivedQty = Number(row.receivedQty);
+      return {
+        ...row,
+        supplierId: Number(row.supplierId),
+        orderedQty,
+        receivedQty,
+        outstandingQty: Math.max(orderedQty - receivedQty, 0),
+      };
+    });
+  }
+
   /**
    * 3. Ambil Detail PO
    */

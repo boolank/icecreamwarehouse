@@ -553,14 +553,20 @@ export async function generatePurchaseOrderPdf(data: PoPrintPdfData) {
 
   if (data.notes) {
     currentY += 8;
+    doc.setFontSize(5.5);
+    doc.setFont("helvetica", "bold");
+    const noteLines = doc.splitTextToSize(
+      `Instruksi Pengiriman Rantai Dingin: ${data.notes}`,
+      174
+    );
+    const notesBoxHeight = Math.max(9, noteLines.length * 3.5 + 4);
+
     doc.setFillColor(236, 254, 255); // cyan-50
     doc.setDrawColor(165, 243, 252);
-    doc.rect(14, currentY, 182, 9, "FD");
-    doc.setFontSize(7.5);
-    doc.setFont("helvetica", "bold");
+    doc.rect(14, currentY, 182, notesBoxHeight, "FD");
     doc.setTextColor(14, 116, 144);
-    doc.text(`Instruksi Pengiriman Rantai Dingin: ${data.notes}`, 18, currentY + 5.5);
-    currentY += 9;
+    doc.text(noteLines, 18, currentY + 5.5);
+    currentY += notesBoxHeight;
   }
 
   // Tanda Tangan
@@ -720,6 +726,246 @@ export async function generatePoListPdf(
 
   addPageFooters(doc);
   openOrDownloadPdf(doc, `Print_PO_List_${formatTimestampYmdHis()}.pdf`);
+}
+
+export interface InboundPoItemReportPdfData {
+  rows: {
+    orderDate: string;
+    supplierName: string;
+    sku: string;
+    productName: string;
+    uom: string;
+    orderedQty: number;
+    receivedQty: number;
+    outstandingQty: number;
+  }[];
+  startDate?: string;
+  endDate?: string;
+  supplierName: string;
+  itemSearch?: string;
+}
+
+export async function generateInboundPoItemReportPdf(
+  data: InboundPoItemReportPdfData
+) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const dateRange = data.startDate || data.endDate
+    ? `${data.startDate || "Awal"} s.d. ${data.endDate || "Sekarang"}`
+    : "Semua tanggal";
+  const truncateLabel = (value: string, maxLength: number) =>
+    value.length > maxLength ? `${value.slice(0, maxLength - 3)}...` : value;
+
+  await addCompanyHeader(
+    doc,
+    "LAPORAN PO & PENERIMAAN",
+    `INBOUND-${formatTimestampYmdHis()}`,
+    `Periode Tanggal PO: ${dateRange} • Supplier: ${truncateLabel(data.supplierName, 36)} • Item/SKU: ${truncateLabel(data.itemSearch?.trim() || "Semua", 28)}`
+  );
+
+  const formatQuantity = (value: number) =>
+    value.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+  const totalOrdered = data.rows.reduce((sum, row) => sum + row.orderedQty, 0);
+  const totalReceived = data.rows.reduce((sum, row) => sum + row.receivedQty, 0);
+  const totalOutstanding = data.rows.reduce(
+    (sum, row) => sum + row.outstandingQty,
+    0
+  );
+
+  autoTable(doc, {
+    startY: 42,
+    margin: { left: 14, right: 14 },
+    head: [[
+      "NO",
+      "TGL. PO",
+      "SUPPLIER",
+      "SKU",
+      "NAMA PRODUK",
+      "UOM",
+      "QTY DI PO",
+      "QTY DITERIMA",
+      "BELUM DITERIMA",
+    ]],
+    body: data.rows.map((row, index) => [
+      index + 1,
+      row.orderDate,
+      row.supplierName,
+      row.sku,
+      row.productName,
+      row.uom,
+      formatQuantity(row.orderedQty),
+      formatQuantity(row.receivedQty),
+      formatQuantity(row.outstandingQty),
+    ]),
+    foot: [[
+      "",
+      "",
+      "TOTAL",
+      "",
+      "",
+      "",
+      formatQuantity(totalOrdered),
+      formatQuantity(totalReceived),
+      formatQuantity(totalOutstanding),
+    ]],
+    theme: "grid",
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: 255,
+      fontSize: 7,
+      fontStyle: "bold",
+      halign: "center",
+    },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontSize: 8,
+      fontStyle: "bold",
+    },
+    bodyStyles: { fontSize: 7, cellPadding: 2 },
+    columnStyles: {
+      0: { cellWidth: 10, halign: "center" },
+      1: { cellWidth: 22, halign: "center" },
+      2: { cellWidth: 40 },
+      3: { cellWidth: 24 },
+      4: { cellWidth: 58 },
+      5: { cellWidth: 16, halign: "center" },
+      6: { cellWidth: 28, halign: "right" },
+      7: { cellWidth: 30, halign: "right" },
+      8: { cellWidth: 31, halign: "right" },
+    },
+  });
+
+  addPageFooters(doc);
+  openOrDownloadPdf(
+    doc,
+    `Laporan_PO_Penerimaan_${formatTimestampYmdHis()}.pdf`
+  );
+}
+
+export interface InventoryStockReportPdfData {
+  rows: {
+    sku: string;
+    name: string;
+    category: string;
+    batchNumber: string;
+    locationCode: string;
+    zone: string;
+    temperature: string;
+    expiryDate: string;
+    daysToExpiry: number;
+    quantity: string;
+    unitCostPcs: number;
+    valuation: number;
+  }[];
+  quantityLabel: string;
+  search: string;
+  zone: string;
+  startDate: string;
+  endDate: string;
+  totalPcs: number;
+  totalValuation: number;
+}
+
+export async function generateInventoryStocksPdf(
+  data: InventoryStockReportPdfData
+) {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const dateRange = data.startDate || data.endDate
+    ? `${data.startDate || "Awal"} s.d. ${data.endDate || "Sekarang"}`
+    : "Semua tanggal";
+  const zoneLabel = data.zone === "ALL" ? "Semua Zona" : data.zone;
+  const filters = `Zona: ${zoneLabel} • Kedaluwarsa: ${dateRange} • Cari: ${data.search || "Semua"} • Tampilan: ${data.quantityLabel}`;
+  const subtitle =
+    filters.length > 130 ? `${filters.slice(0, 127)}...` : filters;
+
+  await addCompanyHeader(
+    doc,
+    "LAPORAN STOK REAL-TIME",
+    `STOK-${formatTimestampYmdHis()}`,
+    subtitle
+  );
+
+  autoTable(doc, {
+    startY: 42,
+    margin: { left: 14, right: 14 },
+    head: [[
+      "NO",
+      "SKU",
+      "NAMA PRODUK",
+      "BATCH",
+      "LOKASI",
+      "ZONA",
+      "SUHU",
+      "KEDALUWARSA",
+      "SISA HARI",
+      `KUANTITAS\n${data.quantityLabel.toUpperCase()}`,
+      "MODAL / PCS",
+      "TOTAL VALUASI",
+    ]],
+    body: data.rows.map((row, index) => [
+      index + 1,
+      row.sku,
+      row.name,
+      row.batchNumber,
+      row.locationCode,
+      row.zone,
+      row.temperature,
+      row.expiryDate,
+      row.daysToExpiry,
+      row.quantity,
+      formatRupiahPdf(row.unitCostPcs),
+      formatRupiahPdf(row.valuation),
+    ]),
+    foot: [[
+      "",
+      "",
+      "TOTAL",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "BASE",
+      `${data.totalPcs.toLocaleString("id-ID")} PCS`,
+      "",
+      formatRupiahPdf(data.totalValuation),
+    ]],
+    theme: "grid",
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: 255,
+      fontSize: 6,
+      fontStyle: "bold",
+      halign: "center",
+    },
+    footStyles: {
+      fillColor: [241, 245, 249],
+      textColor: [15, 23, 42],
+      fontSize: 7,
+      fontStyle: "bold",
+    },
+    bodyStyles: { fontSize: 6, cellPadding: 1.5 },
+    columnStyles: {
+      0: { cellWidth: 9, halign: "center" },
+      1: { cellWidth: 20 },
+      2: { cellWidth: 37 },
+      3: { cellWidth: 23 },
+      4: { cellWidth: 35 },
+      5: { cellWidth: 22 },
+      6: { cellWidth: 14, halign: "center" },
+      7: { cellWidth: 19, halign: "center" },
+      8: { cellWidth: 12, halign: "right" },
+      9: { cellWidth: 28, halign: "right" },
+      10: { cellWidth: 23, halign: "right" },
+      11: { cellWidth: 27, halign: "right" },
+    },
+  });
+
+  addPageFooters(doc);
+  openOrDownloadPdf(
+    doc,
+    `Laporan_Stok_Real_Time_${formatTimestampYmdHis()}.pdf`
+  );
 }
 
 // ============================================================================

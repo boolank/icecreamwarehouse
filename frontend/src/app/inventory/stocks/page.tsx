@@ -13,11 +13,14 @@ import {
   Warehouse,
   DollarSign,
   TrendingUp,
-  Download,
+  FileSpreadsheet,
+  Printer,
   RefreshCw,
 } from "lucide-react";
 import Pagination from "@/components/ui/pagination";
 import { api } from "@/lib/api";
+import { showAlert as alert } from "@/lib/dialogs";
+import { generateInventoryStocksPdf } from "@/lib/pdf-generator";
 
 interface StockRecord {
   id: number;
@@ -36,6 +39,87 @@ interface StockRecord {
   unitCostPcs: number;
 }
 
+function mapStockRecord(s: any, idx: number, today: Date): StockRecord {
+  const dusUom = s.product?.uoms?.find(
+    (u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS"
+  );
+  const conversionFactorDus =
+    dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
+  const packUom = s.product?.uoms?.find(
+    (u: any) => u.uom_name === "PACK" || u.uom_code === "PACK" || u.uomCode === "PACK"
+  );
+  const conversionFactorPack =
+    packUom?.conversion_factor || packUom?.conversionFactor || 10;
+  const expiryDate = s.batch?.expiredDate
+    ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
+    : "2027-10-25";
+  const expiry = new Date(expiryDate);
+  const daysUntilExpiry = Math.ceil(
+    (expiry.getTime() - today.getTime()) / (1000 * 3600 * 24)
+  );
+  const locationCode = s.freezerLocation?.location_code || "FRZ-A1";
+  const zone =
+    s.freezerLocation?.zone ||
+    (locationCode.startsWith("KRN")
+      ? "Zona Karantina"
+      : locationCode.startsWith("FRZ-B")
+        ? "Zona B"
+        : locationCode.startsWith("FRZ-C")
+          ? "Zona C"
+          : "Zona A");
+  const minTemperature = Number(s.freezerLocation?.min_temp);
+  const maxTemperature = Number(s.freezerLocation?.max_temp);
+  const temperature =
+    !isNaN(minTemperature) &&
+    !isNaN(maxTemperature) &&
+    (minTemperature !== 0 || maxTemperature !== 0)
+      ? `${((minTemperature + maxTemperature) / 2).toFixed(1)}°C`
+      : "-21.4°C";
+
+  return {
+    id: s.id || idx + 1,
+    sku: s.product?.sku || `SKU-${s.productId}`,
+    name: s.product?.name || "Es Krim Korudo",
+    category: s.product?.category?.name || "Es Krim Rantai Dingin",
+    batchNumber: s.batch?.batchNumber || s.batch?.batch_number || "BATCH-001",
+    expiryDate,
+    daysToExpiry: daysUntilExpiry > 0 ? daysUntilExpiry : 0,
+    locationCode: s.freezerLocation?.location_name
+      ? `${locationCode} (${s.freezerLocation.location_name})`
+      : `${locationCode} / RAK-01`,
+    zone,
+    temperature,
+    baseQtyPcs: Number(s.quantityInBaseUom || 0),
+    conversionFactorDus: Number(conversionFactorDus),
+    conversionFactorPack: Number(conversionFactorPack),
+    unitCostPcs: Number(s.batch?.costPricePerBaseUom || 0),
+  };
+}
+
+function formatStockQuantity(
+  item: StockRecord,
+  mode: "BREAKDOWN" | "BASE" | "ESTIMATED_DUS"
+): string {
+  if (mode === "BASE") {
+    return `${item.baseQtyPcs.toLocaleString("id-ID")} PCS`;
+  }
+  if (mode === "ESTIMATED_DUS") {
+    return `${(item.baseQtyPcs / item.conversionFactorDus).toFixed(1)} DUS`;
+  }
+
+  const dus = Math.floor(item.baseQtyPcs / item.conversionFactorDus);
+  const remainderDus = item.baseQtyPcs % item.conversionFactorDus;
+  const pack = Math.floor(remainderDus / item.conversionFactorPack);
+  const pcs = remainderDus % item.conversionFactorPack;
+  return [
+    dus > 0 ? `${dus} Dus` : "",
+    pack > 0 ? `${pack} Pack` : "",
+    pcs > 0 ? `${pcs} Pcs` : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || "0 Pcs";
+}
+
 export default function RealTimeStocksPage() {
   const [stocks, setStocks] = useState<StockRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -47,6 +131,7 @@ export default function RealTimeStocksPage() {
   const [uomMode, setUomMode] = useState<"BREAKDOWN" | "BASE" | "ESTIMATED_DUS">("BREAKDOWN");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [isExporting, setIsExporting] = useState(false);
   const [pageMeta, setPageMeta] = useState({ page: 1, limit: 10, total: 0, totalPages: 0 });
   const [summary, setSummary] = useState({ totalPcs: 0, totalValuation: 0, criticalBatches: 0 });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -71,49 +156,9 @@ export default function RealTimeStocksPage() {
       });
 
       const today = new Date();
-      const mapped: StockRecord[] = result.items.map((s: any, idx: number) => {
-            const dusUom = s.product?.uoms?.find((u: any) => u.uom_name === "DUS" || u.uom_code === "DUS" || u.uomCode === "DUS");
-            const convDus = dusUom?.conversion_factor || dusUom?.conversionFactor || 60;
-            const packUom = s.product?.uoms?.find((u: any) => u.uom_name === "PACK" || u.uom_code === "PACK" || u.uomCode === "PACK");
-            const convPack = packUom?.conversion_factor || packUom?.conversionFactor || 10;
-            const expDateStr = s.batch?.expiredDate
-              ? new Date(s.batch.expiredDate).toISOString().split("T")[0]
-              : "2027-10-25";
-            const expDate = new Date(expDateStr);
-            const diffDays = Math.ceil((expDate.getTime() - today.getTime()) / (1000 * 3600 * 24));
-            const locCode = s.freezerLocation?.location_code || "FRZ-A1";
-            const zoneName = s.freezerLocation?.zone || (locCode.startsWith("KRN")
-              ? "Zona Karantina"
-              : locCode.startsWith("FRZ-B")
-              ? "Zona B"
-              : locCode.startsWith("FRZ-C")
-              ? "Zona C"
-              : "Zona A");
-
-            const minT = Number(s.freezerLocation?.min_temp);
-            const maxT = Number(s.freezerLocation?.max_temp);
-            const tempLabel =
-              !isNaN(minT) && !isNaN(maxT) && (minT !== 0 || maxT !== 0)
-                ? `${((minT + maxT) / 2).toFixed(1)}°C`
-                : "-21.4°C";
-
-            return {
-              id: s.id || idx + 1,
-              sku: s.product?.sku || `SKU-${s.productId}`,
-              name: s.product?.name || "Es Krim Korudo",
-              category: s.product?.category?.name || "Es Krim Rantai Dingin",
-              batchNumber: s.batch?.batchNumber || s.batch?.batch_number || "BATCH-001",
-              expiryDate: expDateStr,
-              daysToExpiry: diffDays > 0 ? diffDays : 0,
-              locationCode: s.freezerLocation?.location_name ? `${locCode} (${s.freezerLocation.location_name})` : `${locCode} / RAK-01`,
-              zone: zoneName,
-              temperature: tempLabel,
-              baseQtyPcs: Number(s.quantityInBaseUom || 0),
-              conversionFactorDus: Number(convDus),
-              conversionFactorPack: Number(convPack),
-              unitCostPcs: Number(s.batch?.costPricePerBaseUom || 0),
-            };
-          });
+      const mapped = result.items.map((s: any, idx: number) =>
+        mapStockRecord(s, idx, today)
+      );
       setStocks(mapped);
     } catch (err) {
       console.error("Failed to fetch live stock data:", err);
@@ -141,6 +186,230 @@ export default function RealTimeStocksPage() {
   const totalPcs = summary.totalPcs;
   const totalValuation = Math.round(summary.totalValuation);
   const criticalBatches = summary.criticalBatches;
+
+  const quantityLabel =
+    uomMode === "BASE"
+      ? "Base (PCS)"
+      : uomMode === "ESTIMATED_DUS"
+        ? "Estimasi DUS"
+        : "Dus / Pack / Pcs";
+
+  const fetchAllFilteredStocks = async () => {
+    const exportPageSize = 100;
+    const filters = {
+      page: 1,
+      limit: exportPageSize,
+      search: debouncedSearch || undefined,
+      zone: zoneFilter === "ALL" ? undefined : zoneFilter,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+    };
+    const firstPage = await api.inventory.getStocksPage(filters);
+    const today = new Date();
+    const allStocks = firstPage.items.map((item, index) =>
+      mapStockRecord(item, index, today)
+    );
+
+    for (let page = 2; page <= firstPage.meta.totalPages; page += 1) {
+      const result = await api.inventory.getStocksPage({ ...filters, page });
+      allStocks.push(
+        ...result.items.map((item, index) =>
+          mapStockRecord(item, (page - 1) * exportPageSize + index, today)
+        )
+      );
+    }
+
+    return allStocks;
+  };
+
+  const handleExportExcel = async () => {
+    setIsExporting(true);
+    try {
+      const exportRows = await fetchAllFilteredStocks();
+      if (exportRows.length === 0) {
+        await alert("Tidak ada data stok untuk diekspor.");
+        return;
+      }
+
+      const ExcelJS = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "FROST/FLOW";
+      workbook.created = new Date();
+      const worksheet = workbook.addWorksheet("Stok Real-Time", {
+        views: [{ state: "frozen", ySplit: 4 }],
+      });
+      worksheet.columns = [
+        { header: "SKU", width: 20 },
+        { header: "Nama Produk", width: 34 },
+        { header: "Kategori", width: 25 },
+        { header: "Batch", width: 24 },
+        { header: "Lokasi", width: 30 },
+        { header: "Zona", width: 20 },
+        { header: "Suhu", width: 12 },
+        { header: "Kedaluwarsa", width: 16 },
+        { header: "Sisa Hari", width: 12, style: { numFmt: "#,##0" } },
+        { header: `Kuantitas (${quantityLabel})`, width: 24 },
+        {
+          header: "Modal / Pcs (Rp)",
+          width: 20,
+          style: { numFmt: '"Rp" #,##0.00' },
+        },
+        {
+          header: "Total Valuasi (Rp)",
+          width: 22,
+          style: { numFmt: '"Rp" #,##0' },
+        },
+      ];
+      worksheet.mergeCells("A1:L1");
+      worksheet.getCell("A1").value = "LAPORAN STOK REAL-TIME";
+      worksheet.getCell("A1").font = { bold: true, size: 15 };
+      worksheet.mergeCells("A2:L2");
+      worksheet.getCell("A2").value =
+        `Filter: Zona ${zoneFilter === "ALL" ? "Semua" : zoneFilter} | Kedaluwarsa ${startDate || "Semua"} s.d. ${endDate || "Semua"} | Pencarian ${debouncedSearch || "Semua"} | Tampilan ${quantityLabel}`;
+      worksheet.getCell("A2").font = { italic: true };
+      worksheet.addRow([]);
+      worksheet.addRow([
+        "SKU",
+        "Nama Produk",
+        "Kategori",
+        "Batch",
+        "Lokasi",
+        "Zona",
+        "Suhu",
+        "Kedaluwarsa",
+        "Sisa Hari",
+        `Kuantitas (${quantityLabel})`,
+        "Modal / Pcs (Rp)",
+        "Total Valuasi (Rp)",
+      ]);
+
+      const headerRow = worksheet.getRow(4);
+      headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      headerRow.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF2563EB" },
+      };
+      headerRow.alignment = { vertical: "middle", wrapText: true };
+      headerRow.height = 30;
+
+      worksheet.addRows(
+        exportRows.map((item) => [
+          item.sku,
+          item.name,
+          item.category,
+          item.batchNumber,
+          item.locationCode,
+          item.zone,
+          item.temperature,
+          item.expiryDate,
+          item.daysToExpiry,
+          formatStockQuantity(item, uomMode),
+          item.unitCostPcs,
+          Math.round(item.baseQtyPcs * item.unitCostPcs),
+        ])
+      );
+      worksheet.autoFilter = {
+        from: { row: 4, column: 1 },
+        to: { row: exportRows.length + 4, column: 12 },
+      };
+
+      const totalExportPcs = exportRows.reduce(
+        (sum, item) => sum + item.baseQtyPcs,
+        0
+      );
+      const totalExportValuation = Math.round(
+        exportRows.reduce(
+          (sum, item) => sum + item.baseQtyPcs * item.unitCostPcs,
+          0
+        )
+      );
+      const totalRow = worksheet.addRow([
+        "",
+        "",
+        "TOTAL",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        `${totalExportPcs.toLocaleString("id-ID")} PCS`,
+        "",
+        totalExportValuation,
+      ]);
+      totalRow.font = { bold: true };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blobUrl = URL.createObjectURL(
+        new Blob([new Uint8Array(buffer)], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        })
+      );
+      const link = document.createElement("a");
+      link.href = blobUrl;
+      link.download = `Stok_Real_Time_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (exportError) {
+      console.error("Gagal mengekspor laporan stok ke Excel:", exportError);
+      await alert("Gagal mengekspor laporan stok ke Excel.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handlePrintPdf = async () => {
+    setIsExporting(true);
+    try {
+      const exportRows = await fetchAllFilteredStocks();
+      if (exportRows.length === 0) {
+        await alert("Tidak ada data stok untuk dicetak.");
+        return;
+      }
+
+      const totalExportPcs = exportRows.reduce(
+        (sum, item) => sum + item.baseQtyPcs,
+        0
+      );
+      const totalExportValuation = Math.round(
+        exportRows.reduce(
+          (sum, item) => sum + item.baseQtyPcs * item.unitCostPcs,
+          0
+        )
+      );
+      await generateInventoryStocksPdf({
+        rows: exportRows.map((item) => ({
+          sku: item.sku,
+          name: item.name,
+          category: item.category,
+          batchNumber: item.batchNumber,
+          locationCode: item.locationCode,
+          zone: item.zone,
+          temperature: item.temperature,
+          expiryDate: item.expiryDate,
+          daysToExpiry: item.daysToExpiry,
+          quantity: formatStockQuantity(item, uomMode),
+          unitCostPcs: item.unitCostPcs,
+          valuation: Math.round(item.baseQtyPcs * item.unitCostPcs),
+        })),
+        quantityLabel,
+        search: debouncedSearch,
+        zone: zoneFilter,
+        startDate,
+        endDate,
+        totalPcs: totalExportPcs,
+        totalValuation: totalExportValuation,
+      });
+    } catch (exportError) {
+      console.error("Gagal mencetak laporan stok ke PDF:", exportError);
+      await alert("Gagal mencetak laporan stok ke PDF.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const getUrgencyBadge = (days: number) => {
     if (days <= 30) {
@@ -243,6 +512,34 @@ export default function RealTimeStocksPage() {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               Refresh Database
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintPdf}
+              disabled={
+                loading ||
+                isExporting ||
+                searchTerm !== debouncedSearch ||
+                pageMeta.total === 0
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs transition shadow-sm disabled:opacity-50"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Cetak PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={
+                loading ||
+                isExporting ||
+                searchTerm !== debouncedSearch ||
+                pageMeta.total === 0
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-xs transition shadow-sm disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              {isExporting ? "Memproses..." : "Export Excel"}
             </button>
           </div>
 

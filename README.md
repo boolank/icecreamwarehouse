@@ -35,6 +35,14 @@ Semua antarmuka web dibangun menggunakan standar **TailAdmin** (Next.js 14, Tail
 
 *Catatan: Sesuai instruksi mutakhir, pengembangan aplikasi mobile (React Native) ditiadakan guna memfokuskan 100% kapabilitas pada platform Web Admin TailAdmin dan Backend REST API.*
 
+## Pembaruan Terbaru (06 Desember 2026)
+
+- Laporan **PO & Penerimaan** tersedia di `/inbound/report`, dengan filter supplier, tanggal PO, dan SKU/nama produk serta ekspor PDF dan Excel yang mengikuti filter.
+- Laporan penjualan memiliki rekap **SKU per customer**, termasuk kuantitas, jumlah transaksi, dan nilai penjualan; detail SO dapat dibuka dari baris rekap.
+- Laporan mutasi stok merangkum transaksi per produk, batch, dan lokasi. Ekspor CSV/Excel tersedia; halaman stok real-time juga mendukung cetak PDF dan ekspor Excel sesuai filter.
+- Tampilan Picking menggunakan faktor konversi UOM produk dari data, bukan asumsi tetap 60 pcs per dus.
+- Backend dan frontend dikelola sebagai npm workspaces dari direktori root; dependency ExcelJS digunakan untuk ekspor Excel.
+
 ---
 
 ## ❄️ 5 Pilar Logika Bisnis Utama
@@ -106,11 +114,15 @@ icecream/
 │   │   │   ├── accounting/coa/            # Layar Bagan Akun Standar (COA Tree-View)
 │   │   │   ├── accounting/payable/        # Layar Hutang Usaha Supplier (AP Aging & Pembayaran)
 │   │   │   ├── accounting/loans/          # Layar Pinjaman Eksternal (Bank KMK & Leasing Truk)
+│   │   │   ├── inbound/report/            # Laporan kuantitas PO dibandingkan penerimaan
+│   │   │   ├── inventory/stocks/          # Stok real-time dan ekspor laporan
 │   │   │   ├── master-data/customers/     # Layar Pelanggan & Segmentasi
 │   │   │   ├── master-data/freezers/      # Layar Freezer & Rak Cold Storage
 │   │   │   ├── master-data/prices/        # Layar Matriks Daftar Harga
 │   │   │   ├── master-data/products/      # Layar Katalog Produk & Multi-UOM
 │   │   │   ├── monitoring-suhu/           # Layar Telemetri Suhu Rantai Dingin 24 Jam
+│   │   │   ├── reports/sales/             # Laporan penjualan termasuk SKU per customer
+│   │   │   ├── reports/stock-mutation/    # Mutasi stok dan ekspor CSV/Excel
 │   │   │   ├── users/                     # Layar Manajemen Pengguna & Hak Akses
 │   │   │   ├── login/                     # Layar Masuk (Login TailAdmin)
 │   │   │   ├── layout.tsx                 # App Shell & Dynamic Route Wrapper
@@ -124,7 +136,10 @@ icecream/
 │   ├── 01_dokumentasi_teknis_master.md    # Dokumen Arsitektur & Spesifikasi Bisnis
 │   ├── 02_spesifikasi_api_endpoint.md     # Spesifikasi 60+ Endpoint REST API
 │   ├── 03_chart_of_accounts_coa.md        # 60+ Akun COA & Pemetaan Jurnal Otomatis
-│   └── 04_user_stories_sprint_todolist.md # 20 User Stories & To-Do List Realisasi
+│   ├── 04_user_stories_sprint_todolist.md # 20 User Stories & To-Do List Realisasi
+│   ├── 05_panduan_pengujian_flow_bisnis.md
+│   ├── 06_dokumentasi_perubahan_teknis_generator_pdf_dan_finansial.md
+│   └── 07_dokumentasi_perubahan_teknis_operasional_dan_akuntansi.md
 ├── docker-compose.yml                     # PostgreSQL 16 & Redis 7
 ├── package.json                           # Root Workspace
 └── README.md
@@ -150,20 +165,23 @@ Eksekusi DDL database dan data awal:
 psql -h localhost -p 5432 -U postgres -d icecream_wms -f docs/00_skema_database_lengkap.sql
 ```
 
-### 3. Menjalankan Backend (NestJS)
+### 3. Instalasi Dependency Workspace
+Jalankan sekali dari direktori root repositori:
 ```bash
-cd backend
 npm install
-npm run build        # Memverifikasi kompilasi TypeScript
-npm run start:dev    # Menjalankan mode pengembangan di http://localhost:5000/api/v1
 ```
 
-### 4. Menjalankan Frontend (Next.js 14 TailAdmin)
+### 4. Menjalankan Backend dan Frontend
+Jalankan masing-masing perintah di terminal terpisah dari direktori root:
 ```bash
-cd frontend
-npm install
-npm run build        # Memverifikasi bundling Next.js
-npm run dev          # Menjalankan dev server di http://localhost:3000
+npm run dev:backend      # Backend NestJS, mode watch
+npm run dev:frontend     # Frontend Next.js di http://localhost:3000
+```
+
+Pemeriksaan build:
+```bash
+npm run build:backend
+npm run build:frontend
 ```
 
 ---
@@ -189,6 +207,8 @@ Untuk rincian implementasi mendalam, silakan merujuk ke dokumen pada folder `doc
 - [Chart of Accounts (COA) & Logika Jurnal](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/03_chart_of_accounts_coa.md)
 - [User Stories, Sprint Plan & To-Do List](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/04_user_stories_sprint_todolist.md)
 - [Panduan Pengujian Alur Bisnis Menyeluruh (Testing Flow)](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/05_panduan_pengujian_flow_bisnis.md)
+- [Dokumentasi Teknis Generator PDF dan Finansial](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/06_dokumentasi_perubahan_teknis_generator_pdf_dan_finansial.md)
+- [Dokumentasi Perubahan Teknis Operasional dan Akuntansi](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/07_dokumentasi_perubahan_teknis_operasional_dan_akuntansi.md)
 - [Rancangan Desain Antarmuka TailAdmin UI/UX](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/rancangan_desain_ui_tailadmin_gudang_es_krim.md)
 
 ---

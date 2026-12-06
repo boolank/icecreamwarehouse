@@ -31,6 +31,19 @@ export interface ApiUserChangeLog {
   user: { full_name: string } | null;
 }
 
+export interface InboundPoItemSummaryRow {
+  orderDate: string;
+  supplierId: number;
+  supplierCode: string;
+  supplierName: string;
+  sku: string;
+  productName: string;
+  uom: string;
+  orderedQty: number;
+  receivedQty: number;
+  outstandingQty: number;
+}
+
 interface ApiEnvelope<T> {
   success: boolean;
   data: T;
@@ -39,6 +52,7 @@ interface ApiEnvelope<T> {
   summary?: unknown;
   salesByCustomer?: unknown[];
   salesByProduct?: unknown[];
+  salesByCustomerProduct?: unknown[];
 }
 
 export interface PageMeta {
@@ -55,6 +69,7 @@ export interface PaginatedResult<T> {
   summary?: unknown;
   salesByCustomer?: unknown[];
   salesByProduct?: unknown[];
+  salesByCustomerProduct?: unknown[];
 }
 
 export interface ListQuery {
@@ -93,6 +108,7 @@ async function getPaginated<T>(
     summary: response.data.summary,
     salesByCustomer: response.data.salesByCustomer,
     salesByProduct: response.data.salesByProduct,
+    salesByCustomerProduct: response.data.salesByCustomerProduct,
   };
 }
 
@@ -414,6 +430,20 @@ export const api = {
   inbound: {
     getPurchaseOrdersPage: (params: ListQuery) =>
       getPaginated<any>("/inbound/po", params),
+    getPoItemSummary: async (params: {
+      startDate?: string;
+      endDate?: string;
+      supplierId?: number;
+    }): Promise<InboundPoItemSummaryRow[]> => {
+      const res = await apiClient.get<
+        InboundPoItemSummaryRow[] | ApiEnvelope<InboundPoItemSummaryRow[]>
+      >("/inbound/reports/po-item-summary", { params });
+      const data = Array.isArray(res.data) ? res.data : res.data.data;
+      if (!Array.isArray(data)) {
+        throw new Error("Respons laporan PO dan penerimaan tidak valid.");
+      }
+      return data;
+    },
     getPurchaseOrders: async () => {
       try {
         const res = await apiClient.get("/inbound/po");

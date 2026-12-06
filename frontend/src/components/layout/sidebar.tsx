@@ -78,6 +78,7 @@ const menuGroups: MenuGroup[] = [
     items: [
       { title: "Purchase Order Receiving", href: "/inbound/po", icon: Inbox },
       { title: "Pemeriksaan QC Suhu & Batch", href: "/inbound/qc", icon: ShieldCheck },
+      { title: "Laporan PO & Penerimaan", href: "/inbound/report", icon: ClipboardList },
       { title: "Bonus Produk Supplier", href: "/inbound/supplier-bonus", icon: Gift },
     ],
   },

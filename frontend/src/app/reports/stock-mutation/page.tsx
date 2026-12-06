@@ -8,6 +8,7 @@ import {
   Filter,
   Calendar,
   Download,
+  FileSpreadsheet,
   Printer,
   Package,
   ArrowDownRight,
@@ -115,6 +116,7 @@ export default function StockMutationPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [isExporting, setIsExporting] = useState(false);
 
   const fetchStockMutation = async () => {
     setIsLoading(true);
@@ -138,13 +140,16 @@ export default function StockMutationPage() {
   }, []);
 
   const records: StockMutationRecord[] = liveRecords;
+  const locationOptions = Array.from(
+    new Set(records.map((record) => record.locationCode).filter(Boolean)),
+  ).sort();
 
   const filteredRecords = records.filter((r) => {
     const matchesSearch =
       r.productCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
       r.productName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       r.batchNumber.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesLoc = locationFilter === "ALL" || r.locationCode.includes(locationFilter);
+    const matchesLoc = locationFilter === "ALL" || r.locationCode === locationFilter;
     return matchesSearch && matchesLoc;
   });
 
@@ -157,6 +162,157 @@ export default function StockMutationPage() {
 
   const totalEndingValuation = filteredRecords.reduce((s, r) => s + r.endingValuation, 0);
   const totalEndingPcs = filteredRecords.reduce((s, r) => s + r.endingStockPcs, 0);
+  const exportHeaders = [
+    "SKU",
+    "Nama Produk",
+    "Nomor Batch",
+    "Kedaluwarsa",
+    "Lokasi",
+    "Saldo Awal (Pcs)",
+    "Masuk (Pcs)",
+    "Rincian Masuk",
+    "Keluar (Pcs)",
+    "Rincian Keluar",
+    "Saldo Akhir (Dus)",
+    "Saldo Akhir (Pcs)",
+    "HPP per Pcs (Rp)",
+    "Valuasi Akhir (Rp)",
+  ];
+  const exportRows = filteredRecords.map((record) => [
+    record.productCode,
+    record.productName,
+    record.batchNumber,
+    record.expiredDate,
+    record.locationCode,
+    record.initialStockPcs,
+    record.inflowPcs,
+    record.inflowDesc,
+    record.outflowPcs,
+    record.outflowDesc,
+    record.endingStockDus,
+    record.endingStockPcs,
+    record.hppPerPcs,
+    Math.round(record.endingValuation),
+  ]);
+  const exportSummaryRow = [
+    "TOTAL",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    totalEndingPcs,
+    "",
+    Math.round(totalEndingValuation),
+  ];
+
+  const downloadBlob = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleExportCsv = () => {
+    if (filteredRecords.length === 0) {
+      alert("Tidak ada data mutasi stok untuk diekspor.");
+      return;
+    }
+
+    const escapeCsvValue = (value: string | number) => {
+      let text = String(value);
+      if (typeof value === "string" && /^[=+\-@]/.test(text)) {
+        text = `'${text}`;
+      }
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const csvRows = [
+      exportHeaders,
+      ...exportRows,
+      exportSummaryRow,
+    ].map((row) => row.map(escapeCsvValue).join(","));
+    const csvContent = `\uFEFF${csvRows.join("\r\n")}`;
+    const filename = `Laporan_Mutasi_Stok_${new Date().toISOString().slice(0, 10)}.csv`;
+    downloadBlob(
+      new Blob([csvContent], { type: "text/csv;charset=utf-8;" }),
+      filename,
+    );
+  };
+
+  const handleExportExcel = async () => {
+    if (filteredRecords.length === 0) {
+      alert("Tidak ada data mutasi stok untuk diekspor.");
+      return;
+    }
+
+    setIsExporting(true);
+    try {
+      const ExcelJS = await import("exceljs");
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = "FROST/FLOW";
+      workbook.created = new Date();
+
+      const worksheet = workbook.addWorksheet("Mutasi Stok", {
+        views: [{ state: "frozen", ySplit: 1 }],
+      });
+      worksheet.columns = [
+        { header: exportHeaders[0], width: 18 },
+        { header: exportHeaders[1], width: 32 },
+        { header: exportHeaders[2], width: 22 },
+        { header: exportHeaders[3], width: 16 },
+        { header: exportHeaders[4], width: 14 },
+        { header: exportHeaders[5], width: 18, style: { numFmt: "#,##0" } },
+        { header: exportHeaders[6], width: 16, style: { numFmt: "#,##0" } },
+        { header: exportHeaders[7], width: 40 },
+        { header: exportHeaders[8], width: 16, style: { numFmt: "#,##0" } },
+        { header: exportHeaders[9], width: 40 },
+        { header: exportHeaders[10], width: 18, style: { numFmt: "#,##0.0" } },
+        { header: exportHeaders[11], width: 18, style: { numFmt: "#,##0" } },
+        { header: exportHeaders[12], width: 20, style: { numFmt: '"Rp" #,##0.00' } },
+        { header: exportHeaders[13], width: 22, style: { numFmt: '"Rp" #,##0' } },
+      ];
+      worksheet.addRows(exportRows);
+      worksheet.autoFilter = {
+        from: { row: 1, column: 1 },
+        to: { row: exportRows.length + 1, column: exportHeaders.length },
+      };
+      worksheet.addRow(exportSummaryRow);
+
+      const headerRow = worksheet.getRow(1);
+      headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+      headerRow.fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF4F46E5" },
+      };
+      headerRow.alignment = { vertical: "middle", wrapText: true };
+      headerRow.height = 30;
+      worksheet.getRow(worksheet.rowCount).font = { bold: true };
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const filename = `Laporan_Mutasi_Stok_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      downloadBlob(
+        new Blob([new Uint8Array(buffer)], {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+        filename,
+      );
+    } catch (error) {
+      console.error("Gagal mengekspor laporan mutasi stok ke Excel:", error);
+      alert("Gagal mengekspor laporan mutasi stok ke Excel.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
@@ -231,11 +387,22 @@ export default function StockMutationPage() {
             Cetak
           </button>
           <button
-            onClick={() => alert("Mengunduh Laporan Mutasi Stok format Excel...")}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition"
+            onClick={handleExportCsv}
+            disabled={isLoading || filteredRecords.length === 0 || isExporting}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Ekspor seluruh data mutasi yang sedang difilter ke CSV"
           >
             <Download className="w-4 h-4" />
-            Export Excel
+            Export CSV
+          </button>
+          <button
+            onClick={handleExportExcel}
+            disabled={isLoading || filteredRecords.length === 0 || isExporting}
+            className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Ekspor seluruh data mutasi yang sedang difilter ke Excel"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            {isExporting ? "Menyiapkan..." : "Export Excel"}
           </button>
         </div>
       </div>
@@ -280,7 +447,7 @@ export default function StockMutationPage() {
               Valuasi Persediaan (COA 1130)
             </p>
             <p className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400">
-              Rp {totalEndingValuation.toLocaleString("id-ID")}
+              Rp {Math.round(totalEndingValuation).toLocaleString("id-ID")}
             </p>
           </div>
         </div>
@@ -328,9 +495,11 @@ export default function StockMutationPage() {
               className="text-xs px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
             >
               <option value="ALL">Semua Lokasi Rak / Freezer</option>
-              <option value="FREEZER-01">Freezer 01 (Deep Freezer A & B)</option>
-              <option value="FREEZER-02">Freezer 02 (Deep Freezer C & D)</option>
-              <option value="KRN-01">KRN-01 (Karantina Retur)</option>
+              {locationOptions.map((locationCode) => (
+                <option key={locationCode} value={locationCode}>
+                  {locationCode}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -403,14 +572,14 @@ export default function StockMutationPage() {
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
                       {uomMode === "MULTI"
-                        ? `${row.initialStockDus} Dus`
+                        ? `${row.initialStockDus.toLocaleString("id-ID", { maximumFractionDigits: 1 })} Dus`
                         : `${row.initialStockPcs} Pcs`}
                     </td>
                     <td className="py-3 px-3 text-right">
                       <div className="font-mono font-bold text-emerald-600 dark:text-emerald-400 flex items-center justify-end gap-1">
                         <ArrowDownRight className="w-3.5 h-3.5" />
                         {uomMode === "MULTI"
-                          ? `+${row.inflowDus} Dus`
+                          ? `+${row.inflowDus.toLocaleString("id-ID", { maximumFractionDigits: 1 })} Dus`
                           : `+${row.inflowPcs} Pcs`}
                       </div>
                       <p className="text-[10px] text-slate-400 truncate max-w-[150px] ml-auto">
@@ -421,7 +590,7 @@ export default function StockMutationPage() {
                       <div className="font-mono font-bold text-rose-600 dark:text-rose-400 flex items-center justify-end gap-1">
                         <ArrowUpRight className="w-3.5 h-3.5" />
                         {uomMode === "MULTI"
-                          ? `-${row.outflowDus} Dus`
+                          ? `-${row.outflowDus.toLocaleString("id-ID", { maximumFractionDigits: 1 })} Dus`
                           : `-${row.outflowPcs} Pcs`}
                       </div>
                       <p className="text-[10px] text-slate-400 truncate max-w-[150px] ml-auto">
@@ -430,11 +599,11 @@ export default function StockMutationPage() {
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-black text-slate-900 dark:text-white tabular-nums">
                       {uomMode === "MULTI"
-                        ? `${row.endingStockDus} Dus (${row.endingStockPcs} Pcs)`
+                        ? `${row.endingStockDus.toLocaleString("id-ID", { maximumFractionDigits: 1 })} Dus (${row.endingStockPcs} Pcs)`
                         : `${row.endingStockPcs} Pcs`}
                     </td>
                     <td className="py-3 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      Rp {row.endingValuation.toLocaleString("id-ID")}
+                      Rp {Math.round(row.endingValuation).toLocaleString("id-ID")}
                     </td>
                   </tr>
                 ))
@@ -449,7 +618,7 @@ export default function StockMutationPage() {
                   {totalEndingPcs.toLocaleString("id-ID")} PCS
                 </td>
                 <td className="py-3.5 px-3 text-right font-mono text-sm text-emerald-600 dark:text-emerald-400 font-black">
-                  Rp {totalEndingValuation.toLocaleString("id-ID")}
+                  Rp {Math.round(totalEndingValuation).toLocaleString("id-ID")}
                 </td>
               </tr>
             </tfoot>

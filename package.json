@@ -27,6 +27,9 @@
     "accounting"
   ],
   "author": "Antigravity Engineering",
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "dependencies": {
+    "class-validator": "^0.14.4",
+    "typeorm": "^0.3.31"
+  }
 }
-
