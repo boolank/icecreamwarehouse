@@ -35,7 +35,15 @@ Semua antarmuka web dibangun menggunakan standar **TailAdmin** (Next.js 14, Tail
 
 *Catatan: Sesuai instruksi mutakhir, pengembangan aplikasi mobile (React Native) ditiadakan guna memfokuskan 100% kapabilitas pada platform Web Admin TailAdmin dan Backend REST API.*
 
-## Pembaruan Terbaru (06 Desember 2026)
+## Pembaruan Terbaru (14 Desember 2026)
+
+- **Ringkasan Eksekutif Pemilik & Pemodal (`/reports/executive-summary`):** Konsolidasi bulanan Laba Rugi, Neraca, tren 6 bulan, PO & penerimaan, penjualan, hutang/piutang/pinjaman, serta stok akhir dalam `Dus` & `Pcs` lengkap dengan grafik dan ekspor PDF multi-halaman.
+- **Wajib Bukti Pembayaran Kas Keluar (`/accounting/expenses`):** Upload lampiran PDF/gambar (`PNG`/`JPG`/`JPEG`) dengan deteksi *magic bytes*, penamaan file otomatis sesuai Nomor BKK, dan modal preview sesuai tipe file.
+- **Laporan Daftar Penjualan per Customer (`/sales-orders`):** Modal rekap & rincian SO berdasarkan pelanggan dan rentang tanggal dengan ekspor Excel & PDF.
+- **Pembayaran Piutang Sebagian / Cicilan (`/accounting/receivable`):** Mendukung pelunasan bertahap (`PARTIAL` → `PAID`) dengan tabel `customer_payments`, perhitungan sisa piutang (`totalAmount - paidAmount`), dan jurnal otomatis per cicilan.
+- **Buku Besar Server-Side (`/reports/general-ledger`):** Mendukung paginasi server-side, filter tanggal & pencarian, penerusan total mutasi/saldo akhir di `getPaginated()`, serta perbaikan kontras baris ringkasan tabel.
+
+## Pembaruan Sebelumnya (06 Desember 2026)
 
 - Laporan **PO & Penerimaan** tersedia di `/inbound/report`, dengan filter supplier, tanggal PO, dan SKU/nama produk serta ekspor PDF dan Excel yang mengikuti filter.
 - Laporan penjualan memiliki rekap **SKU per customer**, termasuk kuantitas, jumlah transaksi, dan nilai penjualan; detail SO dapat dibuka dari baris rekap.

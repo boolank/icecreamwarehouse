@@ -12,6 +12,7 @@ import { Customer } from "../../customers/entities/customer.entity";
 import { SalesOrderItem } from "./sales-order-item.entity";
 import { PickingList } from "./picking-list.entity";
 import { DeliveryOrder } from "./delivery-order.entity";
+import { CustomerPayment } from "./customer-payment.entity";
 
 @Entity("sales_orders")
 export class SalesOrder {
@@ -69,6 +70,18 @@ export class SalesOrder {
   })
   totalAmount: number;
 
+  @Column({
+    name: "paid_amount",
+    type: "decimal",
+    precision: 15,
+    scale: 2,
+    default: 0.0,
+  })
+  paidAmount: number;
+
+  @Column({ name: "payment_status", length: 20, default: "UNPAID" })
+  paymentStatus: string; // 'UNPAID' | 'PARTIAL' | 'PAID'
+
   @Column({ type: "text", nullable: true })
   notes: string;
 
@@ -98,5 +111,8 @@ export class SalesOrder {
 
   @OneToMany(() => DeliveryOrder, (doItem) => doItem.salesOrder)
   deliveryOrders: DeliveryOrder[];
+
+  @OneToMany(() => CustomerPayment, (payment) => payment.salesOrder)
+  payments: CustomerPayment[];
 }
 

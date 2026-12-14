@@ -152,7 +152,7 @@ export class AccountingReportsService {
       .innerJoinAndSelect("l.journal", "j")
       .where("l.account_id = :accId", { accId: account.id })
       .andWhere("j.is_posted = TRUE")
-      .orderBy("j.transaction_date", "ASC")
+      .orderBy("j.transactionDate", "ASC")
       .addOrderBy("l.id", "ASC");
 
     if (params.startDate) {
@@ -165,7 +165,6 @@ export class AccountingReportsService {
         endDate: params.endDate,
       });
     }
-    const balanceQb = qb.clone();
     if (params.search?.trim()) {
       const search = `%${escapeLikeTerm(params.search.trim())}%`;
       qb.andWhere(
@@ -197,12 +196,29 @@ export class AccountingReportsService {
         : Number(opening?.credit || 0) - Number(opening?.debit || 0);
     }
 
+    const createAggQb = () => {
+      const agg = this.lineRepo
+        .createQueryBuilder("l")
+        .innerJoin("l.journal", "j")
+        .where("l.account_id = :accId", { accId: account.id })
+        .andWhere("j.is_posted = TRUE");
+      if (params.startDate) {
+        agg.andWhere("j.transaction_date >= :startDate", {
+          startDate: params.startDate,
+        });
+      }
+      if (params.endDate) {
+        agg.andWhere("j.transaction_date <= :endDate", {
+          endDate: params.endDate,
+        });
+      }
+      return agg;
+    };
+
     let priorPageBalance = 0;
     if (paginated && lines.length > 0) {
       const first = lines[0];
-      const previous = await balanceQb
-        .clone()
-        .orderBy()
+      const previous = await createAggQb()
         .select("COALESCE(SUM(l.debitAmount), 0)", "debit")
         .addSelect("COALESCE(SUM(l.creditAmount), 0)", "credit")
         .andWhere(
@@ -220,17 +236,19 @@ export class AccountingReportsService {
 
     let totalTransactions = lines.length;
     let endingBalance = openingBalance;
+    let totalPeriodDebit = lines.reduce((s, l) => s + Number(l.debitAmount || 0), 0);
+    let totalPeriodCredit = lines.reduce((s, l) => s + Number(l.creditAmount || 0), 0);
     let runningBalance = openingBalance + priorPageBalance;
     if (paginated) {
       totalTransactions = result.meta.total;
-      const totals = await balanceQb
-        .clone()
-        .orderBy()
+      const totals = await createAggQb()
         .select("COALESCE(SUM(l.debitAmount), 0)", "debit")
         .addSelect("COALESCE(SUM(l.creditAmount), 0)", "credit")
         .getRawOne();
       const debit = Number(totals?.debit || 0);
       const credit = Number(totals?.credit || 0);
+      totalPeriodDebit = debit;
+      totalPeriodCredit = credit;
       const periodBalance = isNormalDebit ? debit - credit : credit - debit;
       endingBalance = openingBalance + periodBalance;
     }
@@ -264,6 +282,9 @@ export class AccountingReportsService {
         type: account.account_type,
         normalBalance: account.normal_balance,
       },
+      openingBalance,
+      totalDebit: totalPeriodDebit,
+      totalCredit: totalPeriodCredit,
       totalTransactions,
       endingBalance: paginated ? endingBalance : runningBalance,
     };
@@ -1530,7 +1551,7 @@ export class AccountingReportsService {
       order_date: string;
       due_date: string;
       customer_name: string;
-      total_amount: string;
+      remaining_amount: string;
       status: string;
     }> = await this.dataSource.query(
       `
@@ -1539,12 +1560,27 @@ export class AccountingReportsService {
         TO_CHAR(so.order_date, 'YYYY-MM-DD') AS order_date,
         TO_CHAR(so.order_date + (COALESCE(c.payment_term_days, 0) * INTERVAL '1 day'), 'YYYY-MM-DD') AS due_date,
         COALESCE(c.name, '-') AS customer_name,
-        so.total_amount,
+        GREATEST(
+          0,
+          so.total_amount - COALESCE(
+            NULLIF(SUM(cp.amount), 0),
+            CASE WHEN so.status = 'PAID' THEN so.total_amount ELSE COALESCE(so.paid_amount, 0) END
+          )
+        ) AS remaining_amount,
         so.status
       FROM sales_orders so
       LEFT JOIN customers c ON c.id = so.customer_id
-      WHERE so.status NOT IN ('DRAFT', 'CANCELLED', 'PAID')
+      LEFT JOIN customer_payments cp ON cp.so_id = so.id AND cp.payment_date <= $1
+      WHERE so.status NOT IN ('DRAFT', 'CANCELLED')
         AND so.order_date <= $1
+      GROUP BY so.id, so.so_number, so.order_date, c.payment_term_days, c.name, so.total_amount, so.paid_amount, so.status
+      HAVING GREATEST(
+        0,
+        so.total_amount - COALESCE(
+          NULLIF(SUM(cp.amount), 0),
+          CASE WHEN so.status = 'PAID' THEN so.total_amount ELSE COALESCE(so.paid_amount, 0) END
+        )
+      ) > 0.01
       ORDER BY due_date ASC
       `,
       [endDate]
@@ -1600,7 +1636,7 @@ export class AccountingReportsService {
       orderDate: r.order_date,
       dueDate: r.due_date,
       customerName: r.customer_name,
-      amount: Number(r.total_amount || 0),
+      amount: Number(r.remaining_amount || 0),
       status: r.status,
       isOverdue: r.due_date < endDate,
     }));

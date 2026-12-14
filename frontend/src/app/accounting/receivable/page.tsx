@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -44,9 +44,17 @@ interface ReceivableItem {
   totalAmount: number;
   paidAmount: number;
   balanceDue: number;
-  status: "LUNAS" | "BELUM_LUNAS" | "JATUH_TEMPO";
+  status: "LUNAS" | "PARTIAL" | "BELUM_LUNAS" | "JATUH_TEMPO";
   paymentReference?: string;
   paidAt?: string;
+  payments?: Array<{
+    id: number;
+    paymentNumber: string;
+    paymentDate: string;
+    amount: number;
+    paymentMethod: string;
+    referenceNo?: string | null;
+  }>;
 }
 
 export default function AccountsReceivablePage() {
@@ -103,18 +111,19 @@ export default function AccountsReceivablePage() {
       });
       const mapped: ReceivableItem[] = response.items.map((so: any) => {
           const total = Number(so.totalAmount || so.subtotal || 0);
-          const isPaid = so.status === "PAID";
-          const paid = isPaid ? total : 0;
-          const balance = isPaid ? 0 : total;
+          const paid = so.status === "PAID" ? total : Number(so.paidAmount || 0);
+          const balance = Math.max(0, total - paid);
+          const isPaid = so.status === "PAID" || balance <= 0.01;
 
           // Hitung estimasi jatuh tempo jika kredit (14 hari)
           const orderD = so.orderDate || new Date().toISOString().split("T")[0];
           const due = so.dueDate || new Date(new Date(orderD).getTime() + 14 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
           const isOverdue = !isPaid && new Date(due) < new Date();
 
-          let status: "LUNAS" | "BELUM_LUNAS" | "JATUH_TEMPO" = "BELUM_LUNAS";
+          let status: "LUNAS" | "PARTIAL" | "BELUM_LUNAS" | "JATUH_TEMPO" = "BELUM_LUNAS";
           if (isPaid) status = "LUNAS";
           else if (isOverdue) status = "JATUH_TEMPO";
+          else if (paid > 0) status = "PARTIAL";
 
           return {
             id: so.id,
@@ -130,6 +139,7 @@ export default function AccountsReceivablePage() {
             balanceDue: balance,
             status,
             paidAt: isPaid ? so.updatedAt : undefined,
+            payments: Array.isArray(so.payments) ? so.payments : [],
           };
         });
       setReceivables(mapped);
@@ -174,13 +184,24 @@ export default function AccountsReceivablePage() {
   const handleProcessPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedReceivable) return;
+    const amountNum = Number(payFormData.amount);
+    if (!amountNum || amountNum <= 0) {
+      setErrorMsg("Nominal pembayaran harus lebih besar dari Rp 0.");
+      return;
+    }
+    if (amountNum > selectedReceivable.balanceDue + 0.01) {
+      setErrorMsg(
+        `Nominal pembayaran (Rp ${amountNum.toLocaleString("id-ID")}) melebihi sisa tagihan (Rp ${selectedReceivable.balanceDue.toLocaleString("id-ID")}).`
+      );
+      return;
+    }
     setIsSubmitting(true);
     setErrorMsg(null);
 
     try {
       const res = await api.outbound.recordPayment(selectedReceivable.id, {
         paymentDate: payFormData.paymentDate,
-        amount: Number(payFormData.amount),
+        amount: amountNum,
         paymentMethod: payFormData.paymentMethod,
         bankAccountCode: payFormData.bankAccountCode,
         referenceNo: payFormData.referenceNo,
@@ -189,7 +210,8 @@ export default function AccountsReceivablePage() {
 
       setIsPayModalOpen(false);
       setToastMsg(
-        `Pembayaran Rp ${Number(payFormData.amount).toLocaleString("id-ID")} untuk ${selectedReceivable.soNumber} BERHASIL DICATAT! Jurnal ${res?.journalNumber || ""} telah diposting.`
+        res?.message ||
+          `Pembayaran Rp ${amountNum.toLocaleString("id-ID")} untuk ${selectedReceivable.soNumber} BERHASIL DICATAT! Jurnal ${res?.journalNumber || ""} telah diposting.`
       );
 
       // Siapkan Bukti Kwitansi
@@ -468,6 +490,10 @@ export default function AccountsReceivablePage() {
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300">
                           <CheckCircle2 className="w-3 h-3" /> Lunas
                         </span>
+                      ) : item.status === "PARTIAL" ? (
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-100 text-cyan-800 dark:bg-cyan-950 dark:text-cyan-300 border border-cyan-300">
+                          <Clock className="w-3 h-3" /> Bayar Sebagian
+                        </span>
                       ) : item.status === "JATUH_TEMPO" ? (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border border-rose-300">
                           <AlertTriangle className="w-3 h-3" /> Lewat Tempo
@@ -562,8 +588,20 @@ export default function AccountsReceivablePage() {
               </div>
               <div className="flex justify-between border-t pt-1 border-gray-200 dark:border-gray-600">
                 <span className="text-gray-500">Total Tagihan:</span>
-                <span className="font-mono font-bold text-blue-600">
+                <span className="font-mono font-bold text-gray-900 dark:text-white">
                   Rp {selectedReceivable.totalAmount.toLocaleString("id-ID")}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-gray-500">Sudah Dibayar:</span>
+                <span className="font-mono font-semibold text-emerald-600">
+                  Rp {selectedReceivable.paidAmount.toLocaleString("id-ID")}
+                </span>
+              </div>
+              <div className="flex justify-between border-t pt-1 border-gray-200 dark:border-gray-600">
+                <span className="text-gray-600 dark:text-gray-300 font-semibold">Sisa Tagihan:</span>
+                <span className="font-mono font-bold text-blue-600">
+                  Rp {selectedReceivable.balanceDue.toLocaleString("id-ID")}
                 </span>
               </div>
             </div>
@@ -641,12 +679,24 @@ export default function AccountsReceivablePage() {
               </div>
 
               <div>
-                <label className="block font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Jumlah Pelunasan (Rp)
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block font-medium text-gray-700 dark:text-gray-300">
+                    Jumlah Pembayaran (Rp)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPayFormData({ ...payFormData, amount: selectedReceivable.balanceDue })
+                    }
+                    className="text-[11px] text-cyan-600 hover:underline font-medium"
+                  >
+                    Lunasi Sisa (Rp {selectedReceivable.balanceDue.toLocaleString("id-ID")})
+                  </button>
+                </div>
                 <input
                   type="number"
                   min="1"
+                  max={selectedReceivable.balanceDue}
                   required
                   value={payFormData.amount}
                   onChange={(e) =>
@@ -654,6 +704,14 @@ export default function AccountsReceivablePage() {
                   }
                   className="w-full px-3 py-2 text-sm font-bold font-mono rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
                 />
+                {payFormData.amount > 0 && payFormData.amount < selectedReceivable.balanceDue && (
+                  <p className="mt-1 text-[11px] text-cyan-600 dark:text-cyan-400 font-medium">
+                    Pembayaran sebagian (cicilan). Sisa piutang setelah bayar:{" "}
+                    <span className="font-mono font-bold">
+                      Rp {(selectedReceivable.balanceDue - payFormData.amount).toLocaleString("id-ID")}
+                    </span>
+                  </p>
+                )}
               </div>
 
               <div>

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useState, useEffect } from "react";
 import {
@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { CompanyIdentity } from "@/components/company-identity";
 import { COMPANY_INFO } from "@/lib/company";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
+import Pagination from "@/components/ui/pagination";
 import { generateGeneralLedgerPdf } from "@/lib/pdf-generator";
 
 interface LedgerRow {
@@ -46,6 +47,26 @@ export default function GeneralLedgerPage() {
   const [accountInfo, setAccountInfo] = useState<any>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingAccounts, setLoadingAccounts] = useState(true);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [totalItems, setTotalItems] = useState(0);
+  const [summaryTotals, setSummaryTotals] = useState({
+    openingBalance: 0,
+    totalDebit: 0,
+    totalCredit: 0,
+    endingBalance: 0,
+  });
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchTerm]);
 
   // 1. Fetch COA List
   useEffect(() => {
@@ -77,22 +98,34 @@ export default function GeneralLedgerPage() {
     void fetchCoa();
   }, []);
 
-  // 2. Fetch General Ledger for selected account
+  // 2. Fetch General Ledger (Server-Side Pagination & Filter)
   const fetchLedger = async () => {
+    if (!selectedAccount) return;
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await api.accounting.getGeneralLedgerOrThrow(selectedAccount);
-      const data = res?.data || res;
-      if (data && data.entries) {
-        setLedgerEntries(data.entries);
-        setAccountInfo(data.account);
-      } else {
-        setLedgerEntries([]);
-      }
+      const response = await api.accounting.getGeneralLedgerPage({
+        accountCode: selectedAccount,
+        page: currentPage,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setLedgerEntries(response.items || []);
+      setTotalItems(response.meta.total);
+      const raw = response as any;
+      setAccountInfo(raw.account || null);
+      setSummaryTotals({
+        openingBalance: Number(raw.openingBalance || 0),
+        totalDebit: Number(raw.totalDebit || 0),
+        totalCredit: Number(raw.totalCredit || 0),
+        endingBalance: Number(raw.endingBalance || 0),
+      });
     } catch (e) {
       console.error("Failed fetching ledger:", e);
       setLedgerEntries([]);
+      setTotalItems(0);
       setLoadError("Gagal memuat buku besar dari database.");
     } finally {
       setLoading(false);
@@ -103,16 +136,15 @@ export default function GeneralLedgerPage() {
     if (selectedAccount) {
       void fetchLedger();
     }
-  }, [selectedAccount]);
+  }, [selectedAccount, currentPage, pageSize, debouncedSearch, startDate, endDate]);
 
   const currentAcc =
     accounts.find((a) => a.code === selectedAccount) ||
     accountInfo || { code: selectedAccount, name: "Akun Buku Besar", type: "ASSET", normal: "DEBIT" };
 
-  const totalDebit = ledgerEntries.reduce((s, r) => s + Number(r.debit || 0), 0);
-  const totalCredit = ledgerEntries.reduce((s, r) => s + Number(r.credit || 0), 0);
-  const endingBalance =
-    ledgerEntries.length > 0 ? Number(ledgerEntries[ledgerEntries.length - 1].runningBalance || 0) : 0;
+  const totalDebit = summaryTotals.totalDebit;
+  const totalCredit = summaryTotals.totalCredit;
+  const endingBalance = summaryTotals.endingBalance;
 
   return (
     <div className="space-y-6">
@@ -152,13 +184,22 @@ export default function GeneralLedgerPage() {
           <button
             type="button"
             onClick={async () => {
+              const full = await api.accounting.getGeneralLedgerOrThrow(selectedAccount, {
+                startDate: startDate || undefined,
+                endDate: endDate || undefined,
+                search: debouncedSearch || undefined,
+              });
+              const entries = full?.entries || ledgerEntries;
               await generateGeneralLedgerPdf({
                 accountCode: currentAcc.code || "GL",
                 accountName: currentAcc.name || "Buku Besar",
-                periodLabel: `Tahun ${new Date().getFullYear()}`,
-                startingBalance: 0,
-                endingBalance: endingBalance || 0,
-                transactions: ledgerEntries.map((it: any) => ({
+                periodLabel:
+                  startDate || endDate
+                    ? `${startDate || "Awal"} s.d. ${endDate || "Sekarang"}`
+                    : `Tahun ${new Date().getFullYear()}`,
+                startingBalance: Number(full?.openingBalance ?? summaryTotals.openingBalance ?? 0),
+                endingBalance: Number(full?.endingBalance ?? endingBalance ?? 0),
+                transactions: entries.map((it: any) => ({
                   date: it.entryDate || "",
                   ref: it.entryNumber || it.referenceType || "",
                   description: it.description || "",
@@ -192,7 +233,10 @@ export default function GeneralLedgerPage() {
               data: a,
             }))}
             value={selectedAccount}
-            onChange={(val) => setSelectedAccount(String(val || ""))}
+            onChange={(val) => {
+              setSelectedAccount(String(val || ""));
+              setCurrentPage(1);
+            }}
             placeholder={loadingAccounts ? "Memuat akun COA..." : "-- Pilih Akun Buku Besar --"}
             searchPlaceholder="Cari nomor atau nama akun COA..."
             className="w-full text-xs font-mono font-bold"
@@ -218,6 +262,58 @@ export default function GeneralLedgerPage() {
               Rp {endingBalance.toLocaleString("id-ID")}
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* Filter Bar Server-Side (Pencarian & Rentang Tanggal) */}
+      <div className="p-4 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-3 items-end print:hidden">
+        <div className="md:col-span-6">
+          <label className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">
+            Cari No. Jurnal / Referensi / Keterangan
+          </label>
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              placeholder="Cari JV-202612, SO-..., PO-..., atau keterangan..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+            />
+          </div>
+        </div>
+        <div className="md:col-span-3">
+          <label className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">
+            Dari Tanggal
+          </label>
+          <input
+            type="date"
+            value={startDate}
+            max={endDate || undefined}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs text-gray-900 dark:text-white"
+          />
+        </div>
+        <div className="md:col-span-3">
+          <label className="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mb-1">
+            Sampai Tanggal
+          </label>
+          <input
+            type="date"
+            value={endDate}
+            min={startDate || undefined}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 text-xs text-gray-900 dark:text-white"
+          />
         </div>
       </div>
 
@@ -282,15 +378,15 @@ export default function GeneralLedgerPage() {
               )}
             </tbody>
             {/* Totals */}
-            <tfoot className="bg-gray-100 dark:bg-gray-750 font-bold border-t-2 border-gray-300 dark:border-gray-600">
+            <tfoot className="bg-slate-100 dark:bg-slate-900/90 text-slate-900 dark:text-slate-100 font-bold border-t-2 border-slate-300 dark:border-slate-700">
               <tr>
-                <td colSpan={4} className="py-3 px-4 text-right uppercase text-xs">
+                <td colSpan={4} className="py-3 px-4 text-right uppercase text-xs text-slate-700 dark:text-slate-200">
                   Total Mutasi & Saldo Akhir:
                 </td>
-                <td className="py-3 px-4 text-right font-mono text-gray-900 dark:text-white">
+                <td className="py-3 px-4 text-right font-mono text-slate-900 dark:text-white">
                   Rp {totalDebit.toLocaleString("id-ID")}
                 </td>
-                <td className="py-3 px-4 text-right font-mono text-gray-900 dark:text-white">
+                <td className="py-3 px-4 text-right font-mono text-slate-900 dark:text-white">
                   Rp {totalCredit.toLocaleString("id-ID")}
                 </td>
                 <td className="py-3 px-4 text-right font-mono text-emerald-600 dark:text-emerald-400 text-sm">
@@ -300,6 +396,16 @@ export default function GeneralLedgerPage() {
             </tfoot>
           </table>
         </div>
+        <Pagination
+          currentPage={currentPage}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPageChange={setCurrentPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setCurrentPage(1);
+          }}
+        />
       </div>
     </div>
   );

@@ -48,6 +48,7 @@ import { SalesOrderItem } from './modules/outbound/entities/sales-order-item.ent
 import { PickingList } from './modules/outbound/entities/picking-list.entity';
 import { PickingListItem } from './modules/outbound/entities/picking-list-item.entity';
 import { DeliveryOrder } from './modules/outbound/entities/delivery-order.entity';
+import { CustomerPayment } from './modules/outbound/entities/customer-payment.entity';
 import { ReturnOrder } from './modules/returns/entities/return-order.entity';
 import { ReturnOrderItem } from './modules/returns/entities/return-order-item.entity';
 import { StockOpname } from './modules/opname/entities/stock-opname.entity';
@@ -108,6 +109,7 @@ import { SupplierBonusReceiptItem } from './modules/inbound/entities/supplier-bo
           PickingList,
           PickingListItem,
           DeliveryOrder,
+          CustomerPayment,
           ReturnOrder,
           ReturnOrderItem,
           StockOpname,

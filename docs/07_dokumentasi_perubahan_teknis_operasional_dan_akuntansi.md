@@ -1,7 +1,7 @@
 # Dokumentasi Perubahan Teknis: Operasional Gudang, Harga Jual, Sales Order & Sinkronisasi Akuntansi
 
 **Tanggal Pembaruan:** 14 Desember 2026
-**Cakupan:** Riwayat perubahan operasional dan akuntansi sebelumnya serta pembaruan terbaru pada bagian 12–13.
+**Cakupan:** Riwayat perubahan operasional dan akuntansi sebelumnya serta pembaruan terbaru pada bagian 12–16.
 
 Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses**, **Master Data (Prices & Freezers)**, **Inventory Stocks**, **Outbound (SO/DO)**, dan **Accounting & Financial Reports**.
 
@@ -242,3 +242,40 @@ Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses
   - Identifikasi tipe otomatis berbasis *magic bytes* (`PDF` untuk `%PDF-`, `IMAGE` untuk `PNG`/`JPG`/`JPEG`); format selain itu ditolak.
   - Penamaan file tersimpan otomatis mengikuti nomor BKK: `<Nomor_BKK>.<ext>` (jika 1 file) atau `<Nomor_BKK>-<running_number>.<ext>` (jika lebih dari 1 file) ke direktori persisten `uploads/expenses` (volume Docker `uploads_data`).
 - **Preview Sesuai Tipe (`expenses/page.tsx`):** Menambahkan endpoint terproteksi JWT `GET /api/v1/accounting/expenses/attachments/:attachmentId/file`, tombol `Bukti (N)` per baris BKK, serta modal preview yang merender `<iframe>` untuk PDF dan `<img>` untuk gambar beserta tombol Unduh & Tab Baru.
+
+---
+
+## 14. Laporan Daftar Penjualan per Customer (`/sales-orders`)
+**Commit:** `1cc2a00`
+
+- **Backend (`backend/src/common/dto/pagination-query.dto.ts`, `outbound.controller.ts`, `outbound.service.ts`):**
+  - Menambahkan filter `startDate`, `endDate`, dan `customerId` pada query daftar Sales Order (`GET /api/v1/outbound/so`) untuk mendukung penarikan laporan penjualan berbasis rentang tanggal dan pelanggan tertentu.
+- **Frontend (`frontend/src/app/sales-orders/page.tsx`, `frontend/src/lib/pdf-generator.ts`):**
+  - Menambahkan modal **Laporan Daftar Penjualan per Customer** pada halaman `/sales-orders` dengan filter pelanggan, rentang tanggal, opsi **Sertakan Draf**, ringkasan KPI (Jumlah Customer, Total SO, Nilai Bruto, Total Diskon, Total Netto), serta tab **Rekap per Customer** dan **Daftar Rincian SO**.
+  - Mendukung ekspor **Excel** (`exceljs`) dan cetak **PDF** (`generateCustomerSalesReportPdf()`).
+
+---
+
+## 15. Pembayaran Piutang Sebagian / Cicilan (`PARTIAL`) (`/accounting/receivable`)
+**Pembaruan:** 14 Desember 2026
+
+- **Skema & Entity (`backend/migrations/20261214_customer_payments.sql`, `customer-payment.entity.ts`, `sales-order.entity.ts`):**
+  - Menambahkan kolom `paid_amount` dan `payment_status` (`UNPAID` | `PARTIAL` | `PAID`) pada tabel `sales_orders`, serta tabel riwayat cicilan `customer_payments` (`so_id`, `payment_number`, `payment_date`, `amount`, `payment_method`, `bank_account_code`, `reference_no`, `notes`, `journal_entry_id`).
+  - Mendaftarkan `CustomerPayment` di `AppModule` dan `OutboundModule`.
+- **Backend (`backend/src/modules/outbound/outbound.service.ts`):**
+  - `recordPayment()` mendukung pembayaran sebagian maupun pelunasan bertahap terhadap sisa piutang (`total_amount - paid_amount`), mencatat riwayat di `customer_payments`, memperbarui `paid_amount` dan `payment_status` (`PARTIAL` jika belum lunas, `PAID` jika sudah lunas), serta menerbitkan jurnal otomatis per pembayaran (`Debit Kas/Bank` vs `Kredit 1-10300 Piutang Usaha`).
+  - `getReceivables()` menghitung sisa piutang aktual per SO berdasarkan `total_amount - paid_amount`.
+- **Frontend (`frontend/src/app/accounting/receivable/page.tsx`, `frontend/src/app/dasbor-finansial/page.tsx`):**
+  - Halaman Piutang menampilkan kolom/status cicilan (`PARTIAL`/`PAID`), sisa tagihan, riwayat pembayaran per SO, serta form input nominal pembayaran parsial.
+  - Dasbor Finansial menghitung sisa piutang operasional menggunakan `totalAmount - paidAmount` untuk SO yang belum lunas.
+
+---
+
+## 16. Paginasi Server-Side & Perbaikan Summary Buku Besar (`/reports/general-ledger`)
+**Pembaruan:** 14 Desember 2026
+
+- **Backend (`backend/src/modules/accounting/reports.service.ts`):**
+  - `getGeneralLedger()` mendukung paginasi server-side (`page`, `limit`, `search`, `startDate`, `endDate`) sekaligus tetap menghitung `openingBalance`, `totalDebit`, `totalCredit`, `totalTransactions`, `endingBalance`, dan `runningBalance` secara akurat di seluruh rentang transaksi.
+- **Frontend (`frontend/src/lib/api.ts`, `frontend/src/app/reports/general-ledger/page.tsx`):**
+  - Memperbarui `PaginatedResult<T>` dan `getPaginated<T>()` pada `api.ts` agar meneruskan properti root Buku Besar (`account`, `openingBalance`, `totalDebit`, `totalCredit`, `totalTransactions`, `endingBalance`) sehingga ringkasan total tidak lagi terbaca `0`.
+  - Memperbarui halaman `/reports/general-ledger` dengan kontrol paginasi server-side, pencarian/filter tanggal, dan perbaikan kontras baris footer `<tfoot>` (`bg-slate-100 dark:bg-slate-900/90 text-slate-900 dark:text-slate-100`) agar terbaca jelas di mode terang maupun gelap.

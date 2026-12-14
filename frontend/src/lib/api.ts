@@ -70,6 +70,12 @@ export interface PaginatedResult<T> {
   salesByCustomer?: unknown[];
   salesByProduct?: unknown[];
   salesByCustomerProduct?: unknown[];
+  account?: unknown;
+  openingBalance?: number;
+  totalDebit?: number;
+  totalCredit?: number;
+  totalTransactions?: number;
+  endingBalance?: number;
 }
 
 export interface ListQuery {
@@ -101,6 +107,7 @@ async function getPaginated<T>(
     throw new Error(`Unexpected paginated response from ${path}`);
   }
 
+  const raw = response.data as any;
   return {
     items: response.data.data,
     meta: response.data.meta,
@@ -109,6 +116,12 @@ async function getPaginated<T>(
     salesByCustomer: response.data.salesByCustomer,
     salesByProduct: response.data.salesByProduct,
     salesByCustomerProduct: response.data.salesByCustomerProduct,
+    account: raw.account,
+    openingBalance: raw.openingBalance,
+    totalDebit: raw.totalDebit,
+    totalCredit: raw.totalCredit,
+    totalTransactions: raw.totalTransactions,
+    endingBalance: raw.endingBalance,
   };
 }
 
@@ -776,9 +789,15 @@ export const api = {
       }
       return data;
     },
-    getGeneralLedgerOrThrow: async (accountCode?: string) => {
+    getGeneralLedgerOrThrow: async (
+      accountCode?: string,
+      extraParams?: { startDate?: string; endDate?: string; search?: string }
+    ) => {
       const res = await apiClient.get("/accounting/reports/general-ledger", {
-        params: { accountCode: accountCode || "1-10100" },
+        params: {
+          accountCode: accountCode || "1-10100",
+          ...extraParams,
+        },
       });
       return res.data?.data || res.data;
     },

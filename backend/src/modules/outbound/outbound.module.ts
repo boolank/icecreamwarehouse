@@ -5,6 +5,7 @@ import { SalesOrderItem } from "./entities/sales-order-item.entity";
 import { PickingList } from "./entities/picking-list.entity";
 import { PickingListItem } from "./entities/picking-list-item.entity";
 import { DeliveryOrder } from "./entities/delivery-order.entity";
+import { CustomerPayment } from "./entities/customer-payment.entity";
 import { Customer } from "../customers/entities/customer.entity";
 import { Product } from "../master-data/entities/product.entity";
 import { ProductUom } from "../master-data/entities/product-uom.entity";
@@ -24,6 +25,7 @@ import { AccountingModule } from "../accounting/accounting.module";
       PickingList,
       PickingListItem,
       DeliveryOrder,
+      CustomerPayment,
       Customer,
       Product,
       ProductUom,

@@ -11,6 +11,7 @@ import { SalesOrderItem } from "./entities/sales-order-item.entity";
 import { PickingList } from "./entities/picking-list.entity";
 import { PickingListItem } from "./entities/picking-list-item.entity";
 import { DeliveryOrder } from "./entities/delivery-order.entity";
+import { CustomerPayment } from "./entities/customer-payment.entity";
 import { Customer } from "../customers/entities/customer.entity";
 import { Product } from "../master-data/entities/product.entity";
 import { ProductUom } from "../master-data/entities/product-uom.entity";
@@ -40,6 +41,8 @@ export class OutboundService {
     private readonly plItemRepo: Repository<PickingListItem>,
     @InjectRepository(DeliveryOrder)
     private readonly doRepo: Repository<DeliveryOrder>,
+    @InjectRepository(CustomerPayment)
+    private readonly customerPaymentRepo: Repository<CustomerPayment>,
     @InjectRepository(Customer)
     private readonly customerRepo: Repository<Customer>,
     @InjectRepository(Product)
@@ -249,6 +252,7 @@ export class OutboundService {
       .leftJoinAndSelect("so.items", "items")
       .leftJoinAndSelect("items.product", "product")
       .leftJoinAndSelect("items.productUom", "productUom")
+      .leftJoinAndSelect("so.payments", "payments")
       .orderBy("so.id", "DESC");
 
     if (query.search?.trim()) {
@@ -288,15 +292,15 @@ export class OutboundService {
       .createQueryBuilder("so")
       .select("COALESCE(SUM(so.totalAmount), 0)", "totalReceivables")
       .addSelect(
-        "COALESCE(SUM(CASE WHEN so.status != 'PAID' THEN so.totalAmount ELSE 0 END), 0)",
+        "COALESCE(SUM(CASE WHEN so.status != 'PAID' THEN GREATEST(0, so.totalAmount - COALESCE(so.paidAmount, 0)) ELSE 0 END), 0)",
         "totalOutstanding"
       )
       .addSelect(
-        "COALESCE(SUM(CASE WHEN so.status = 'PAID' THEN so.totalAmount ELSE 0 END), 0)",
+        "COALESCE(SUM(CASE WHEN so.status = 'PAID' THEN so.totalAmount ELSE COALESCE(so.paidAmount, 0) END), 0)",
         "totalPaid"
       )
       .addSelect(
-        "COALESCE(SUM(CASE WHEN so.status != 'PAID' AND COALESCE(so.dueDate, so.orderDate + INTERVAL '14 days') < CURRENT_DATE THEN so.totalAmount ELSE 0 END), 0)",
+        "COALESCE(SUM(CASE WHEN so.status != 'PAID' AND COALESCE(so.dueDate, so.orderDate + INTERVAL '14 days') < CURRENT_DATE THEN GREATEST(0, so.totalAmount - COALESCE(so.paidAmount, 0)) ELSE 0 END), 0)",
         "totalOverdue"
       )
       .addSelect("COALESCE(SUM(so.totalAmount), 0)", "totalAmount")
@@ -960,17 +964,36 @@ export class OutboundService {
       throw new NotFoundException(`Sales Order ID ${soId} tidak ditemukan.`);
     }
 
+    const paymentAmount = Number(dto.amount || 0);
+    if (paymentAmount <= 0) {
+      throw new BadRequestException("Nominal pembayaran harus lebih besar dari Rp 0.");
+    }
+
+    const totalAmount = Number(so.totalAmount || 0);
+    const currentPaid = Number(so.paidAmount || 0);
+    const remainingBefore = Math.max(0, totalAmount - currentPaid);
+
+    if (so.status === "PAID" || remainingBefore <= 0.01) {
+      throw new BadRequestException(`Sales Order ${so.soNumber} sudah berstatus LUNAS.`);
+    }
+
+    if (paymentAmount > remainingBefore + 0.01) {
+      throw new BadRequestException(
+        `Nominal pembayaran (Rp ${paymentAmount.toLocaleString("id-ID")}) melebihi sisa tagihan (Rp ${remainingBefore.toLocaleString("id-ID")}).`
+      );
+    }
+
     const runner = this.dataSource.createQueryRunner();
     await runner.connect();
     await runner.startTransaction();
 
     try {
-      // Pastikan Jurnal Piutang Usaha & Pendapatan Penjualan sudah ada sebelum pelunasan
+      // Pastikan Jurnal Piutang Usaha & Pendapatan Penjualan sudah ada sebelum pembayaran
       await this.journalEngine.createSalesInvoiceJournal({
         soNumber: so.soNumber,
         customerName: so.customer?.name || "Pelanggan",
         categoryCode: so.customer?.category?.category_code || "GT",
-        totalAmount: Number(so.totalAmount || dto.amount),
+        totalAmount,
         userId,
         queryRunner: runner,
       });
@@ -978,7 +1001,7 @@ export class OutboundService {
       const journal = await this.journalEngine.createCustomerPaymentJournal({
         soNumber: so.soNumber,
         customerName: so.customer?.name || "Pelanggan",
-        paymentAmount: Number(dto.amount),
+        paymentAmount,
         paymentMethod: dto.paymentMethod,
         paymentDate: dto.paymentDate,
         bankAccountCode: dto.bankAccountCode,
@@ -988,16 +1011,46 @@ export class OutboundService {
         queryRunner: runner,
       });
 
-      so.status = "PAID";
+      const newPaidAmount = Math.min(totalAmount, currentPaid + paymentAmount);
+      const isFullyPaid = newPaidAmount >= totalAmount - 0.01;
+      const paymentNumber = `PAY-CUS-${Date.now()}-${Math.floor(Math.random() * 1000)
+        .toString()
+        .padStart(3, "0")}`;
+
+      const savedPayment = await runner.manager.save(
+        runner.manager.create(CustomerPayment, {
+          soId: so.id,
+          paymentNumber,
+          paymentDate: dto.paymentDate,
+          amount: paymentAmount,
+          paymentMethod: dto.paymentMethod,
+          bankAccountCode:
+            dto.bankAccountCode || (dto.paymentMethod === "CASH" ? "1-10100" : "1-10200"),
+          referenceNo: dto.referenceNo || null,
+          notes: dto.notes || null,
+          journalEntryId: journal.id,
+          createdBy: userId || null,
+        })
+      );
+
+      so.paidAmount = isFullyPaid ? totalAmount : newPaidAmount;
+      so.paymentStatus = isFullyPaid ? "PAID" : "PARTIAL";
+      if (isFullyPaid) {
+        so.status = "PAID";
+      }
       so.updatedBy = userId;
       const updatedSo = await runner.manager.save(so);
 
       await runner.commitTransaction();
 
       return {
-        message: `Pembayaran senilai Rp ${Number(dto.amount).toLocaleString("id-ID")} untuk ${so.soNumber} berhasil dicatat dan diposting ke Buku Besar.`,
+        message: isFullyPaid
+          ? `Pelunasan senilai Rp ${paymentAmount.toLocaleString("id-ID")} untuk ${so.soNumber} berhasil dicatat. Status faktur kini LUNAS.`
+          : `Pembayaran sebagian senilai Rp ${paymentAmount.toLocaleString("id-ID")} untuk ${so.soNumber} berhasil dicatat. Sisa piutang: Rp ${(totalAmount - Number(so.paidAmount)).toLocaleString("id-ID")}.`,
         salesOrder: updatedSo,
+        payment: savedPayment,
         journalNumber: journal.entryNumber,
+        isFullyPaid,
       };
     } catch (err) {
       await runner.rollbackTransaction();

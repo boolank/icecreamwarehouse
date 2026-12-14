@@ -122,7 +122,11 @@ export default function DasborFinansialPage() {
         so.status !== "PAID" &&
         so.paymentStatus !== "PAID"
     )
-    .reduce((sum, so) => sum + Number(so.totalAmount || 0), 0);
+    .reduce(
+      (sum, so) =>
+        sum + Math.max(0, Number(so.totalAmount || 0) - Number(so.paidAmount || 0)),
+      0
+    );
 
   // A zero balance in the ledger is authoritative; only use SO totals if ledger data is unavailable.
   const arTrialBalanceRow = tbRows.find(
