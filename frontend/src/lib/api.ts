@@ -660,9 +660,14 @@ export const api = {
       }
       return data;
     },
-    getSalesOrders: async () => {
+    getSalesOrders: async (params?: {
+      startDate?: string;
+      endDate?: string;
+      customerId?: number;
+      status?: string;
+    }) => {
       try {
-        const res = await apiClient.get("/outbound/so");
+        const res = await apiClient.get("/outbound/so", { params });
         return res.data?.data || res.data;
       } catch (e) {
         return [];

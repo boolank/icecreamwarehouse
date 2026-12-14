@@ -239,7 +239,8 @@ export class OutboundService {
    */
   async findAllSalesOrders(
     query: PaginationQueryDto,
-    status?: string
+    status?: string,
+    customerId?: number
   ) {
     const qb = this.soRepo
       .createQueryBuilder("so")
@@ -261,6 +262,9 @@ export class OutboundService {
     }
     if (query.endDate) {
       qb.andWhere("so.orderDate <= :endDate", { endDate: query.endDate });
+    }
+    if (customerId) {
+      qb.andWhere("so.customerId = :customerId", { customerId });
     }
     if (status === "LUNAS") {
       qb.andWhere("so.status = :paidStatus", { paidStatus: "PAID" });

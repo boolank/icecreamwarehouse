@@ -54,6 +54,12 @@ export class PaginationQueryDto {
   freezerId?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  customerId?: number;
+
+  @IsOptional()
   @IsString()
   @MaxLength(30)
   returnType?: string;

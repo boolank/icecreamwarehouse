@@ -39,7 +39,11 @@ export class OutboundController {
     @Query() query: PaginationQueryDto,
     @Query("status") status?: string
   ) {
-    return this.outboundService.findAllSalesOrders(query, status);
+    return this.outboundService.findAllSalesOrders(
+      query,
+      status,
+      query.customerId
+    );
   }
 
   @Get("so/:id")

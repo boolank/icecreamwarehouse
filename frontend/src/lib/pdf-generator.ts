@@ -2647,3 +2647,147 @@ export async function generateExecutiveSummaryPdf(data: ExecutiveSummaryPdfData)
   openOrDownloadPdf(doc, `Laporan_Eksekutif_${data.period.month}.pdf`);
 }
 
+export interface SalesByCustomerReportPdfData {
+  periodLabel: string;
+  customerFilterLabel: string;
+  summary: {
+    customerCount: number;
+    totalOrders: number;
+    totalGross: number;
+    totalDiscount: number;
+    totalNet: number;
+  };
+  recapByCustomer: Array<{
+    customerName: string;
+    categoryName: string;
+    orderCount: number;
+    grossAmount: number;
+    discountAmount: number;
+    netAmount: number;
+  }>;
+  orders: Array<{
+    soNumber: string;
+    orderDate: string;
+    customerName: string;
+    categoryName: string;
+    status: string;
+    grossAmount: number;
+    discountAmount: number;
+    netAmount: number;
+  }>;
+}
+
+/**
+ * Generate PDF Laporan Daftar Penjualan per Customer pada Rentang Waktu Terpilih
+ */
+export async function generateSalesByCustomerReportPdf(
+  data: SalesByCustomerReportPdfData
+) {
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+  const margin = 14;
+
+  await addCompanyHeader(
+    doc,
+    "LAPORAN PENJUALAN PER CUSTOMER",
+    `RPT-SO-CUST-${formatTimestampYmdHis().slice(0, 8)}`,
+    `Periode: ${data.periodLabel} | Pelanggan: ${data.customerFilterLabel}`
+  );
+
+  let y = 44;
+
+  // Ringkasan KPI
+  autoTable(doc, {
+    startY: y,
+    head: [["Jumlah Customer", "Total SO", "Total Penjualan Bruto", "Total Diskon", "Total Penjualan Netto"]],
+    body: [[
+      `${data.summary.customerCount} Customer`,
+      `${data.summary.totalOrders} SO`,
+      formatRupiahPdf(data.summary.totalGross),
+      formatRupiahPdf(data.summary.totalDiscount),
+      formatRupiahPdf(data.summary.totalNet),
+    ]],
+    theme: "striped",
+    headStyles: { fillColor: [8, 145, 178], fontSize: 7.5 },
+    bodyStyles: { fontSize: 8, fontStyle: "bold" },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 7;
+
+  // 1. Rekap per Customer
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("1. Rekapitulasi Penjualan per Customer", margin, y);
+  y += 3;
+
+  autoTable(doc, {
+    startY: y,
+    head: [["No", "Nama Customer", "Segmen", "Jml SO", "Bruto", "Diskon", "Netto"]],
+    body: data.recapByCustomer.map((r, idx) => [
+      String(idx + 1),
+      r.customerName,
+      r.categoryName,
+      String(r.orderCount),
+      formatRupiahPdf(r.grossAmount),
+      formatRupiahPdf(r.discountAmount),
+      formatRupiahPdf(r.netAmount),
+    ]),
+    foot: [[
+      "",
+      "TOTAL KESELURUHAN",
+      "",
+      String(data.summary.totalOrders),
+      formatRupiahPdf(data.summary.totalGross),
+      formatRupiahPdf(data.summary.totalDiscount),
+      formatRupiahPdf(data.summary.totalNet),
+    ]],
+    theme: "grid",
+    headStyles: { fillColor: [15, 23, 42], fontSize: 7.5 },
+    footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold", fontSize: 7.5 },
+    bodyStyles: { fontSize: 7.2 },
+    columnStyles: {
+      0: { halign: "center", cellWidth: 10 },
+      3: { halign: "center", cellWidth: 14 },
+      4: { halign: "right" },
+      5: { halign: "right" },
+      6: { halign: "right", fontStyle: "bold" },
+    },
+    margin: { left: margin, right: margin },
+  });
+  y = (doc as any).lastAutoTable.finalY + 8;
+
+  // 2. Daftar Rincian Transaksi Penjualan (SO)
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text("2. Daftar Rincian Sales Order (SO)", margin, y);
+  y += 3;
+
+  autoTable(doc, {
+    startY: y,
+    head: [["No. SO", "Tanggal", "Customer", "Status", "Bruto", "Diskon", "Netto"]],
+    body: data.orders.map((o) => [
+      o.soNumber,
+      o.orderDate,
+      o.customerName,
+      o.status,
+      formatRupiahPdf(o.grossAmount),
+      formatRupiahPdf(o.discountAmount),
+      formatRupiahPdf(o.netAmount),
+    ]),
+    theme: "striped",
+    headStyles: { fillColor: [30, 41, 59], fontSize: 7.5 },
+    bodyStyles: { fontSize: 7 },
+    columnStyles: {
+      4: { halign: "right" },
+      5: { halign: "right" },
+      6: { halign: "right", fontStyle: "bold" },
+    },
+    margin: { left: margin, right: margin },
+  });
+
+  addPageFooters(doc);
+  const cleanCust = cleanFilename(data.customerFilterLabel || "Semua");
+  openOrDownloadPdf(doc, `Laporan_Penjualan_${cleanCust}_${formatTimestampYmdHis().slice(0, 8)}.pdf`);
+}
+

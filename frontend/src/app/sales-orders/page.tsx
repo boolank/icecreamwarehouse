@@ -31,6 +31,8 @@ import {
   Wallet,
   Pencil,
   Download,
+  Users,
+  BarChart3,
 } from "lucide-react";
 import { formatRupiah, formatNumber } from "@/lib/utils";
 import { api } from "@/lib/api";
@@ -38,7 +40,10 @@ import { CompanyIdentity } from "@/components/company-identity";
 import { COMPANY_INFO } from "@/lib/company";
 import { SearchableSelect, SelectOption } from "@/components/ui/searchable-select";
 import { CurrencyInput } from "@/components/ui/currency-input";
-import { generateSalesInvoicePdf } from "@/lib/pdf-generator";
+import {
+  generateSalesInvoicePdf,
+  generateSalesByCustomerReportPdf,
+} from "@/lib/pdf-generator";
 import Pagination from "@/components/ui/pagination";
 
 interface SoItemRow {
@@ -131,6 +136,29 @@ export default function SalesOrdersPage() {
   const [editingSo, setEditingSo] = useState<SalesOrderData | null>(null);
   const [selectedSoDetail, setSelectedSoDetail] = useState<SalesOrderData | null>(null);
   const [selectedSoForInvoicePrint, setSelectedSoForInvoicePrint] = useState<SalesOrderData | null>(null);
+
+  // State Modal Laporan Daftar Penjualan per Customer
+  const [isCustomerReportOpen, setIsCustomerReportOpen] = useState(false);
+  const [reportCustomerId, setReportCustomerId] = useState<string>("ALL");
+  const [reportStartDate, setReportStartDate] = useState<string>("");
+  const [reportEndDate, setReportEndDate] = useState<string>("");
+  const [reportIncludeDraft, setReportIncludeDraft] = useState<boolean>(false);
+  const [reportLoading, setReportLoading] = useState<boolean>(false);
+  const [reportTab, setReportTab] = useState<"RECAP" | "ORDERS">("RECAP");
+  const [reportOrders, setReportOrders] = useState<
+    Array<{
+      id: number;
+      soNumber: string;
+      orderDate: string;
+      customerId: number;
+      customerName: string;
+      categoryName: string;
+      status: string;
+      grossAmount: number;
+      discountAmount: number;
+      netAmount: number;
+    }>
+  >([]);
 
   // Live Database States
   const [availableProducts, setAvailableProducts] = useState<AvailableStockProduct[]>([]);
@@ -522,6 +550,199 @@ export default function SalesOrdersPage() {
     void fetchSalesOrders();
   }, [soPage, soPageSize, debouncedSearch, selectedStatus, startDate, endDate]);
 
+  const fetchCustomerSalesReport = async (
+    custId: string = reportCustomerId,
+    sDate: string = reportStartDate,
+    eDate: string = reportEndDate,
+    includeDraft: boolean = reportIncludeDraft
+  ) => {
+    setReportLoading(true);
+    try {
+      const rawSos = await api.outbound.getSalesOrders({
+        startDate: sDate || undefined,
+        endDate: eDate || undefined,
+        customerId: custId !== "ALL" ? Number(custId) : undefined,
+      });
+      const list = Array.isArray(rawSos) ? rawSos : [];
+      const mapped = list
+        .filter((so: any) => {
+          if (so.status === "CANCELLED") return false;
+          if (!includeDraft && so.status === "DRAFT") return false;
+          return true;
+        })
+        .map((so: any) => ({
+          id: Number(so.id),
+          soNumber: String(so.soNumber || so.so_number || "-"),
+          orderDate: String(so.orderDate || so.order_date || "").slice(0, 10),
+          customerId: Number(so.customerId || so.customer_id || so.customer?.id || 0),
+          customerName: so.customer?.name || "Pelanggan",
+          categoryName:
+            so.customer?.category?.category_name ||
+            so.customer?.category?.name ||
+            "Umum",
+          status: String(so.status || "DRAFT"),
+          grossAmount: Number(so.subtotal || 0),
+          discountAmount: Number(so.discountAmount || so.discount_amount || 0),
+          netAmount: Number(so.totalAmount || so.total_amount || 0),
+        }))
+        .sort(
+          (a, b) =>
+            a.customerName.localeCompare(b.customerName) ||
+            a.orderDate.localeCompare(b.orderDate) ||
+            a.soNumber.localeCompare(b.soNumber)
+        );
+      setReportOrders(mapped);
+    } catch (err) {
+      console.error("Gagal memuat laporan penjualan per customer:", err);
+      await alert("Gagal memuat laporan penjualan per customer.");
+    } finally {
+      setReportLoading(false);
+    }
+  };
+
+  const openCustomerReportModal = () => {
+    const today = new Date();
+    const defaultStart =
+      startDate ||
+      `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
+    const defaultEnd = endDate || today.toISOString().split("T")[0];
+    setReportStartDate(defaultStart);
+    setReportEndDate(defaultEnd);
+    setReportCustomerId("ALL");
+    setReportIncludeDraft(false);
+    setReportTab("RECAP");
+    setIsCustomerReportOpen(true);
+    void fetchCustomerSalesReport("ALL", defaultStart, defaultEnd, false);
+  };
+
+  const reportRecapByCustomer = React.useMemo(() => {
+    const map = new Map<
+      number,
+      {
+        customerId: number;
+        customerName: string;
+        categoryName: string;
+        orderCount: number;
+        grossAmount: number;
+        discountAmount: number;
+        netAmount: number;
+      }
+    >();
+    for (const o of reportOrders) {
+      const prev = map.get(o.customerId);
+      if (prev) {
+        prev.orderCount += 1;
+        prev.grossAmount += o.grossAmount;
+        prev.discountAmount += o.discountAmount;
+        prev.netAmount += o.netAmount;
+      } else {
+        map.set(o.customerId, {
+          customerId: o.customerId,
+          customerName: o.customerName,
+          categoryName: o.categoryName,
+          orderCount: 1,
+          grossAmount: o.grossAmount,
+          discountAmount: o.discountAmount,
+          netAmount: o.netAmount,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.netAmount - a.netAmount);
+  }, [reportOrders]);
+
+  const reportSummary = React.useMemo(
+    () => ({
+      customerCount: reportRecapByCustomer.length,
+      totalOrders: reportOrders.length,
+      totalGross: reportOrders.reduce((s, o) => s + o.grossAmount, 0),
+      totalDiscount: reportOrders.reduce((s, o) => s + o.discountAmount, 0),
+      totalNet: reportOrders.reduce((s, o) => s + o.netAmount, 0),
+    }),
+    [reportOrders, reportRecapByCustomer]
+  );
+
+  const reportCustomerLabel = React.useMemo(() => {
+    if (reportCustomerId === "ALL") return "Semua Pelanggan";
+    const found = customerList.find((c) => String(c.id) === reportCustomerId);
+    return found ? found.name : "Pelanggan Terpilih";
+  }, [reportCustomerId, customerList]);
+
+  const handleExportCustomerReportPdf = async () => {
+    if (reportOrders.length === 0) {
+      await alert("Tidak ada data penjualan untuk dicetak pada rentang waktu ini.");
+      return;
+    }
+    const periodLabel = `${reportStartDate || "Awal"} s.d. ${reportEndDate || "Sekarang"}`;
+    await generateSalesByCustomerReportPdf({
+      periodLabel,
+      customerFilterLabel: reportCustomerLabel,
+      summary: reportSummary,
+      recapByCustomer: reportRecapByCustomer,
+      orders: reportOrders,
+    });
+  };
+
+  const handleExportCustomerReportExcel = async () => {
+    if (reportOrders.length === 0) {
+      await alert("Tidak ada data penjualan untuk diekspor pada rentang waktu ini.");
+      return;
+    }
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    const wsRecap = wb.addWorksheet("Rekap per Customer");
+    wsRecap.addRow(["LAPORAN PENJUALAN PER CUSTOMER"]);
+    wsRecap.addRow([`Periode: ${reportStartDate || "Awal"} s.d. ${reportEndDate || "Sekarang"}`]);
+    wsRecap.addRow([`Filter Pelanggan: ${reportCustomerLabel}`]);
+    wsRecap.addRow([]);
+    wsRecap.addRow(["No", "Nama Customer", "Segmen", "Jumlah SO", "Bruto", "Diskon", "Netto"]);
+    reportRecapByCustomer.forEach((r, idx) => {
+      wsRecap.addRow([
+        idx + 1,
+        r.customerName,
+        r.categoryName,
+        r.orderCount,
+        r.grossAmount,
+        r.discountAmount,
+        r.netAmount,
+      ]);
+    });
+    wsRecap.addRow([
+      "",
+      "TOTAL KESELURUHAN",
+      "",
+      reportSummary.totalOrders,
+      reportSummary.totalGross,
+      reportSummary.totalDiscount,
+      reportSummary.totalNet,
+    ]);
+
+    const wsDetail = wb.addWorksheet("Rincian SO");
+    wsDetail.addRow(["No. SO", "Tanggal SO", "Customer", "Segmen", "Status", "Bruto", "Diskon", "Netto"]);
+    reportOrders.forEach((o) => {
+      wsDetail.addRow([
+        o.soNumber,
+        o.orderDate,
+        o.customerName,
+        o.categoryName,
+        o.status,
+        o.grossAmount,
+        o.discountAmount,
+        o.netAmount,
+      ]);
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Laporan_Penjualan_Per_Customer_${reportStartDate || "all"}_${reportEndDate || "now"}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleOpenCreateModal = () => {
     setEditingSo(null);
     setFormData((prev) => ({
@@ -862,7 +1083,17 @@ export default function SalesOrdersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={openCustomerReportModal}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-indigo-200 dark:border-indigo-800/70 bg-indigo-50/70 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-700 dark:text-indigo-300 font-medium text-xs transition cursor-pointer"
+            title="Lihat & Cetak Laporan Daftar Penjualan per Customer"
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Laporan per Customer</span>
+          </button>
+
           <button
             type="button"
             onClick={() => fetchDependencies()}
@@ -2149,6 +2380,285 @@ export default function SalesOrdersPage() {
                   <p className="text-[11px] font-bold text-slate-800">{selectedSoForInvoicePrint.customerName}</p>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Laporan Daftar Penjualan per Customer */}
+      {isCustomerReportOpen && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/70 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="w-full max-w-5xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl my-auto overflow-hidden">
+            {/* Header Modal */}
+            <div className="p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Users className="w-5 h-5 text-indigo-500" />
+                  Laporan Daftar Penjualan per Customer
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Rekapitulasi dan daftar rincian Sales Order berdasarkan pelanggan dan rentang tanggal pilihan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCustomerReportOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Filter Bar */}
+            <div className="p-4 bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+              <div className="lg:col-span-4">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Pelanggan (Customer)
+                </label>
+                <SearchableSelect
+                  options={[
+                    { value: "ALL", label: "Semua Pelanggan", sublabel: "Seluruh outlet & agen" },
+                    ...customerList.map((c) => ({
+                      value: String(c.id),
+                      label: c.name,
+                      sublabel: c.categoryName,
+                    })),
+                  ]}
+                  value={reportCustomerId}
+                  onChange={(val) => {
+                    const nextId = String(val || "ALL");
+                    setReportCustomerId(nextId);
+                    void fetchCustomerSalesReport(nextId, reportStartDate, reportEndDate, reportIncludeDraft);
+                  }}
+                  placeholder="Pilih Pelanggan..."
+                  searchPlaceholder="Cari nama customer..."
+                  className="w-full text-xs"
+                />
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Dari Tanggal
+                </label>
+                <input
+                  type="date"
+                  value={reportStartDate}
+                  max={reportEndDate || undefined}
+                  onChange={(e) => {
+                    setReportStartDate(e.target.value);
+                    void fetchCustomerSalesReport(reportCustomerId, e.target.value, reportEndDate, reportIncludeDraft);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="lg:col-span-3">
+                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  Sampai Tanggal
+                </label>
+                <input
+                  type="date"
+                  value={reportEndDate}
+                  min={reportStartDate || undefined}
+                  onChange={(e) => {
+                    setReportEndDate(e.target.value);
+                    void fetchCustomerSalesReport(reportCustomerId, reportStartDate, e.target.value, reportIncludeDraft);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="lg:col-span-2 flex items-center gap-2 pb-1.5">
+                <input
+                  id="includeDraftReport"
+                  type="checkbox"
+                  checked={reportIncludeDraft}
+                  onChange={(e) => {
+                    setReportIncludeDraft(e.target.checked);
+                    void fetchCustomerSalesReport(reportCustomerId, reportStartDate, reportEndDate, e.target.checked);
+                  }}
+                  className="rounded border-slate-300 text-cyan-600"
+                />
+                <label
+                  htmlFor="includeDraftReport"
+                  className="text-xs text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  Sertakan Draf
+                </label>
+              </div>
+            </div>
+
+            {/* KPI Ringkasan */}
+            <div className="p-4 grid grid-cols-2 sm:grid-cols-5 gap-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">Customer</span>
+                <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                  {reportSummary.customerCount}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">Total SO</span>
+                <p className="text-base font-bold text-slate-900 dark:text-white mt-0.5">
+                  {reportSummary.totalOrders} SO
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] font-semibold text-slate-500 uppercase">Nilai Bruto</span>
+                <p className="text-sm font-bold font-mono text-slate-900 dark:text-white mt-0.5">
+                  {formatRupiah(reportSummary.totalGross)}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
+                <span className="text-[10px] font-semibold text-rose-500 uppercase">Total Diskon</span>
+                <p className="text-sm font-bold font-mono text-rose-500 mt-0.5">
+                  -{formatRupiah(reportSummary.totalDiscount)}
+                </p>
+              </div>
+              <div className="p-3 rounded-xl bg-cyan-50/70 dark:bg-cyan-950/30 border border-cyan-200 dark:border-cyan-800">
+                <span className="text-[10px] font-semibold text-cyan-600 dark:text-cyan-400 uppercase">Total Netto</span>
+                <p className="text-sm font-bold font-mono text-cyan-700 dark:text-cyan-300 mt-0.5">
+                  {formatRupiah(reportSummary.totalNet)}
+                </p>
+              </div>
+            </div>
+
+            {/* Tabs & Action Export */}
+            <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReportTab("RECAP")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                    reportTab === "RECAP"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  Rekap per Customer ({reportRecapByCustomer.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportTab("ORDERS")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                    reportTab === "ORDERS"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                  }`}
+                >
+                  Daftar Rincian SO ({reportOrders.length})
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCustomerReportExcel}
+                  disabled={reportLoading || reportOrders.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" /> Export Excel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCustomerReportPdf}
+                  disabled={reportLoading || reportOrders.length === 0}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition disabled:opacity-50"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Cetak PDF
+                </button>
+              </div>
+            </div>
+
+            {/* Tabel Konten */}
+            <div className="p-4 max-h-[50vh] overflow-y-auto">
+              {reportLoading ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  <Loader2 className="w-6 h-6 animate-spin mx-auto text-indigo-500 mb-2" />
+                  Memuat data penjualan...
+                </div>
+              ) : reportOrders.length === 0 ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Tidak ada transaksi penjualan pada rentang waktu &amp; filter pelanggan ini.
+                </div>
+              ) : reportTab === "RECAP" ? (
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2 pr-2">Nama Customer</th>
+                      <th className="py-2 pr-2">Segmen</th>
+                      <th className="py-2 pr-2 text-center">Jml SO</th>
+                      <th className="py-2 pr-2 text-right">Bruto</th>
+                      <th className="py-2 pr-2 text-right">Diskon</th>
+                      <th className="py-2 text-right">Netto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {reportRecapByCustomer.map((r) => (
+                      <tr
+                        key={r.customerId}
+                        onClick={() => {
+                          setReportCustomerId(String(r.customerId));
+                          setReportTab("ORDERS");
+                          void fetchCustomerSalesReport(
+                            String(r.customerId),
+                            reportStartDate,
+                            reportEndDate,
+                            reportIncludeDraft
+                          );
+                        }}
+                        className="hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer"
+                        title="Klik untuk melihat daftar SO customer ini"
+                      >
+                        <td className="py-2.5 pr-2 font-semibold text-slate-900 dark:text-white">
+                          {r.customerName}
+                        </td>
+                        <td className="py-2.5 pr-2 text-slate-500">{r.categoryName}</td>
+                        <td className="py-2.5 pr-2 text-center font-mono">{r.orderCount}</td>
+                        <td className="py-2.5 pr-2 text-right font-mono">{formatRupiah(r.grossAmount)}</td>
+                        <td className="py-2.5 pr-2 text-right font-mono text-rose-500">
+                          -{formatRupiah(r.discountAmount)}
+                        </td>
+                        <td className="py-2.5 text-right font-mono font-bold text-cyan-600 dark:text-cyan-400">
+                          {formatRupiah(r.netAmount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+                      <th className="py-2 pr-2">No. SO</th>
+                      <th className="py-2 pr-2">Tanggal SO</th>
+                      <th className="py-2 pr-2">Customer</th>
+                      <th className="py-2 pr-2">Status</th>
+                      <th className="py-2 pr-2 text-right">Bruto</th>
+                      <th className="py-2 pr-2 text-right">Diskon</th>
+                      <th className="py-2 text-right">Netto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {reportOrders.map((o) => (
+                      <tr key={o.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <td className="py-2 pr-2 font-mono font-semibold text-cyan-600 dark:text-cyan-400">
+                          {o.soNumber}
+                        </td>
+                        <td className="py-2 pr-2 text-slate-500">{o.orderDate}</td>
+                        <td className="py-2 pr-2 font-medium text-slate-900 dark:text-white">
+                          {o.customerName}
+                        </td>
+                        <td className="py-2 pr-2 font-mono text-[11px]">{o.status}</td>
+                        <td className="py-2 pr-2 text-right font-mono">{formatRupiah(o.grossAmount)}</td>
+                        <td className="py-2 pr-2 text-right font-mono text-rose-500">
+                          -{formatRupiah(o.discountAmount)}
+                        </td>
+                        <td className="py-2 text-right font-mono font-bold">{formatRupiah(o.netAmount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
