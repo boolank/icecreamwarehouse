@@ -968,9 +968,21 @@ export const api = {
         return null;
       }
     },
-    createExpense: async (data: any) => {
-      const res = await apiClient.post("/accounting/expenses", data);
+    createExpense: async (data: FormData | Record<string, any>) => {
+      const res = await apiClient.post("/accounting/expenses", data, {
+        headers:
+          data instanceof FormData
+            ? { "Content-Type": "multipart/form-data" }
+            : undefined,
+      });
       return res.data?.data || res.data;
+    },
+    getExpenseAttachmentBlob: async (attachmentId: number): Promise<Blob> => {
+      const res = await apiClient.get(
+        `/accounting/expenses/attachments/${attachmentId}/file`,
+        { responseType: "blob" }
+      );
+      return res.data;
     },
     postExpense: async (id: number) => {
       const res = await apiClient.patch(`/accounting/expenses/${id}/post`);

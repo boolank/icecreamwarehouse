@@ -34,6 +34,7 @@ import { JournalEntry } from './modules/accounting/entities/journal-entry.entity
 import { JournalLine } from './modules/accounting/entities/journal-line.entity';
 import { ExpenseCategory } from './modules/accounting/entities/expense-category.entity';
 import { OperationalExpense } from './modules/accounting/entities/operational-expense.entity';
+import { OperationalExpenseAttachment } from './modules/accounting/entities/operational-expense-attachment.entity';
 import { Loan } from './modules/accounting/entities/loan.entity';
 import { LoanPayment } from './modules/accounting/entities/loan-payment.entity';
 import { PurchaseOrder } from './modules/inbound/entities/purchase-order.entity';
@@ -93,6 +94,7 @@ import { SupplierBonusReceiptItem } from './modules/inbound/entities/supplier-bo
           JournalLine,
           ExpenseCategory,
           OperationalExpense,
+          OperationalExpenseAttachment,
           Loan,
           LoanPayment,
           PurchaseOrder,

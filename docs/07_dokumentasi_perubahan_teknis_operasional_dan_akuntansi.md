@@ -1,7 +1,7 @@
 # Dokumentasi Perubahan Teknis: Operasional Gudang, Harga Jual, Sales Order & Sinkronisasi Akuntansi
 
-**Tanggal Pembaruan:** 06 Desember 2026
-**Cakupan:** Riwayat perubahan operasional dan akuntansi sebelumnya serta pembaruan terbaru pada bagian 12.
+**Tanggal Pembaruan:** 14 Desember 2026
+**Cakupan:** Riwayat perubahan operasional dan akuntansi sebelumnya serta pembaruan terbaru pada bagian 12–13.
 
 Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses**, **Master Data (Prices & Freezers)**, **Inventory Stocks**, **Outbound (SO/DO)**, dan **Accounting & Financial Reports**.
 
@@ -221,3 +221,24 @@ Dokumen ini merangkum seluruh pembaruan teknis pada modul **Operational Expenses
 ### F. Ringkasan Piutang dan Workspace
 - Respons halaman piutang menyertakan agregat total tagihan, piutang berjalan, SO lunas, dan piutang lewat jatuh tempo.
 - Repository menggunakan npm workspaces untuk `backend` dan `frontend`; dependency `exceljs` digunakan pada ekspor XLSX. Instalasi dependency dilakukan dari direktori root.
+
+---
+
+## 13. Ringkasan Eksekutif Pemilik/Pemodal & Bukti Pembayaran Kas Keluar (BKK)
+**Pembaruan:** 06–14 Desember 2026
+
+### A. Ringkasan Eksekutif Bulanan (`/reports/executive-summary`)
+- **Backend:** Menambahkan `GET /api/v1/accounting/reports/executive-summary?month=YYYY-MM` pada `AccountingReportsController` & `AccountingReportsService` untuk mengkonsolidasikan Laba Rugi periode terpilih, Neraca s.d. akhir periode, tren keuangan 6 bulan, PO & penerimaan, penjualan harian/segmen/produk terlaris, posisi hutang/piutang/pinjaman aktif, serta posisi stok global akhir periode dalam satuan `Dus` dan `Pcs`.
+- **Frontend & PDF:** Halaman `/reports/executive-summary` menampilkan 4 grafik interaktif (`Recharts`), tabel konsolidasi lengkap, serta fungsi cetak PDF multi-halaman `generateExecutiveSummaryPdf()` pada `frontend/src/lib/pdf-generator.ts` (lengkap dengan grafik vektor tren 6 bulan dan blok tanda tangan pemilik/pemodal).
+
+### B. Reklasifikasi Biaya Setup Awal & Aset (Database)
+- Menambahkan akun COA `1-10700` (**Sewa Dibayar Dimuka**) dan kategori `EXP-PREPAID-RENT` serta `EXP-AST-INTANGIBLE` (`1-20600`).
+- Mereklasifikasi 6 transaksi pendirian awal (`BKK-202611-0001`, `0002`, `0003`, `0004`, `0007`, `0008`) ke akun Aset Tetap / Aset Tak Berwujud / Sewa Dibayar Dimuka sehingga Laba Rugi operasional mencerminkan performa bisnis berjalan.
+
+### C. Wajib Lampiran Bukti Pembayaran pada Kas Keluar (`/accounting/expenses`)
+- **Skema & Entity:** Menambahkan tabel `operational_expense_attachments` (`backend/migrations/20261214_expense_attachments.sql`) dan entity `OperationalExpenseAttachment` yang didaftarkan pada `AccountingModule` dan `AppModule`.
+- **Validasi & Penamaan File Otomatis (`expenses.controller.ts` & `expenses.service.ts`):**
+  - `POST /api/v1/accounting/expenses` menerima `multipart/form-data` (`attachments`, maks. 10 file @ 10 MB) dan mewajibkan minimal 1 bukti pembayaran untuk transaksi BKK baru.
+  - Identifikasi tipe otomatis berbasis *magic bytes* (`PDF` untuk `%PDF-`, `IMAGE` untuk `PNG`/`JPG`/`JPEG`); format selain itu ditolak.
+  - Penamaan file tersimpan otomatis mengikuti nomor BKK: `<Nomor_BKK>.<ext>` (jika 1 file) atau `<Nomor_BKK>-<running_number>.<ext>` (jika lebih dari 1 file) ke direktori persisten `uploads/expenses` (volume Docker `uploads_data`).
+- **Preview Sesuai Tipe (`expenses/page.tsx`):** Menambahkan endpoint terproteksi JWT `GET /api/v1/accounting/expenses/attachments/:attachmentId/file`, tombol `Bukti (N)` per baris BKK, serta modal preview yang merender `<iframe>` untuk PDF dan `<img>` untuk gambar beserta tombol Unduh & Tab Baru.

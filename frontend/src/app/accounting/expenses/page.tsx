@@ -29,6 +29,10 @@ import {
   Info,
   Clock,
   Send,
+  Paperclip,
+  Image as ImageIcon,
+  Trash2,
+  ExternalLink,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { CompanyIdentity } from "@/components/company-identity";
@@ -36,6 +40,17 @@ import { SearchableSelect, SelectOption } from "@/components/ui/searchable-selec
 import { CurrencyInput } from "@/components/ui/currency-input";
 import Pagination from "@/components/ui/pagination";
 import { generateBkkVoucherPdf, generateExpenseListPdf } from "@/lib/pdf-generator";
+
+interface ExpenseAttachment {
+  id: number;
+  file_name: string;
+  original_name: string;
+  file_type: "PDF" | "IMAGE";
+  mime_type: string;
+  file_extension: string;
+  file_size: number;
+  sequence_no: number;
+}
 
 interface ExpenseItem {
   id: number;
@@ -53,6 +68,7 @@ interface ExpenseItem {
   journal_entry_id: number | null;
   status: "CONFIRMED" | "VOID" | "DRAFT";
   created_at: string;
+  attachments?: ExpenseAttachment[];
   category?: {
     id: number;
     code: string;
@@ -98,6 +114,11 @@ export default function ExpensesPage() {
   const [isRecordModalOpen, setIsRecordModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [showPrintListModal, setShowPrintListModal] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [previewExpense, setPreviewExpense] = useState<ExpenseItem | null>(null);
+  const [activeAttachment, setActiveAttachment] = useState<ExpenseAttachment | null>(null);
+  const [previewBlobUrl, setPreviewBlobUrl] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
   const [selectedExpenseForPrint, setSelectedExpenseForPrint] = useState<ExpenseItem | null>(null);
   const [saving, setSaving] = useState(false);
   const [notification, setNotification] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -170,7 +191,86 @@ export default function ExpensesPage() {
       referenceNo: "",
       notes: "",
     });
+    setSelectedFiles([]);
     setIsRecordModalOpen(true);
+  };
+
+  const detectClientFileType = (file: File): "PDF" | "IMAGE" | null => {
+    const ext = file.name.split(".").pop()?.toLowerCase() || "";
+    if (file.type === "application/pdf" || ext === "pdf") return "PDF";
+    if (
+      ["image/png", "image/jpeg", "image/jpg"].includes(file.type) ||
+      ["png", "jpg", "jpeg"].includes(ext)
+    ) {
+      return "IMAGE";
+    }
+    return null;
+  };
+
+  const handleProofFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    const validFiles: File[] = [];
+    const rejected: string[] = [];
+
+    Array.from(fileList).forEach((f) => {
+      if (detectClientFileType(f)) {
+        validFiles.push(f);
+      } else {
+        rejected.push(f.name);
+      }
+    });
+
+    if (rejected.length > 0) {
+      await alert(
+        `Format file tidak didukung (${rejected.join(", ")}). Hanya file PDF, PNG, JPG, atau JPEG yang diperbolehkan.`
+      );
+    }
+
+    if (validFiles.length > 0) {
+      setSelectedFiles((prev) => [...prev, ...validFiles]);
+    }
+    e.target.value = "";
+  };
+
+  const removeSelectedFile = (index: number) => {
+    setSelectedFiles((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const loadAttachmentPreview = async (att: ExpenseAttachment) => {
+    setActiveAttachment(att);
+    setPreviewLoading(true);
+    if (previewBlobUrl) {
+      URL.revokeObjectURL(previewBlobUrl);
+      setPreviewBlobUrl(null);
+    }
+    try {
+      const blob = await api.accounting.getExpenseAttachmentBlob(att.id);
+      const typedBlob = new Blob([blob], { type: att.mime_type });
+      setPreviewBlobUrl(URL.createObjectURL(typedBlob));
+    } catch (err) {
+      console.error("Gagal memuat bukti pembayaran:", err);
+      await alert("Gagal memuat file bukti pembayaran dari server.");
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const openAttachmentPreviewModal = async (expense: ExpenseItem) => {
+    const list = expense.attachments || [];
+    if (list.length === 0) return;
+    setPreviewExpense(expense);
+    await loadAttachmentPreview(list[0]);
+  };
+
+  const closeAttachmentPreviewModal = () => {
+    if (previewBlobUrl) {
+      URL.revokeObjectURL(previewBlobUrl);
+    }
+    setPreviewBlobUrl(null);
+    setActiveAttachment(null);
+    setPreviewExpense(null);
   };
 
   const handleCategoryChange = (catId: number) => {
@@ -188,28 +288,35 @@ export default function ExpensesPage() {
   const handleSaveExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.amount || Number(formData.amount) <= 0) {
-      alert("Masukkan nominal pengeluaran yang valid.");
+      await alert("Masukkan nominal pengeluaran yang valid.");
+      return;
+    }
+    if (selectedFiles.length === 0) {
+      await alert("Bukti pembayaran wajib dilampirkan (format PDF, PNG, JPG, atau JPEG).");
       return;
     }
     setSaving(true);
     try {
-      const res = await api.accounting.createExpense({
-        expenseDate: formData.expenseDate,
-        categoryId: Number(formData.categoryId),
-        amount: Number(formData.amount),
-        paymentMethod: formData.paymentMethod,
-        cashBankAccountCode: formData.cashBankAccountCode,
-        payee: formData.payee,
-        vehicleNumber: formData.vehicleNumber || undefined,
-        freezerLocationId: formData.freezerLocationId ? Number(formData.freezerLocationId) : undefined,
-        referenceNo: formData.referenceNo || undefined,
-        notes: formData.notes || undefined,
-      });
+      const payload = new FormData();
+      payload.append("expenseDate", formData.expenseDate);
+      payload.append("categoryId", String(Number(formData.categoryId)));
+      payload.append("amount", String(Number(formData.amount)));
+      payload.append("paymentMethod", formData.paymentMethod);
+      payload.append("cashBankAccountCode", formData.cashBankAccountCode);
+      payload.append("payee", formData.payee);
+      if (formData.vehicleNumber) payload.append("vehicleNumber", formData.vehicleNumber);
+      if (formData.freezerLocationId) payload.append("freezerLocationId", String(Number(formData.freezerLocationId)));
+      if (formData.referenceNo) payload.append("referenceNo", formData.referenceNo);
+      if (formData.notes) payload.append("notes", formData.notes);
+      selectedFiles.forEach((file) => payload.append("attachments", file));
+
+      const res = await api.accounting.createExpense(payload);
 
       setNotification({
         type: "success",
         message: res.message || "Pengeluaran berhasil dicatat & dibukukan ke jurnal umum.",
       });
+      setSelectedFiles([]);
       setIsRecordModalOpen(false);
       await fetchData();
     } catch (err: any) {
@@ -604,6 +711,15 @@ export default function ExpensesPage() {
                             <Send className="w-3 h-3" /> Posting
                           </button>
                         )}
+                        {exp.attachments && exp.attachments.length > 0 && (
+                          <button
+                            onClick={() => openAttachmentPreviewModal(exp)}
+                            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 text-xs font-medium border border-cyan-500/30 transition cursor-pointer"
+                            title="Lihat Bukti Pembayaran (PDF / Gambar)"
+                          >
+                            <Paperclip className="w-3.5 h-3.5" /> Bukti ({exp.attachments.length})
+                          </button>
+                        )}
                         <button
                           onClick={() => openPrintVoucher(exp)}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white text-xs font-medium border border-slate-700 transition"
@@ -812,6 +928,80 @@ export default function ExpensesPage() {
                     className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-sm text-white focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              {/* Upload Bukti Pembayaran (Wajib PDF atau Image) */}
+              <div className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="block text-xs font-semibold text-slate-200">
+                    Bukti Pembayaran (PDF / PNG / JPG / JPEG) <span className="text-rose-400">*</span>
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    Otomatis disimpan sebagai{" "}
+                    <span className="font-mono text-emerald-400">
+                      {selectedFiles.length > 1 ? "NomorBKK-1, NomorBKK-2..." : "NomorBKK"}
+                    </span>
+                  </span>
+                </div>
+
+                <label className="flex flex-col items-center justify-center gap-1.5 px-4 py-3 rounded-xl border border-dashed border-slate-700 hover:border-emerald-500/60 bg-slate-900/50 cursor-pointer transition">
+                  <div className="flex items-center gap-2 text-xs text-slate-300 font-medium">
+                    <Paperclip className="w-4 h-4 text-emerald-400" />
+                    Pilih File Bukti Pembayaran (bisa lebih dari 1 file)
+                  </div>
+                  <span className="text-[11px] text-slate-500">
+                    Hanya format PDF, PNG, JPG, JPEG (Maks. 10 MB per file)
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                    onChange={handleProofFileSelect}
+                    className="hidden"
+                  />
+                </label>
+
+                {selectedFiles.length > 0 && (
+                  <div className="space-y-1.5 pt-1">
+                    {selectedFiles.map((file, idx) => {
+                      const detected = detectClientFileType(file);
+                      const ext = file.name.split(".").pop()?.toLowerCase() || "pdf";
+                      const previewTargetName =
+                        selectedFiles.length === 1
+                          ? `BKK-XXXXXX.${ext}`
+                          : `BKK-XXXXXX-${idx + 1}.${ext}`;
+                      return (
+                        <div
+                          key={`${file.name}-${idx}`}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {detected === "PDF" ? (
+                              <FileText className="w-4 h-4 text-rose-400 shrink-0" />
+                            ) : (
+                              <ImageIcon className="w-4 h-4 text-cyan-400 shrink-0" />
+                            )}
+                            <div className="min-w-0">
+                              <div className="text-slate-200 truncate font-medium">{file.name}</div>
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                {detected} • {(file.size / 1024).toFixed(1)} KB →{" "}
+                                <span className="text-emerald-400">{previewTargetName}</span>
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => removeSelectedFile(idx)}
+                            className="p-1 text-slate-400 hover:text-rose-400 transition"
+                            title="Hapus file"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="pt-4 border-t border-slate-800 flex items-center justify-end gap-3">
@@ -1139,6 +1329,104 @@ export default function ExpensesPage() {
               >
                 <Printer className="w-4 h-4" /> Print Browser
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview Bukti Pembayaran (PDF / Image) */}
+      {previewExpense && activeAttachment && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/80 backdrop-blur-sm p-3 sm:p-6 flex justify-center items-start">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl overflow-hidden shadow-2xl my-auto">
+            <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-white flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-cyan-400" />
+                  Bukti Pembayaran {previewExpense.expense_number}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  File tersimpan:{" "}
+                  <span className="font-mono text-emerald-400">{activeAttachment.file_name}</span>{" "}
+                  ({activeAttachment.file_type} · {(Number(activeAttachment.file_size) / 1024).toFixed(1)} KB)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {previewBlobUrl && (
+                  <>
+                    <a
+                      href={previewBlobUrl}
+                      download={activeAttachment.file_name}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition"
+                    >
+                      <Download className="w-3.5 h-3.5" /> Unduh
+                    </a>
+                    <a
+                      href={previewBlobUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium border border-slate-700 transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" /> Tab Baru
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={closeAttachmentPreviewModal}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {previewExpense.attachments && previewExpense.attachments.length > 1 && (
+              <div className="px-4 py-2.5 bg-slate-950/60 border-b border-slate-800 flex flex-wrap gap-2">
+                {previewExpense.attachments.map((att) => (
+                  <button
+                    key={att.id}
+                    type="button"
+                    onClick={() => loadAttachmentPreview(att)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono transition ${
+                      activeAttachment.id === att.id
+                        ? "bg-cyan-600 text-white"
+                        : "bg-slate-800 text-slate-300 hover:bg-slate-700"
+                    }`}
+                  >
+                    {att.file_type === "PDF" ? (
+                      <FileText className="w-3.5 h-3.5" />
+                    ) : (
+                      <ImageIcon className="w-3.5 h-3.5" />
+                    )}
+                    {att.file_name}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="p-4 sm:p-6 bg-slate-950/70 min-h-[320px] flex items-center justify-center">
+              {previewLoading ? (
+                <div className="text-center text-slate-400 text-xs">
+                  <RefreshCw className="w-6 h-6 animate-spin mx-auto text-cyan-400 mb-2" />
+                  Memuat bukti pembayaran...
+                </div>
+              ) : previewBlobUrl ? (
+                activeAttachment.file_type === "PDF" ? (
+                  <iframe
+                    src={previewBlobUrl}
+                    title={activeAttachment.file_name}
+                    className="w-full h-[65vh] rounded-xl border border-slate-800 bg-white"
+                  />
+                ) : (
+                  <img
+                    src={previewBlobUrl}
+                    alt={activeAttachment.file_name}
+                    className="max-h-[65vh] max-w-full rounded-xl object-contain shadow-lg"
+                  />
+                )
+              ) : (
+                <p className="text-xs text-rose-400">Gagal menampilkan pratinjau file.</p>
+              )}
             </div>
           </div>
         </div>

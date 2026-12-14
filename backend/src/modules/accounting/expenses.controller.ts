@@ -9,7 +9,14 @@ import {
   Param,
   Query,
   UseGuards,
+  UseInterceptors,
+  UploadedFiles,
+  Res,
 } from '@nestjs/common';
+import { FilesInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import { Response } from 'express';
+import * as fs from 'fs';
 import { ExpensesService } from './expenses.service';
 import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -78,8 +85,38 @@ export class ExpensesController {
   }
 
   @Post('expenses')
-  async createExpense(@Body() body: any, @CurrentUser('id') userId: number) {
-    return this.expensesService.createExpense(body, userId);
+  @UseInterceptors(
+    FilesInterceptor('attachments', 10, {
+      storage: memoryStorage(),
+      limits: { fileSize: 10 * 1024 * 1024 },
+    }),
+  )
+  async createExpense(
+    @Body() body: any,
+    @UploadedFiles() files: any[],
+    @CurrentUser('id') userId: number,
+  ) {
+    return this.expensesService.createExpense(body, userId, files || []);
+  }
+
+  @Get('expenses/:id/attachments')
+  async getExpenseAttachments(@Param('id') id: string) {
+    return this.expensesService.getExpenseAttachments(Number(id));
+  }
+
+  @Get('expenses/attachments/:attachmentId/file')
+  async streamAttachmentFile(
+    @Param('attachmentId') attachmentId: string,
+    @Res() res: Response,
+  ) {
+    const { attachment, absolutePath } =
+      await this.expensesService.getAttachmentFile(Number(attachmentId));
+    res.setHeader('Content-Type', attachment.mime_type);
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="${attachment.file_name}"`,
+    );
+    fs.createReadStream(absolutePath).pipe(res);
   }
 
   @Patch('expenses/:id/post')

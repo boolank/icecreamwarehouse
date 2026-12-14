@@ -184,6 +184,38 @@ npm run build:backend
 npm run build:frontend
 ```
 
+### 5. Menjalankan Seluruh Layanan via Docker (Production Full-Stack)
+Seluruh layanan (`postgres`, `redis`, `backend`, `frontend`, dan `nginx` reverse proxy) dapat dijalankan sekaligus dalam satu perintah menggunakan `docker-compose.prod.yml`.
+
+1. Salin template environment production (lakukan sekali saat setup awal):
+   ```bash
+   cp .env.prod.example .env.prod
+   ```
+   *(Sesuaikan `DB_PASSWORD`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, dan `ALLOWED_ORIGINS` di `.env.prod`.)*
+
+2. Bangun dan nyalakan seluruh layanan dalam satu perintah:
+   ```bash
+   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+   ```
+
+3. Akses aplikasi melalui satu pintu Nginx pada `http://localhost` (atau `http://<IP-VPS>` pada port `80`).
+
+**Perintah Operasional Harian Docker:**
+```bash
+# Menyalakan seluruh container (tanpa build ulang)
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+
+# Mengecek status seluruh container
+docker compose --env-file .env.prod -f docker-compose.prod.yml ps
+
+# Melihat log layanan secara real-time
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs -f
+
+# Menghentikan seluruh container (data database tetap aman di volume)
+docker compose --env-file .env.prod -f docker-compose.prod.yml down
+```
+> **Penting:** Jangan menambahkan flag `-v` pada `docker compose down` di server aktif agar volume data (`pgdata` & `redisdata`) tidak terhapus. Untuk transfer/restore data real ke VPS, lihat [Panduan Transfer Database Production](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/08_panduan_transfer_database_production.md).
+
 ---
 
 ## 🔑 Kredensial Akun Percobaan (Demo)
@@ -209,6 +241,7 @@ Untuk rincian implementasi mendalam, silakan merujuk ke dokumen pada folder `doc
 - [Panduan Pengujian Alur Bisnis Menyeluruh (Testing Flow)](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/05_panduan_pengujian_flow_bisnis.md)
 - [Dokumentasi Teknis Generator PDF dan Finansial](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/06_dokumentasi_perubahan_teknis_generator_pdf_dan_finansial.md)
 - [Dokumentasi Perubahan Teknis Operasional dan Akuntansi](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/07_dokumentasi_perubahan_teknis_operasional_dan_akuntansi.md)
+- [Panduan Transfer Database & Deployment Docker Production](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/docs/08_panduan_transfer_database_production.md)
 - [Rancangan Desain Antarmuka TailAdmin UI/UX](file:///c:/Users/Muhammad%20Ramdan/Documents/DATA/PROJECT2026/icecream/rancangan_desain_ui_tailadmin_gudang_es_krim.md)
 
 ---

@@ -1,8 +1,9 @@
-import { Entity, Column, ManyToOne, JoinColumn } from 'typeorm';
+import { Entity, Column, ManyToOne, JoinColumn, OneToMany } from 'typeorm';
 import { BaseAuditEntity } from '../../../common/entities/base-audit.entity';
 import { ExpenseCategory } from './expense-category.entity';
 import { JournalEntry } from './journal-entry.entity';
 import { FreezerLocation } from '../../master-data/entities/freezer-location.entity';
+import { OperationalExpenseAttachment } from './operational-expense-attachment.entity';
 
 @Entity('operational_expenses')
 export class OperationalExpense extends BaseAuditEntity {
@@ -56,4 +57,7 @@ export class OperationalExpense extends BaseAuditEntity {
 
   @Column({ type: 'varchar', length: 20, default: 'CONFIRMED' })
   status: 'CONFIRMED' | 'VOID' | 'DRAFT';
+
+  @OneToMany(() => OperationalExpenseAttachment, (att) => att.expense)
+  attachments: OperationalExpenseAttachment[];
 }

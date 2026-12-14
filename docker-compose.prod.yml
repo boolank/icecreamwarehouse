@@ -64,6 +64,8 @@ services:
       JWT_REFRESH_EXPIRES_IN: ${JWT_REFRESH_EXPIRES_IN:-7d}
       COLD_CHAIN_MIN_TEMP: ${COLD_CHAIN_MIN_TEMP:--25.0}
       COLD_CHAIN_MAX_TEMP: ${COLD_CHAIN_MAX_TEMP:--18.0}
+    volumes:
+      - uploads_data:/app/backend/uploads
     expose:
       - "3001"
     networks:
@@ -105,6 +107,7 @@ services:
 volumes:
   pgdata:
   redisdata:
+  uploads_data:
 
 networks:
   icecream_net:

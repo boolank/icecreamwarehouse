@@ -5,6 +5,7 @@ import { JournalEntry } from './entities/journal-entry.entity';
 import { JournalLine } from './entities/journal-line.entity';
 import { ExpenseCategory } from './entities/expense-category.entity';
 import { OperationalExpense } from './entities/operational-expense.entity';
+import { OperationalExpenseAttachment } from './entities/operational-expense-attachment.entity';
 import { Loan } from './entities/loan.entity';
 import { LoanPayment } from './entities/loan-payment.entity';
 import { CoaService } from './coa.service';
@@ -28,6 +29,7 @@ import { DataChangeLog } from '../users/entities/data-change-log.entity';
       JournalLine,
       ExpenseCategory,
       OperationalExpense,
+      OperationalExpenseAttachment,
       Loan,
       LoanPayment,
       InventoryStock,

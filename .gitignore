@@ -53,5 +53,7 @@ LIVEDATA/
 
 # Database backup dumps
 backups/
+uploads/
+**/uploads/
 
 
